@@ -663,9 +663,9 @@ brak_write_node_env() {
     {
         printf '# ==============================================================================\n'
         printf '# DREW-V Labs // BrakerRak Node Configuration (%s)\n' "$target_path"
-        printf '# Role Personas: databroker | databench | babbagebox | babbagebench | visionbox | visionbench | devbench | snitchbench | lilsnitch\n'
+        printf '# Role Personas: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench\n'
         printf '# ==============================================================================\n'
-        _brak_emit_dq_kv "NODE_ROLE" "${NODE_ROLE:-databroker}"
+        _brak_emit_dq_kv "NODE_ROLE" "${NODE_ROLE:-brakerbox}"
         _brak_emit_dq_kv "TARGET_HOSTNAME" "${TARGET_HOSTNAME:-}"
         _brak_emit_dq_kv "TARGET_ARCH" "${TARGET_ARCH:-riscv64}"
         _brak_emit_dq_kv "STORAGE_MEDIA" "${STORAGE_MEDIA:-nvme}"
@@ -700,17 +700,17 @@ brak_write_node_env() {
 # Normalize role alias -> canonical role name in `roles/<role>.env`
 brak_normalize_role() {
     local raw
-    raw="$(tr '[:upper:]' '[:lower:]' <<< "${1:-databroker}")"
+    raw="$(tr '[:upper:]' '[:lower:]' <<< "${1:-brakerbox}")"
     case "$raw" in
-        prod|broker|databroker|brakerbox|brakbox|brx)                 printf 'databroker\n' ;;
-        bench|databench|brakerbench|brakbnch|brh)                     printf 'databench\n' ;;
+        prod|broker|databroker|brakerbox|brakbox|brx)                 printf 'brakerbox\n' ;;
+        bench|databench|brakerbench|brakbnch|brh)                     printf 'brakerbench\n' ;;
         babbagebox|babbox|bab|gpuprod)                                printf 'babbagebox\n' ;;
         babbagebench|babbnch|bah|gpubench)                            printf 'babbagebench\n' ;;
         visionbox|visbox|vx|npuprod)                                  printf 'visionbox\n' ;;
         visionbench|visbnch|vh|npubench|visionferret|vferret|mlbench) printf 'visionbench\n' ;;
+        thingbox|thgbox|tbx|tbox|iotprod)                             printf 'thingbox\n' ;;
+        thingbench|thgbnch|tbh|tbench|iotbench)                       printf 'thingbench\n' ;;
         devbench|devbnch|dev)                                         printf 'devbench\n' ;;
-        snitchbench|snitchbnch|sb)                                    printf 'snitchbench\n' ;;
-        lilsnitch|lsp4|snitch)                                        printf 'lilsnitch\n' ;;
         *)                                                            printf '\n' ;;
     esac
 }
@@ -718,9 +718,9 @@ brak_normalize_role() {
 # Map BrakerRak NODE_ROLE -> agnostic RVDK `--tune` target (`data` | `ai` | `iot`)
 brak_role_to_rvdk_tune() {
     local canon
-    canon="$(brak_normalize_role "${1:-databroker}")"
+    canon="$(brak_normalize_role "${1:-brakerbox}")"
     case "$canon" in
-        snitchbench|lilsnitch)                                 printf 'iot\n' ;;
+        thingbox|thingbench)                                    printf 'iot\n' ;;
         babbagebox|babbagebench|visionbox|visionbench|devbench) printf 'ai\n' ;;
         *)                                                      printf 'data\n' ;;
     esac

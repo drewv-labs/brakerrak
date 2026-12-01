@@ -183,6 +183,8 @@ def test_check_hygiene_new_retired_astro_and_macos_path_rules(tmp_path: Path) ->
         ("coda" + "box", "Retired entity literal (" + "coda" + "box)"),
         ("coffee" + "can", "Retired entity literal (" + "coffee" + "can)"),
         ("snitch" + "mesh", "Retired entity literal (" + "snitch" + "mesh)"),
+        ("lil" + "snitch", "Retired entity literal (" + "lil" + "snitch)"),
+        ("snitch" + "bench", "Retired entity literal (" + "snitch" + "bench)"),
         ("ada" + "stak", "Downstream astro literal (" + "ada" + "stak)"),
         ("ada" + "scope", "Downstream astro literal (" + "ada" + "scope)"),
         ("alone" + "-v", "Downstream astro literal (" + "alone" + "-v)"),

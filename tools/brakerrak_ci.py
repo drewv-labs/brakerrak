@@ -192,6 +192,14 @@ FORBIDDEN_RULES: tuple[ForbiddenRule, ...] = (
         pattern=re.compile(r"snitchmesh", re.IGNORECASE),
     ),
     ForbiddenRule(
+        description="Retired entity literal (lilsnitch)",
+        pattern=re.compile(r"lilsnitch", re.IGNORECASE),
+    ),
+    ForbiddenRule(
+        description="Retired entity literal (snitchbench)",
+        pattern=re.compile(r"snitchbench", re.IGNORECASE),
+    ),
+    ForbiddenRule(
         description="Downstream astro literal (adastak)",
         pattern=re.compile(r"adastak", re.IGNORECASE),
     ),

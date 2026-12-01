@@ -964,7 +964,7 @@ brak_log_init "RESET"
 DT_MODEL="StarFive VisionFive 2 v1.3B"
 TARGET_ARCH="riscv64"
 STORAGE_MEDIA="sd"
-NODE_ROLE="databroker"
+NODE_ROLE="brakerbox"
 TARGET_BOARD="starfive-jh7110"
 is_mcu="false"
 if _reset_is_mcu_target "$DT_MODEL" "$TARGET_ARCH" "$NODE_ROLE" "$TARGET_BOARD"; then
@@ -987,7 +987,7 @@ printf "IS_MCU=%s\n" "$is_mcu"
 source {shlex.quote(str(RESET_DAY0_SH))}
 brak_log_init "RESET"
 is_mcu="false"
-if _reset_is_mcu_target "Espressif ESP32-P4" "riscv32" "snitchbench" "espressif-esp32p4"; then
+if _reset_is_mcu_target "Espressif ESP32-P4" "riscv32" "thingbench" "espressif-esp32p4"; then
     is_mcu="true"
 fi
 _reset_stop_databroker_services "$is_mcu"

@@ -386,13 +386,19 @@ printf '%s\\n%s\\n%s\\n' "$parent_direct" "$parent_sub" "$legacy_tf"
 @pytest.mark.parametrize(
     ("role", "expected_tune"),
     [
-        ("snitchbench", "iot"),
-        ("lilsnitch", "iot"),
+        ("thingbench", "iot"),
+        ("thingbox", "iot"),
+        ("tbx", "iot"),
+        ("tbh", "iot"),
         ("devbench", "ai"),
+        ("brakerbox", "data"),
+        ("brakerbench", "data"),
         ("databroker", "data"),
         ("databench", "data"),
+        ("visionbox", "ai"),
         ("visionbench", "ai"),
         ("babbagebox", "ai"),
+        ("babbagebench", "ai"),
     ],
 )
 def test_brak_role_to_rvdk_tune_mappings(role: str, expected_tune: str) -> None:
@@ -904,6 +910,8 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
         ("VisionBench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("visionbox", "true", "false", "/dev/nonexistent-nvme0n1", False),
         ("visionbench", "false", "true", "/dev/nonexistent-nvme0n1", False),
+        ("brakerbench", "false", "false", "/dev/nonexistent-nvme0n1", False),
+        ("brakerbox", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("databench", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("databroker", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("devbench", "false", "false", "/dev/nonexistent-nvme0n1", False),
@@ -996,7 +1004,7 @@ def test_forge_deeptune_board_slug_parameterization_and_graceful_skip(tmp_path: 
     stage_dir = tmp_path / "p4-sd"
     (stage_dir / "config").mkdir(parents=True)
     (stage_dir / "config" / "node.env").write_text(
-        'NODE_ROLE="lilsnitch"\nRVDK_TUNE_PROFILE="iot"\n',
+        'NODE_ROLE="thingbox"\nRVDK_TUNE_PROFILE="iot"\n',
         encoding="utf-8",
     )
 
@@ -1091,7 +1099,7 @@ def test_forge_deeptune_board_slug_parameterization_and_graceful_skip(tmp_path: 
             "--target",
             "p4",
             "--role",
-            "lilsnitch",
+            "thingbox",
             "--stage-dir",
             str(stage_dir),
             "--deeptune",
@@ -1310,7 +1318,7 @@ def test_forge_riscv64_sd_media_summary_distinct_from_esp32p4(tmp_path: Path) ->
             forge_helpers,
             'TARGET_BOARD="starfive-jh7110" TARGET_ARCH="riscv64" STORAGE_MEDIA="sd"',
             'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="brakerbench-vf2"',
-            'NODE_ROLE="databench" RVDK_TUNE_PROFILE="data" PIGEON_ROLE="pigeoneer"',
+            'NODE_ROLE="brakerbench" RVDK_TUNE_PROFILE="data" PIGEON_ROLE="pigeoneer"',
             'ENABLE_POSTGRES="true" ENABLE_NFS_SERVER="false" CLI_WITH_TAILSCALE="false"',
             'NVME_DEV="/dev/nvme0n1" MOUNT_POINT="/mnt/nvme_pgdata"',
             'NFS_MOUNT_POINT="/mnt/nfs_vault" VG_NAME="vg_braker" MQTT_PORT="1883"',
@@ -1338,8 +1346,8 @@ def test_forge_riscv64_sd_media_summary_distinct_from_esp32p4(tmp_path: Path) ->
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             forge_helpers,
             'TARGET_BOARD="espressif-esp32p4" TARGET_ARCH="riscv32" STORAGE_MEDIA="sd"',
-            'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="snitchbench-p4"',
-            'NODE_ROLE="snitchbench" RVDK_TUNE_PROFILE="iot" PIGEON_ROLE="pigeoneer"',
+            'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="thingbench-p4"',
+            'NODE_ROLE="thingbench" RVDK_TUNE_PROFILE="iot" PIGEON_ROLE="pigeoneer"',
             'ENABLE_POSTGRES="false" ENABLE_NFS_SERVER="false" CLI_WITH_TAILSCALE="false"',
             'MOUNT_POINT="/mnt/sd"',
             summary_block,
@@ -1461,7 +1469,7 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
     # 3. espressif-esp32p4 MCU target skips host ORT and PG system_identifier
     p4_node_env = tmp_path / "p4-node.env"
     p4_node_env.write_text(
-        'NODE_ROLE="snitchbench"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv32"\n',
+        'NODE_ROLE="thingbench"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv32"\n',
         encoding="utf-8",
     )
     p4_script = "\n".join(
@@ -1469,7 +1477,7 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             verify_helpers,
             f"NODE_ENV={shlex.quote(str(p4_node_env))}",
-            'CLI_ROLE="snitchbench" CLI_TARGET="p4" CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
+            'CLI_ROLE="thingbench" CLI_TARGET="p4" CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
             'CLI_ENABLE_PG="" CLI_ENABLE_NFS="" CLI_ENABLE_MQTT="" CLI_WITH_RAID=""',
             'CLI_MEDIA="sd" CLI_STAGE_DIR="" CLI_TELEMETRY_JSON="" CLI_SERIAL_PORT=""',
             'SKIP_MARKER_COUNT=5 STAGE_SKIP_SUMMARY="stages=1:0,2:1,3:1,4:1,5A:1,5B:1"',

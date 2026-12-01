@@ -295,13 +295,13 @@ SOC_ALIASES: dict[str, str] = {
 }
 
 ROLE_DEFAULTS: dict[str, RoleDefaults] = {
-    "databroker": RoleDefaults(
+    "brakerbox": RoleDefaults(
         stem="brakerbox",
         enable_postgres=True,
         enable_mqtt_broker=True,
         enable_nfs_server=True,
     ),
-    "databench": RoleDefaults(
+    "brakerbench": RoleDefaults(
         stem="brakerbench",
         enable_postgres=True,
         enable_mqtt_broker=False,
@@ -331,21 +331,21 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_mqtt_broker=False,
         enable_nfs_server=False,
     ),
+    "thingbox": RoleDefaults(
+        stem="thingbox",
+        enable_postgres=False,
+        enable_mqtt_broker=False,
+        enable_nfs_server=False,
+    ),
+    "thingbench": RoleDefaults(
+        stem="thingbench",
+        enable_postgres=False,
+        enable_mqtt_broker=False,
+        enable_nfs_server=False,
+    ),
     "devbench": RoleDefaults(
         stem="devbench",
         enable_postgres=True,
-        enable_mqtt_broker=False,
-        enable_nfs_server=False,
-    ),
-    "snitchbench": RoleDefaults(
-        stem="snitchbench",
-        enable_postgres=False,
-        enable_mqtt_broker=False,
-        enable_nfs_server=False,
-    ),
-    "lilsnitch": RoleDefaults(
-        stem="lilsnitch",
-        enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
     ),
@@ -354,17 +354,17 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
 ROLE_STEM_MAP: dict[str, str] = {role: defaults.stem for role, defaults in ROLE_DEFAULTS.items()}
 
 ROLE_ALIASES: dict[str, str] = {
-    "prod": "databroker",
-    "broker": "databroker",
-    "databroker": "databroker",
-    "brakerbox": "databroker",
-    "brakbox": "databroker",
-    "brx": "databroker",
-    "bench": "databench",
-    "databench": "databench",
-    "brakerbench": "databench",
-    "brakbnch": "databench",
-    "brh": "databench",
+    "prod": "brakerbox",
+    "broker": "brakerbox",
+    "databroker": "brakerbox",
+    "brakerbox": "brakerbox",
+    "brakbox": "brakerbox",
+    "brx": "brakerbox",
+    "bench": "brakerbench",
+    "databench": "brakerbench",
+    "brakerbench": "brakerbench",
+    "brakbnch": "brakerbench",
+    "brh": "brakerbench",
     "babbagebox": "babbagebox",
     "babbox": "babbagebox",
     "bab": "babbagebox",
@@ -384,15 +384,19 @@ ROLE_ALIASES: dict[str, str] = {
     "visionferret": "visionbench",
     "vferret": "visionbench",
     "mlbench": "visionbench",
+    "thingbox": "thingbox",
+    "thgbox": "thingbox",
+    "tbx": "thingbox",
+    "tbox": "thingbox",
+    "iotprod": "thingbox",
+    "thingbench": "thingbench",
+    "thgbnch": "thingbench",
+    "tbh": "thingbench",
+    "tbench": "thingbench",
+    "iotbench": "thingbench",
     "devbench": "devbench",
     "devbnch": "devbench",
     "dev": "devbench",
-    "snitchbench": "snitchbench",
-    "snitchbnch": "snitchbench",
-    "sb": "snitchbench",
-    "lilsnitch": "lilsnitch",
-    "lsp4": "lilsnitch",
-    "snitch": "lilsnitch",
 }
 
 # Dedicated AI/NPU PCI vendor IDs always treated as PCIe accelerators.

@@ -46,26 +46,26 @@ Flip any supported RISC-V node statelessly between production data brokering, di
 
 | Role (--role) | RVDK DeepTune | PostgreSQL 18.6 (io_uring) | Mosquitto MQTT (:1883) | NFSv4 Vault Server (ganesha / kernel) | Desc |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **databroker** | --tune data | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated lv_nfsvault Btrfs LV when WITH_RAID=false) | Prod Data Broker & NFS Host |
-| **databench** | --tune data | Active (Isolated Benchmark Target) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Data Bench |
-| **babbagebox** | --tune ai | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | Prod GPU / Blackhole Workhorse + PigCan |
+| **brakerbox** | --tune data | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated lv_nfsvault Btrfs LV when WITH_RAID=false) | Prod Data Broker & NFS Host |
+| **brakerbench** | --tune data | Active (Isolated Benchmark Target) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev BrakerBox Data Bench |
+| **babbagebox** | --tune ai | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | Prod GPU / Blackhole Workhorse + PigeonCannon (synthetic swarm engine) |
 | **babbagebench** | --tune ai | Disabled by Default (--with-pg opt-in; pure GPU/Blackhole isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated GPU / Blackhole Bench |
 | **visionbox** | --tune ai | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | Prod Edge NPU Inference Node |
 | **visionbench** | --tune ai | Disabled by Default (--with-pg opt-in; pure Edge NPU isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated Edge NPU Bench |
-| **devbench** | --tune ai / --tune iot | Active on riscv64 (Clamped false on riscv32/sd) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default | Dev Hybrid Bench (Hot-Swappable Roles & Tunes) |
-| **snitchbench** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Dev Isolated Edge Sensor Bench (SnitchBench-P4) |
-| **lilsnitch** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Prod Per-Unit Edge Sensor Kit (LilSnitch-P4) |
+| **thingbox** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Prod Per-Unit Edge IoT/Sensor Kit |
+| **thingbench** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Dev Isolated Edge IoT/Sensor Bench |
+| **devbench** | --tune ai / --tune data / --tune iot | Active on riscv64 (Clamped false on riscv32/sd) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default | Dev Hybrid Bench (Hot-Swappable Roles & Tunes) |
 
 
 ### 2. Silicon Targets (`soc-drawer/`)
 
 | SoC / Board | Core Complex & Pipeline | ISA Profile & Compiler Flags | Status |
 | :--- | :--- | :--- | :--- |
-| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** |
-| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** |
+| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** ([BrakerBox-P550](./docs/builds/brakerbox-p550.md)) |
+| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** ([BrakerBox-VF2](./docs/builds/brakerbox-vf2.md)) |
 | SpacemiT K1/M1 (OPi RV2 / OPi R2S / Jupiter / BPI-F3 / CM6) | 8x SpacemiT X60 (2-Wide InO @ 1.6–1.8GHz) | RVA22 + 256-bit RVV 1.0 | **Active / Bring-Up** |
 | UltraRISC UR-DP1000 (Milk-V Titan) | 8x UR-CP100 (4-Wide OoO @ 2.0GHz + PCIe Gen4 x16) | RVA22 + H-Ext 1.0 | **Active / Bring-Up** |
-| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([devbench-p4](./docs/builds/devbench-p4.md)) |
+| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([ThingBox-P4](./docs/builds/thingbox-p4.md)) |
 | SpacemiT K3 (Milk-V Jupiter 2 / Firefly AIBOX-K3) | 8x SpacemiT X100 (4-Wide OoO @ 2.4GHz + 60 TOPS) | RVA23 + 1024-bit RVV 1.0 | Planned |
 | SiFive Freedom U740 (HiFive Unmatched Rev B) | 4x SiFive U74 (2-Wide InO @ 1.2GHz + PCIe Gen3 x8) | RVA20 (RV64GC) | Planned |
 | Tenstorrent Atlantis | 8x Tenstorrent Ascalon-X (Wide OoO + PCIe Gen5) | RVA23 + 256-bit RVV 1.0 | Planned |
@@ -138,11 +138,11 @@ While BrakerRak provides the complete package, devs may only be interested in sp
 # Install the brakerrak CLI & engine without running the convergence forge
 curl -fsSL https://brakerrak.dev/install-cli.sh | sudo bash
 
-# Converge node as a BrakerBox DataBroker (default Pass 1 role: databroker, NVMe-only)
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role databroker --deeptune
+# Converge node as a BrakerBox prod data broker (default Pass 1 role: brakerbox, NVMe-only)
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox --deeptune
 
 # Converge node as an isolated BrakerBench testbed, BabbageBox GPU workhorse, or hybrid DevBench
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role databench --deeptune
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench --deeptune
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role babbagebox --deeptune
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbench --deeptune
 ```
@@ -158,15 +158,15 @@ brakerrak --role devbench --deeptune
 brakerrak --role babbagebench --deeptune
 brakerrak --role babbagebox --deeptune
 brakerrak --role visionbench --deeptune
-brakerrak --role databench --deeptune
-brakerrak --role databroker --with-tailscale --ts-ssh
+brakerrak --role brakerbench --deeptune
+brakerrak --role brakerbox --with-tailscale --ts-ssh
 
 # Stage ESP32-P4 (riscv32 / SD) convergence & DeepTune onto mounted FAT32 SD media (RVDK_P4_SD)
 brakerrak --role devbench --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
 brakerrak --role devbench --target p4 --tune ai --stage-dir /Volumes/RVDK_P4_SD
-brakerrak --role snitchbench --target p4 --deeptune --stage-dir /Volumes/RVDK_P4_SD
+brakerrak --role thingbench --target p4 --deeptune --stage-dir /Volumes/RVDK_P4_SD
 
-# Apply or inspect role-aware RVDK DeepTune (`databroker`/`databench` -> data, `babbage*`/`vision*`/`devbench` -> ai, `snitchbench`/`lilsnitch` -> iot)
+# Apply or inspect role-aware RVDK DeepTune (`brakerbox`/`brakerbench` -> data, `babbage*`/`vision*`/`devbench` -> ai, `thingbox`/`thingbench` -> iot)
 brakerrak deeptune
 brakerrak deeptune status
 
@@ -210,10 +210,10 @@ On **Pass 1**, `forge.sh` converges the core OS, `4Kn` NVMe (`vg_braker/lv_pgdat
 To attach external USB/SATA Btrfs RAID 10 vaults or customize network exports for **Pass 2**, populate `RAID_ARRAYS_JSON` in `/etc/brakerrak/node.env` and re-run `sudo brakerrak`:
 
 ```bash
-NODE_ROLE="databroker"
+NODE_ROLE="brakerbox"
 TARGET_HOSTNAME="brakerbox-p550"
-ADMIN_USER="ubuntu"
-LAB_SUBNET="10.0.0.0/24"
+ADMIN_USER="adminusr"
+LAB_SUBNET=""
 RVDK_TUNE_PROFILE="data"
 
 NVME_DEV="/dev/nvme0n1"
@@ -298,7 +298,7 @@ Tears down services and LVM volumes, hardware-reformats the NVMe back to factory
 
 <div align="center">
 
-**[DREW-V Labs](https://github.com/drewv-labs)**  // Indie Data Systems R&D   
+𓃰 **[DREW-V LABS](https://github.com/drewv-labs)** // Indie RISC-V Data Systems & Edge AI R&D<br>
 `Simplicity in Architecture · Efficiency in Engineering · Purity in Science · Audacity in Art · Life in Logic`
 
 </div>

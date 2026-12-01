@@ -907,7 +907,7 @@ _reset_is_mcu_target() {
     if brak_is_riscv32_mcu_target "$target_board" "$target_arch" "$stage_dir"; then
         return 0
     fi
-    if [[ "$node_role" == "snitchbench" || "$node_role" == "lilsnitch" ]]; then
+    if [[ "$node_role" == "thingbench" || "$node_role" == "thingbox" ]]; then
         return 0
     fi
     local dt_lc=""
@@ -1080,7 +1080,7 @@ _reset_main() {
 
     TARGET_ARCH="riscv64"
     STORAGE_MEDIA="nvme"
-    NODE_ROLE="databroker"
+    NODE_ROLE="brakerbox"
     NVME_DEV="/dev/nvme0n1"
     MOUNT_POINT="/mnt/nvme_pgdata"
     NFS_MOUNT_POINT="/mnt/nfs_vault"

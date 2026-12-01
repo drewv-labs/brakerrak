@@ -490,7 +490,7 @@ def evaluate_assertions(
         )
     else:
         enable_pg = (pg_explicit is True) or (
-            pg_explicit is None and normalized_role in ("databroker", "databench")
+            pg_explicit is None and normalized_role in ("brakerbox", "brakerbench")
         )
         enable_mqtt = mqtt_explicit is True
         enable_nfs = nfs_explicit is True

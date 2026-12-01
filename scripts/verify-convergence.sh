@@ -4,7 +4,7 @@
 # Path: brakerrak/scripts/verify-convergence.sh
 #
 # Usage:
-#   sudo brakerrak verify [--role databroker|databench|babbagebox|babbagebench|visionbox|visionbench|devbench|snitchbench|lilsnitch] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
 #   sudo ./scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
 #   brakerrak verify --target p4 --role devbench --tune iot --stage-dir /Volumes/RVDK_P4_SD
 # ==============================================================================
@@ -334,19 +334,19 @@ _verify_refresh_node_vars() {
             NODE_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$NODE_ROLE")"
         fi
         case "$NODE_ROLE" in
-            databroker)
+            brakerbox)
                 ENABLE_POSTGRES="true"
                 ENABLE_MQTT_BROKER="true"
                 ENABLE_NFS_SERVER="true"
                 ;;
-            databench)
+            brakerbench)
                 ENABLE_POSTGRES="true"
                 ;;
             devbench)
                 ENABLE_POSTGRES="true"
                 ENABLE_MQTT_BROKER="false"
                 ;;
-            babbagebox|babbagebench|visionbox|visionbench|snitchbench|lilsnitch)
+            babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench)
                 ENABLE_POSTGRES="false"
                 ;;
         esac
@@ -400,7 +400,7 @@ _verify_refresh_node_vars() {
     fi
     IS_MCU_STAGED_TARGET="false"
     if brak_is_riscv32_mcu_target "${TARGET_BOARD:-}" "${TARGET_ARCH:-}" "${CLI_STAGE_DIR:-}" \
-       || [[ "${NODE_ROLE:-}" == "snitchbench" || "${NODE_ROLE:-}" == "lilsnitch" ]]; then
+       || [[ "${NODE_ROLE:-}" == "thingbench" || "${NODE_ROLE:-}" == "thingbox" ]]; then
         IS_MCU_STAGED_TARGET="true"
     fi
     IS_SD_MEDIA="false"

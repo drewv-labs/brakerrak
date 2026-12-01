@@ -4,16 +4,16 @@
 # Path: brakerrak/forge.sh
 #
 # Usage (Remote Curl Bootstrap):
-#   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role databroker --hostname brakerbox-vf2
-#   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role databench
+#   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox --hostname brakerbox-vf2
+#   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench
 #
 # Usage (Local CLI after bootstrap or install-cli.sh):
-#   sudo brakerrak [forge] [--role databroker|databench|babbagebox|babbagebench|visionbox|visionbench|devbench|snitchbench|lilsnitch] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--deeptune|--tune data|ai|iot] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
-#   sudo brakerrak deeptune [--role databroker|databench|babbagebox|babbagebench|visionbox|visionbench|devbench|snitchbench|lilsnitch] [--tune data|ai|iot]
+#   sudo brakerrak [forge] [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--deeptune|--tune data|ai|iot] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak deeptune [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--tune data|ai|iot]
 #   sudo brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune] [--gb <N>|--mb <N>]
 #   sudo brakerrak ort [--stage day0-pre-forge|day1-post-forge] [--telemetry-json <path>|--serial-port <dev>]
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
-#   sudo brakerrak verify [--role databroker|databench|babbagebox|babbagebench|visionbox|visionbench|devbench|snitchbench|lilsnitch] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak reset --confirm-destroy [--keep-pg-cache] [--skip-raid-wipe] [--purge-config]
 #   sudo brakerrak update [--force] [--skip-rvdk]
 # ==============================================================================
@@ -58,8 +58,8 @@ Subcommands:
 
 Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4)
-  --role <role>                       databroker | databench | babbagebox | babbagebench |
-                                      visionbox | visionbench | devbench | snitchbench | lilsnitch
+  --role <role>                       brakerbox | brakerbench | babbagebox | babbagebench |
+                                      visionbox | visionbench | thingbox | thingbench | devbench
   --media <nvme|sd>                   Override target storage medium (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>                   Host-assisted SD staging root (writes <dir>/config/node.env & ESP32-P4 artifacts)
   --hostname <name>                   Target RFC-1123 node hostname
@@ -930,7 +930,7 @@ case "$ACTION" in
                 [[ -n "${RVDK_TUNE_PROFILE:-}" ]] && DT_EXPLICIT_TUNE="$(brak_normalize_tune "$RVDK_TUNE_PROFILE")"
             fi
             if [[ -z "$DT_EXPLICIT_TUNE" ]]; then
-                DT_EXPLICIT_TUNE="$(brak_role_to_rvdk_tune "${DT_ROLE:-databroker}")"
+                DT_EXPLICIT_TUNE="$(brak_role_to_rvdk_tune "${DT_ROLE:-brakerbox}")"
             fi
         else
             _norm_dt_tune="$(brak_normalize_tune "$DT_EXPLICIT_TUNE")"
@@ -1445,19 +1445,19 @@ if [[ -f "$NODE_ENV" ]]; then
     FORGE_PASS="2"
     log_brak "Pass 2 Detected: Loading node configuration from ${NODE_ENV}"
     brak_load_kv_env "$NODE_ENV" || log_fatal "Failed to read node configuration: ${NODE_ENV}"
-    SAVED_ROLE="$(brak_normalize_role "${NODE_ROLE:-databroker}")"
-    [[ -z "$SAVED_ROLE" ]] && SAVED_ROLE="databroker"
+    SAVED_ROLE="$(brak_normalize_role "${NODE_ROLE:-brakerbox}")"
+    [[ -z "$SAVED_ROLE" ]] && SAVED_ROLE="brakerbox"
     NODE_ROLE="$SAVED_ROLE"
 
     if [[ -n "$CLI_ROLE" ]]; then
         REQUESTED_ROLE="$(brak_normalize_role "$CLI_ROLE")"
-        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: databroker | databench | babbagebox | babbagebench | visionbox | visionbench | devbench | snitchbench | lilsnitch)"
+        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench)"
         if [[ "$REQUESTED_ROLE" != "$SAVED_ROLE" ]]; then
             log_brak "Stateless Persona Flip: ${SAVED_ROLE} -> ${REQUESTED_ROLE}"
             NODE_ROLE="$REQUESTED_ROLE"
             WRITE_NODE_ENV="true"
             unset ENABLE_POSTGRES ENABLE_MQTT_BROKER ENABLE_NFS_SERVER PIGEON_ROLE RVDK_TUNE_PROFILE STORAGE_MEDIA
-            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|visionbox|visionbench|vferret|visionferret|devbench|snitchbench|lilsnitch)- ]]; then
+            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|visionbox|visionbench|vferret|visionferret|thingbox|thingbench|devbench)- ]]; then
                 unset TARGET_HOSTNAME
             fi
         fi
@@ -1469,8 +1469,8 @@ if [[ -f "$NODE_ENV" ]]; then
 else
     FORGE_PASS="1"
     WRITE_NODE_ENV="true"
-    NODE_ROLE="$(brak_normalize_role "${CLI_ROLE:-databroker}")"
-    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: databroker | databench | babbagebox | babbagebench | visionbox | visionbench | devbench | snitchbench | lilsnitch)"
+    NODE_ROLE="$(brak_normalize_role "${CLI_ROLE:-brakerbox}")"
+    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench)"
 fi
 
 ROLE_ENV_FILE="${LOCAL_ROOT}/roles/${NODE_ROLE}.env"

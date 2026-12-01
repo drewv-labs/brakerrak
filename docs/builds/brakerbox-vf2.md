@@ -16,7 +16,7 @@ DREW-V Labs presents this `brakerbench-vf2` build as a 1U rack-shelf RISC-V rela
 
 By switching to `io_uring`, PostgreSQL eliminates traditional synchronous blocking reads during large data scans and maintenance tasks. It establishes a shared ring buffer directly between user space and the Linux kernel, minimizing context switching and system call overhead—critical on Dual-Issue In-Order `SiFive U74` harts where syscall traps and `io worker` IPC stalls cannot be hidden behind out-of-order speculative execution.
 
-When provisioned with `--role databroker` (`BrakerBox-VF2`), this target also offers full support for `custom RAID storage tiers` (native kernel `Btrfs RAID 10`), `Mosquitto MQTT` brokering, & `NFSv4` hosting to cover standalone edge data brokering needs.
+When provisioned with `--role brakerbox` (`BrakerBox-VF2`), this target also offers full support for `custom RAID storage tiers` (native kernel `Btrfs RAID 10`), `Mosquitto MQTT` brokering, & `NFSv4` hosting to cover standalone edge data brokering needs.
 
 ---
 
@@ -37,7 +37,7 @@ When provisioned with `--role databroker` (`BrakerBox-VF2`), this target also of
 ### PCIe 2.0 & VL805 USB 3.0 Bus Topology Note
 The StarFive `JH7110` SoC exposes two independent single-lane **PCIe Gen2 x1 (`5.0 GT/s` / ~450 MB/s)** controllers:
 * **`PCIe1` (Underside M.2 M-Key):** Dedicated exclusively to the `WD_BLACK SN750` NVMe (`nvme0n1`), providing an uncontended point-to-point link for `PGDATA` and WAL traffic.
-* **`PCIe0` (Onboard VIA Labs `VL805` xHCI Bridge):** Multiplexes all four external Type-A USB 3.0 ports across a single PCIe Gen2 x1 lane. In `BrakerBench-VF2` (`databench`) mode, USB RAID, MQTT, and NFS daemons remain disabled to guarantee zero interrupt jitter during microarchitectural ablations; in `BrakerBox-VF2` (`databroker`) mode, warm/cold USB RAID 10 tablespaces traverse `PCIe0` without stealing bandwidth from `PCIe1` NVMe transactions.
+* **`PCIe0` (Onboard VIA Labs `VL805` xHCI Bridge):** Multiplexes all four external Type-A USB 3.0 ports across a single PCIe Gen2 x1 lane. In `BrakerBench-VF2` (`brakerbench`) mode, USB RAID, MQTT, and NFS daemons remain disabled to guarantee zero interrupt jitter during microarchitectural ablations; in `BrakerBox-VF2` (`brakerbox`) mode, warm/cold USB RAID 10 tablespaces traverse `PCIe0` without stealing bandwidth from `PCIe1` NVMe transactions.
 
 ---
 
@@ -47,7 +47,7 @@ The StarFive `JH7110` SoC exposes two independent single-lane **PCIe Gen2 x1 (`5
 Factory `WD_BLACK` NVMe drives ship in emulated `512e` (`512`-byte logical sector) mode. During Stage 1/2 of `forge.sh`, `nvme-cli` inspects the namespace capabilities (`lbads:12` -> `4096B`) and executes a low-level `nvme format` to native **`4Kn` (`4096`-byte)** sectors prior to LVM physical volume alignment (`--dataalignment 4m`). `forge.sh` formats the logical volume as `XFS` (`-s size=4096 -b size=4096`) when `xfs.ko` is present, or seamlessly falls back to `4K`-aligned `ext4` (`-b 4096`) on stripped custom JH7110 kernels compiled without `CONFIG_XFS_FS`. This eliminates internal SSD controller Read-Modify-Write (RMW) translation penalties on PostgreSQL 8KB page flushes.
 
 ### B. Dual-LVM Elastic Pool & Snapshot Reserve
-* **Single-LV / RAID-Backed Builds (`databench` or `WITH_RAID="true"`):** `forge.sh` allocates `85%VG` to `/dev/vg_braker/lv_pgdata` (`/mnt/nvme_pgdata`), reserving `15%VG` (~270GB on 2TB NVMe) of unallocated extents for instant, zero-downtime LVM copy-on-write (CoW) snapshots between deterministic benchmark runs.
+* **Single-LV / RAID-Backed Builds (`brakerbench` or `WITH_RAID="true"`):** `forge.sh` allocates `85%VG` to `/dev/vg_braker/lv_pgdata` (`/mnt/nvme_pgdata`), reserving `15%VG` (~270GB on 2TB NVMe) of unallocated extents for instant, zero-downtime LVM copy-on-write (CoW) snapshots between deterministic benchmark runs.
 * **Single-NVMe NFS Builds (`ENABLE_NFS_SERVER="true"` & `WITH_RAID="false"`):** `forge.sh` provisions a **Dual-LVM** layout inside `vg_braker` (`rvdk mods/nvme-4kn --with-nfs-lv`), carving `/dev/vg_braker/lv_pgdata` (`/mnt/nvme_pgdata`, XFS/ext4) alongside `/dev/vg_braker/lv_nfsvault` (`/mnt/nfs_vault`, Btrfs) while retaining unallocated VG reserve extents for CoW snapshots and online elastic rebalancing (`brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune]`).
 
 ### C. PostgreSQL 18 Drop-In Configuration (`99-rvdk-starfive-jh7110.conf`)
@@ -89,10 +89,10 @@ sudo brakerrak bench showdown --iterations 5 --with-direct-io --analyze
 Cheatsheet
 ~~~bash
 # For BrakerBench-VF2 Test Bench (NVMe-only)
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role databench
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench
 
 # Full BrakerBox-VF2 build (PG18 + Mosquitto MQTT + NFSv4)
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role databroker
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox
 ~~~
 
 Then edit `/etc/brakerrak/node.env` to setup custom config and rerun to provision and validate the build...
@@ -104,7 +104,7 @@ sudo brakerrak verify --use-pkg-cache
 
 <div align="center">
 
-**[DREW-V Labs](https://github.com/drewv-labs)** // Indie Data Systems R&D  
+𓃰 **[DREW-V LABS](https://github.com/drewv-labs)** // Indie RISC-V Data Systems & Edge AI R&D<br>
 `Simplicity in Architecture · Efficiency in Engineering · Purity in Science · Audacity in Art · Life in Logic`
 
 </div>

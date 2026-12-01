@@ -7,7 +7,9 @@ import datetime
 import fnmatch
 import json
 import os
+import shlex
 import stat
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -56,6 +58,8 @@ from brakerrak_ort.probes import (
 )
 from brakerrak_ort.profiles import (
     ACCELERATOR_PERSONAS,
+    ROLE_ALIASES,
+    ROLE_DEFAULTS,
     SOC_ALIASES,
     get_accelerator_link_floor,
     resolve_profile,
@@ -479,24 +483,27 @@ def test_jh7110_4gb_and_8gb_variants(ram_kb: int, expected_status: str) -> None:
         probe,
         soc="starfive-jh7110",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
     )
     assert soc_slug == "starfive-jh7110"
-    assert node_role == "databench"
-    assert payload["artifact"]["target_designation"] == "starfive-jh7110 (databench)"
+    assert node_role == "brakerbench"
+    assert payload["artifact"]["target_designation"] == "starfive-jh7110 (brakerbench)"
     checks = _assertions_by_id(payload)
     assert checks["ORT-01_CPU_HARTS"]["status"] == "PASS"
     assert checks["ORT-02_LPDDR4_CAPACITY"]["status"] == expected_status
     assert checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
 
     ts = datetime.datetime(2026, 11, 24, 0, 0, 0, tzinfo=datetime.UTC)
-    bench_stem = build_snapshot_stem("databench", "day0-pre-forge", ts)
-    broker_stem = build_snapshot_stem("databroker", "day0-pre-forge", ts)
+    bench_stem = build_snapshot_stem("brakerbench", "day0-pre-forge", ts)
+    broker_stem = build_snapshot_stem("brakerbox", "day0-pre-forge", ts)
     assert bench_stem.startswith("brakerbench-snapshot-")
     assert broker_stem.startswith("brakerbox-snapshot-")
+    # Legacy aliases normalize cleanly to brakerbench/brakerbox stems
+    assert build_snapshot_stem("databench", "day0-pre-forge", ts) == bench_stem
+    assert build_snapshot_stem("databroker", "day0-pre-forge", ts) == broker_stem
 
 
 @pytest.mark.parametrize(
@@ -519,14 +526,14 @@ def test_eic7700x_16gb_and_32gb_variants(ram_kb: int, expected_status: str) -> N
         probe,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "databroker"},
+        node_env={"NODE_ROLE": "brakerbox"},
         kit_env={},
         window_sec=0.0,
         env={},
     )
     assert soc_slug == "eswin-eic7700x"
-    assert node_role == "databroker"
-    assert payload["artifact"]["target_designation"] == "eswin-eic7700x (databroker)"
+    assert node_role == "brakerbox"
+    assert payload["artifact"]["target_designation"] == "eswin-eic7700x (brakerbox)"
     checks = _assertions_by_id(payload)
     assert checks["ORT-02_LPDDR5_CAPACITY"]["status"] == expected_status
     assert checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
@@ -648,7 +655,7 @@ def test_day0_vs_day1_assertions_single_shot_psql_and_cli_exit_codes(tmp_path: P
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
         node_env={
-            "NODE_ROLE": "databroker",
+            "NODE_ROLE": "brakerbox",
             "ENABLE_POSTGRES": "true",
             "ENABLE_MQTT_BROKER": "true",
             "ENABLE_NFS_SERVER": "true",
@@ -669,7 +676,7 @@ def test_day0_vs_day1_assertions_single_shot_psql_and_cli_exit_codes(tmp_path: P
     # Day-1 on unconverged host MUST fail all Day-1 assertions and exit 1 via CLI
     cfg = tmp_path / "node.env"
     cfg.write_text(
-        'NODE_ROLE="databroker"\n'
+        'NODE_ROLE="brakerbox"\n'
         'ENABLE_POSTGRES="true"\n'
         'ENABLE_MQTT_BROKER="true"\n'
         'ENABLE_NFS_SERVER="true"\n',
@@ -768,7 +775,7 @@ def test_nic_requires_global_ipv4_and_ganesha_exports_parsed() -> None:
     checks = evaluate_assertions(
         profile=get_soc_profile("eswin-eic7700x"),
         stage="day0-pre-forge",
-        node_role="databench",
+        node_role="brakerbench",
         node_env={},
         harts=[{"hart": str(i)} for i in range(4)],
         total_ram_kb=32_000_000,
@@ -852,7 +859,7 @@ def test_public_redaction_provenance_signing_and_atomic_permissions(tmp_path: Pa
         probe,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "databroker"},
+        node_env={"NODE_ROLE": "brakerbox"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -954,7 +961,7 @@ def test_public_redaction_provenance_signing_and_atomic_permissions(tmp_path: Pa
 
 def test_parse_kv_content_multiline_raid_json_and_empty_subnet() -> None:
     raw = (
-        'NODE_ROLE="databroker"\n'
+        'NODE_ROLE="brakerbox"\n'
         'LAB_SUBNET=""\n'
         'WITH_RAID="true"\n'
         "RAID_ARRAYS_JSON='[\n"
@@ -962,7 +969,7 @@ def test_parse_kv_content_multiline_raid_json_and_empty_subnet() -> None:
         "]'\n"
     )
     parsed = parse_kv_content(raw)
-    assert parsed["NODE_ROLE"] == "databroker"
+    assert parsed["NODE_ROLE"] == "brakerbox"
     assert parsed["LAB_SUBNET"] == ""
     arrays = json.loads(parsed["RAID_ARRAYS_JSON"])
     assert len(arrays) == 1
@@ -1102,7 +1109,7 @@ def test_hugepages_requires_both_sysctl_and_pg_huge_pages_status() -> None:
         probe_pg_hp_off,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1121,7 +1128,7 @@ def test_hugepages_requires_both_sysctl_and_pg_huge_pages_status() -> None:
         probe_pg_hp_on,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1187,7 +1194,7 @@ def test_day1_xfs_mount_and_btrfs_raid_mount_stats() -> None:
         btrfs_stats_by_mount={"/mnt/warm_vault": CommandResult(stdout=clean_stats)},
     )
     node_env = {
-        "NODE_ROLE": "databroker",
+        "NODE_ROLE": "brakerbox",
         "WITH_RAID": "true",
         "RAID_ARRAYS_JSON": raid_cfg,
     }
@@ -1234,8 +1241,8 @@ def test_day1_xfs_mount_and_btrfs_raid_mount_stats() -> None:
 def test_mqtt_demoted_to_warn_when_optional_and_fail_when_required() -> None:
     probe_no_mqtt = _make_probe(mqtt_active=False, nfs_ganesha_active=True)
 
-    # All roles (including devbench and databroker) treat MQTT as optional/supplemental -> WARN
-    for role in ("devbench", "databroker"):
+    # All roles (including devbench and brakerbox) treat MQTT as optional/supplemental -> WARN
+    for role in ("devbench", "brakerbox"):
         role_payload, _, _, _ = collect_snapshot(
             probe_no_mqtt,
             soc="eswin-eic7700x",
@@ -1284,7 +1291,7 @@ def test_mqtt_demoted_to_warn_when_optional_and_fail_when_required() -> None:
         soc="eswin-eic7700x",
         stage="day1-post-forge",
         node_env={
-            "NODE_ROLE": "databroker",
+            "NODE_ROLE": "brakerbox",
             "ENABLE_MQTT_BROKER": "true",
             "REQUIRE_MQTT_BROKER": "true",
         },
@@ -1296,7 +1303,7 @@ def test_mqtt_demoted_to_warn_when_optional_and_fail_when_required() -> None:
 
     # Role env headers document MQTT as optional supplemental telemetry transport
     repo_root = Path(__file__).resolve().parent.parent
-    for role_file in ("databroker.env", "devbench.env"):
+    for role_file in ("brakerbox.env", "devbench.env"):
         text = (repo_root / "roles" / role_file).read_text(encoding="utf-8")
         assert "optional supplemental" in text.lower()
         assert "REQUIRE_MQTT_BROKER=true" in text
@@ -1417,7 +1424,7 @@ def test_raid_filtering_requires_rota_and_excludes_os_disks() -> None:
         probe,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "databroker", "WITH_RAID": "true", "RAID_ARRAYS_JSON": raid_cfg},
+        node_env={"NODE_ROLE": "brakerbox", "WITH_RAID": "true", "RAID_ARRAYS_JSON": raid_cfg},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1442,7 +1449,7 @@ def test_raid_filtering_requires_rota_and_excludes_os_disks() -> None:
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
         node_env={
-            "NODE_ROLE": "databroker",
+            "NODE_ROLE": "brakerbox",
             "WITH_RAID": "true",
             "RAID_ARRAYS_JSON": override_cfg,
         },
@@ -1690,8 +1697,8 @@ def _make_esp32p4_telemetry(
     return {
         "schema": "esp32p4-ort-telemetry/v1",
         "dt_model": "Waveshare ESP32-P4-WIFI6-DEV-KIT (ESP32-P4NRW32X)",
-        "hostname": "snitchbench-p4",
-        "fqdn": "snitchbench-p4.local",
+        "hostname": "thingbench-p4",
+        "fqdn": "thingbench-p4.local",
         "arch": "riscv32",
         "os": "esp-idf",
         "firmware_version": "esp-idf-5.4.0",
@@ -1744,13 +1751,13 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_ok,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
     )
     assert soc_slug == "espressif-esp32p4"
-    assert node_role == "snitchbench"
+    assert node_role == "thingbench"
     assert primary_nic.name == "wlan0"
     assert primary_nic.healthy
     hw = day0_payload["hardware_inventory"]
@@ -1775,7 +1782,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_low_mem,
         soc="p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "lilsnitch"},
+        node_env={"NODE_ROLE": "thingbox"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1793,7 +1800,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_no_sd,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1807,7 +1814,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_small_sd,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1827,7 +1834,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_rmii_ok,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1847,7 +1854,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_quirk_warn,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1868,7 +1875,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_no_net,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1881,7 +1888,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_hot,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1919,7 +1926,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         d1_unmounted_probe,
         soc="espressif-esp32p4",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1931,7 +1938,7 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         probe_ok,
         soc="espressif-esp32p4",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "snitchbench", "ENABLE_POSTGRES": "true"},
+        node_env={"NODE_ROLE": "thingbench", "ENABLE_POSTGRES": "true"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2026,10 +2033,10 @@ def test_capture_serial_telemetry_json_stream_and_error_handling(
         os.write(
             keepalive_fd,
             b"I (42) esp_boot: ESP32-P4 booting...\n"
-            b'{"hostname": "snitchbench-p4", "arch": "riscv32", "psram_kb": 32768}\n',
+            b'{"hostname": "thingbench-p4", "arch": "riscv32", "psram_kb": 32768}\n',
         )
         parsed = capture_serial_telemetry_json(str(fifo_path), baud=115200, timeout_sec=1.0)
-        assert parsed["hostname"] == "snitchbench-p4"
+        assert parsed["hostname"] == "thingbench-p4"
         assert parsed["arch"] == "riscv32"
         assert parsed["psram_kb"] == 32768
         assert len(setattr_calls) == 2  # configure raw mode + restore
@@ -2042,9 +2049,9 @@ def test_capture_serial_telemetry_json_stream_and_error_handling(
         os.close(keepalive_fd)
 
 
-def test_snitchbench_and_lilsnitch_role_defaults_and_snapshot_stems() -> None:
+def test_thingbench_and_thingbox_role_defaults_and_snapshot_stems() -> None:
     ts = datetime.datetime(2026, 11, 25, 12, 0, 0, tzinfo=datetime.UTC)
-    for role in ("snitchbench", "lilsnitch"):
+    for role in ("thingbench", "thingbox"):
         defaults = get_role_defaults(role)
         assert defaults.stem == role
         assert defaults.enable_postgres is False
@@ -2067,7 +2074,7 @@ def test_snitchbench_and_lilsnitch_role_defaults_and_snapshot_stems() -> None:
     checks = evaluate_assertions(
         profile=get_soc_profile("espressif-esp32p4"),
         stage="day0-pre-forge",
-        node_role="snitchbench",
+        node_role="thingbench",
         node_env={},
         harts=[{"hart": "0"}, {"hart": "1"}],
         total_ram_kb=32_768,
@@ -2156,7 +2163,7 @@ def test_rvdk_c6_sdio_env_keys_and_sibling_config_dir_quirk_warn(tmp_path: Path)
         probe_disabled,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2191,7 +2198,7 @@ def test_rvdk_c6_sdio_env_keys_and_sibling_config_dir_quirk_warn(tmp_path: Path)
         probe_enabled,
         soc="espressif-esp32p4",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "snitchbench"},
+        node_env={"NODE_ROLE": "thingbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2247,10 +2254,16 @@ def test_rvdk_c6_sdio_env_keys_and_sibling_config_dir_quirk_warn(tmp_path: Path)
 def test_cli_role_override_and_normalization_on_host_proxied_runs(tmp_path: Path) -> None:
     assert normalize_role("devbench") == "devbench"
     assert normalize_role("DEV") == "devbench"
-    assert normalize_role("snitchbnch") == "snitchbench"
-    assert normalize_role("sb") == "snitchbench"
-    assert normalize_role("lsp4") == "lilsnitch"
-    assert normalize_role("snitch") == "lilsnitch"
+    assert normalize_role("brakerbox") == "brakerbox"
+    assert normalize_role("databroker") == "brakerbox"
+    assert normalize_role("brakerbench") == "brakerbench"
+    assert normalize_role("databench") == "brakerbench"
+    assert normalize_role("thingbench") == "thingbench"
+    assert normalize_role("thgbnch") == "thingbench"
+    assert normalize_role("tbh") == "thingbench"
+    assert normalize_role("thingbox") == "thingbox"
+    assert normalize_role("thgbox") == "thingbox"
+    assert normalize_role("tbx") == "thingbox"
     assert normalize_role("unknown-role") is None
 
     tel_path = tmp_path / "p4-tel.json"
@@ -2258,9 +2271,9 @@ def test_cli_role_override_and_normalization_on_host_proxied_runs(tmp_path: Path
 
     for requested_role, expected_canon, expected_stem in (
         ("devbench", "devbench", "devbench"),
-        ("snitchbench", "snitchbench", "snitchbench"),
-        ("sb", "snitchbench", "snitchbench"),
-        ("lsp4", "lilsnitch", "lilsnitch"),
+        ("thingbench", "thingbench", "thingbench"),
+        ("tbh", "thingbench", "thingbench"),
+        ("tbx", "thingbox", "thingbox"),
     ):
         out_dir = tmp_path / f"out-{requested_role}"
         rc = main(
@@ -2307,7 +2320,7 @@ def test_jh7110_ext4_fallback_and_non_jh7110_xfs_enforcement() -> None:
             probe_vf2,
             soc="starfive-jh7110",
             stage="day1-post-forge",
-            node_env={"NODE_ROLE": "databench"},
+            node_env={"NODE_ROLE": "brakerbench"},
             kit_env={},
             window_sec=0.0,
             env={},
@@ -2329,7 +2342,7 @@ def test_jh7110_ext4_fallback_and_non_jh7110_xfs_enforcement() -> None:
         probe_p550,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2350,7 +2363,7 @@ def test_jh7110_ext4_fallback_and_non_jh7110_xfs_enforcement() -> None:
         probe_no_xfs,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2564,7 +2577,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
             probe_nvme_w0,
             soc="eswin-eic7700x",
             stage="day0-pre-forge",
-            node_env={"NODE_ROLE": "databench"},
+            node_env={"NODE_ROLE": "brakerbench"},
             kit_env={},
             window_sec=0.0,
             env={},
@@ -2581,7 +2594,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
         probe_nvme_missing_w,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2599,7 +2612,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
         probe_generic_w0,
         soc="generic-riscv64",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2616,7 +2629,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
         probe_generic_bad_speed,
         soc="generic-riscv64",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "databench"},
+        node_env={"NODE_ROLE": "brakerbench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2772,17 +2785,17 @@ def test_serial_telemetry_buffer_cap_and_non_json_noise_efficiency(
 
     monkeypatch.setattr(probes_mod, "_try_parse_json_object", _spy_try_parse)
     noise_chunks = [b"NOISE_BYTES_" * 340] * 128  # ~522 KB without '{' or '\n'
-    noise_chunks.append(b'\n{"hostname": "snitchbench-p4", "ok": true}\n')
+    noise_chunks.append(b'\n{"hostname": "thingbench-p4", "ok": true}\n')
     parsed = _run_with_chunks(noise_chunks)
-    assert parsed == {"hostname": "snitchbench-p4", "ok": True}
+    assert parsed == {"hostname": "thingbench-p4", "ok": True}
     assert parse_calls == 1
 
     # 3. Noise containing repeated invalid '{bad}' without newlines is rejected in O(N)
     parse_calls = 0
     bad_brace_chunks = [b"{bad} " * 600] * 20  # 12,000 invalid '{bad}' tokens without '\n'
-    bad_brace_chunks.append(b'{"hostname": "snitchbench-p4", "seq": 2}')
+    bad_brace_chunks.append(b'{"hostname": "thingbench-p4", "seq": 2}')
     parsed_braces = _run_with_chunks(bad_brace_chunks)
-    assert parsed_braces == {"hostname": "snitchbench-p4", "seq": 2}
+    assert parsed_braces == {"hostname": "thingbench-p4", "seq": 2}
     assert parse_calls == 1
 
     # 4. Pretty-printed multi-line JSON with inline nested sub-object returns outer dict
@@ -3054,7 +3067,7 @@ def test_nvme_dev_process_env_overrides_node_env() -> None:
         probe,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "databench", "NVME_DEV": "/dev/nvme0n1"},
+        node_env={"NODE_ROLE": "brakerbench", "NVME_DEV": "/dev/nvme0n1"},
         kit_env={},
         window_sec=0.0,
         env={"NVME_DEV": "/dev/nvme1n1"},
@@ -3066,3 +3079,48 @@ def test_nvme_dev_process_env_overrides_node_env() -> None:
     assert checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
     assert checks["ORT-D1_NVME_4KN"]["status"] == "PASS"
     assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+
+def test_role_taxonomy_and_shell_normalization_parity() -> None:
+    expected_roles = {
+        "brakerbox",
+        "brakerbench",
+        "babbagebox",
+        "babbagebench",
+        "visionbox",
+        "visionbench",
+        "thingbox",
+        "thingbench",
+        "devbench",
+    }
+    assert set(ROLE_DEFAULTS.keys()) == expected_roles
+
+    repo_root = Path(__file__).resolve().parent.parent
+    role_env_files = {p.stem for p in (repo_root / "roles").glob("*.env")}
+    assert role_env_files == expected_roles
+
+    for role in sorted(expected_roles):
+        parsed = parse_kv_content((repo_root / "roles" / f"{role}.env").read_text(encoding="utf-8"))
+        assert parsed["NODE_ROLE"] == role
+        assert ROLE_DEFAULTS[role].stem == role
+
+    lib_common = repo_root / "scripts" / "lib-common.sh"
+    for alias, expected_canon in sorted(ROLE_ALIASES.items()):
+        assert normalize_role(alias) == expected_canon
+        proc = subprocess.run(
+            [
+                "bash",
+                "-euo",
+                "pipefail",
+                "-c",
+                f"source {shlex.quote(str(lib_common))}; brak_normalize_role {shlex.quote(alias)}",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == expected_canon, (
+            f"Shell/Python parity mismatch for alias {alias!r}: "
+            f"bash={proc.stdout.strip()!r}, python={expected_canon!r}"
+        )
