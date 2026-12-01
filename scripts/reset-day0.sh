@@ -422,7 +422,7 @@ _reset_update_hosts_file() {
 
 _reset_dev_is_mounted() {
     local dev="${1:-}"
-    local proc_mounts_path="${2:-/proc/mounts}"
+    local proc_mounts_path="${2:-${BRAKERRAK_PROC_MOUNTS:-/proc/mounts}}"
     [[ -n "$dev" ]] || return 1
 
     local dev_real
@@ -462,7 +462,7 @@ _reset_dev_is_mounted() {
 
 _reset_dev_tree_is_mounted() {
     local dev="${1:-}"
-    local proc_mounts_path="${2:-/proc/mounts}"
+    local proc_mounts_path="${2:-${BRAKERRAK_PROC_MOUNTS:-/proc/mounts}}"
     [[ -n "$dev" ]] || return 1
 
     if _reset_dev_is_mounted "$dev" "$proc_mounts_path"; then
@@ -502,6 +502,89 @@ _reset_report_active_holders() {
     fi
 }
 
+_reset_is_protected_mountpoint() {
+    local raw="${1:-}"
+    [[ -n "$raw" ]] || return 0
+
+    local trimmed="${raw%/}"
+    [[ -z "$trimmed" ]] && trimmed="/"
+    case "$trimmed" in
+        /|/boot|/boot/*|/usr|/usr/*|/var|/var/log|/home|/etc|/root|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|/tmp|/private/tmp)
+            return 0
+            ;;
+    esac
+
+    local canon=""
+    if ! canon="$(_reset_canonicalize_path "$raw" 2>/dev/null)"; then
+        return 0
+    fi
+    canon="${canon%/}"
+    [[ -z "$canon" ]] && canon="/"
+
+    case "$canon" in
+        /|/boot|/boot/*|/usr|/usr/*|/var|/var/log|/home|/etc|/root|/dev|/dev/*|/proc|/proc/*|/sys|/sys/*|/run|/run/*|/tmp|/private/tmp)
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+# Safely terminate active holders on a verified, non-protected mountpoint.
+# NEVER run `fuser -km` on an unmounted path, regular file, or protected OS
+# mountpoint: on Linux, `fuser -km <non-mountpoint>` resolves the parent
+# filesystem (typically `/` or `/tmp`) and SIGKILLs unrelated system processes.
+_reset_fuser_kill_holders() {
+    local target="${1:-}"
+    local proc_mounts_path="${2:-${BRAKERRAK_PROC_MOUNTS:-/proc/mounts}}"
+    [[ -n "$target" ]] || return 0
+    command -v fuser >/dev/null 2>&1 || return 0
+
+    if [[ -d "$target" && ! -L "$target" ]]; then
+        if mountpoint -q "$target" 2>/dev/null && ! _reset_is_protected_mountpoint "$target"; then
+            fuser -km "$target" 2>/dev/null || true
+        fi
+        return 0
+    fi
+
+    if [[ -b "$target" ]] && ! _reset_device_is_protected "$target"; then
+        local dev_real=""
+        dev_real="$(readlink -f "$target" 2>/dev/null || echo "$target")"
+        local -a mnt_targets=()
+        local mnt=""
+
+        if command -v findmnt >/dev/null 2>&1; then
+            local mnts=""
+            mnts="$(findmnt -rn -o TARGET --source "$target" 2>/dev/null || true)"
+            if [[ -z "$mnts" && "$dev_real" != "$target" ]]; then
+                mnts="$(findmnt -rn -o TARGET --source "$dev_real" 2>/dev/null || true)"
+            fi
+            while IFS= read -r mnt; do
+                [[ -n "$mnt" ]] && mnt_targets+=("$mnt")
+            done <<< "$mnts"
+        fi
+
+        if (( ${#mnt_targets[@]} == 0 )) && [[ -r "$proc_mounts_path" ]]; then
+            local src="" src_clean="" src_real="" mp=""
+            while IFS=$'\t' read -r src mp; do
+                src_clean="${src%%\[*}"
+                [[ "$src_clean" == /dev/* && -n "$mp" ]] || continue
+                src_real="$(readlink -f "$src_clean" 2>/dev/null || echo "$src_clean")"
+                if [[ "$src_clean" == "$target" || "$src_real" == "$dev_real" ]]; then
+                    mnt_targets+=("$mp")
+                fi
+            done < <(awk '{print $1 "\t" $2}' "$proc_mounts_path" 2>/dev/null || true)
+        fi
+
+        for mnt in ${mnt_targets[@]+"${mnt_targets[@]}"}; do
+            if [[ -d "$mnt" && ! -L "$mnt" ]] && mountpoint -q "$mnt" 2>/dev/null && ! _reset_is_protected_mountpoint "$mnt"; then
+                fuser -km "$mnt" 2>/dev/null || true
+            fi
+        done
+    fi
+
+    return 0
+}
+
 _reset_strict_umount() {
     local target="${1:-}"
     [[ -n "$target" ]] || return 0
@@ -511,9 +594,7 @@ _reset_strict_umount() {
     local attempt=1
     local umount_err=""
 
-    if command -v fuser >/dev/null 2>&1; then
-        fuser -km "$target" 2>/dev/null || true
-    fi
+    _reset_fuser_kill_holders "$target"
 
     while (( attempt <= max_attempts )); do
         if umount_err="$(umount "$target" 2>&1)"; then
@@ -526,9 +607,7 @@ _reset_strict_umount() {
             if command -v sleep >/dev/null 2>&1; then
                 sleep "$retry_sleep" 2>/dev/null || true
             fi
-            if command -v fuser >/dev/null 2>&1; then
-                fuser -km "$target" 2>/dev/null || true
-            fi
+            _reset_fuser_kill_holders "$target"
         fi
         attempt=$(( attempt + 1 ))
     done

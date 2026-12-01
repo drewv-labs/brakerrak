@@ -24,8 +24,11 @@ def _isolated_env(tmp_path: Path, extra_path: Path | None = None) -> dict[str, s
     env = os.environ.copy()
     env["TMPDIR"] = str(tmp_dir)
     env["XDG_RUNTIME_DIR"] = str(xdg_dir)
+    proc_mounts = tmp_dir / "empty_proc_mounts"
+    proc_mounts.touch(exist_ok=True)
     env["BRAKERRAK_NO_PROGBAR"] = "1"
     env["BRAKERRAK_UMOUNT_RETRY_SLEEP"] = "0.01"
+    env["BRAKERRAK_PROC_MOUNTS"] = str(proc_mounts)
     env["TERM"] = "dumb"
     if extra_path is not None:
         env["PATH"] = f"{extra_path}:{env.get('PATH', '/usr/bin:/bin')}"
@@ -170,6 +173,7 @@ def test_wipe_nvme_targets_only_touches_unprotected_candidates(tmp_path: Path) -
         bin_dir / "wipefs",
         f'#!/usr/bin/env bash\nprintf "wipefs:%s\\n" "$*" >> {shlex.quote(str(log_file))}\n',
     )
+    _write_exec(bin_dir / "lsblk", "#!/usr/bin/env bash\nexit 0\n")
 
     target_dev = dev_dir / "nvme0n1"
     protected_part = dev_dir / "nvme0n1p2"
@@ -229,6 +233,7 @@ fi
 exit 1
 """,
     )
+    _write_exec(bin_dir / "udevadm", "#!/usr/bin/env bash\nexit 0\n")
 
     script = f"""
 source {shlex.quote(str(RESET_DAY0_SH))}
@@ -302,6 +307,7 @@ def test_wipe_nvme_targets_aborts_before_pvremove_or_wipefs_if_partition_busy(
         bin_dir / "fuser",
         '#!/usr/bin/env bash\n[[ "${1:-}" == "-vm" ]] && echo "holder 7788" >&2\nexit 0\n',
     )
+    _write_exec(bin_dir / "udevadm", "#!/usr/bin/env bash\nexit 0\n")
     for cmd in ("pvremove", "wipefs"):
         _write_exec(
             bin_dir / cmd,
@@ -357,6 +363,7 @@ exit 1
         bin_dir / "umount",
         '#!/usr/bin/env bash\necho "device is busy" >&2\nexit 32\n',
     )
+    _write_exec(bin_dir / "udevadm", "#!/usr/bin/env bash\nexit 0\n")
     for cmd in ("vgremove", "wipefs", "nvme"):
         _write_exec(
             bin_dir / cmd,
@@ -390,6 +397,7 @@ def test_unmount_vg_devices_skips_unmounted_lvs_cleanly(tmp_path: Path) -> None:
 
     bin_dir = tmp_path / "bin"
     _write_exec(bin_dir / "findmnt", "#!/usr/bin/env bash\nexit 1\n")
+    _write_exec(bin_dir / "lsblk", "#!/usr/bin/env bash\nexit 0\n")
     _write_exec(bin_dir / "umount", "#!/usr/bin/env bash\nexit 99\n")
 
     dev_dir = tmp_path / "dev"
@@ -748,6 +756,12 @@ exit 1
         bin_dir / "wipefs",
         f'#!/usr/bin/env bash\nprintf "wipefs:%s\\n" "$*" >> {shlex.quote(str(ops_log))}\n',
     )
+    _write_exec(
+        bin_dir / "fuser",
+        f'#!/usr/bin/env bash\nprintf "fuser:%s\\n" "$*" >> {shlex.quote(str(ops_log))}\n',
+    )
+    _write_exec(bin_dir / "udevadm", "#!/usr/bin/env bash\nexit 0\n")
+    _write_exec(bin_dir / "lsblk", "#!/usr/bin/env bash\nexit 0\n")
 
     script = f"""
 source {shlex.quote(str(RESET_DAY0_SH))}
@@ -1021,3 +1035,71 @@ _reset_rvdk_teardown
     assert proc_unsup.returncode != 0
     assert "BRAKERRAK_LEGACY_RVDK_COMPAT=false" in proc_unsup.stderr
     assert not apt_marker.exists()
+
+
+def test_fuser_kill_holders_guards_unmounted_regular_files_and_protected_mounts(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    fuser_log = tmp_path / "fuser.log"
+    umount_count = tmp_path / "umount_count.txt"
+    active_mnt = tmp_path / "mnt_active"
+    unmounted_dir = tmp_path / "mnt_unmounted"
+    regular_file = tmp_path / "dev" / "nvme0n1p1"
+    active_mnt.mkdir()
+    unmounted_dir.mkdir()
+    regular_file.parent.mkdir(parents=True)
+    regular_file.touch()
+
+    _write_exec(
+        bin_dir / "fuser",
+        f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> {shlex.quote(str(fuser_log))}\nexit 0\n',
+    )
+    _write_exec(
+        bin_dir / "mountpoint",
+        f"""#!/usr/bin/env bash
+target="${{2:-${{1:-}}}}"
+case "$target" in
+    {shlex.quote(str(active_mnt))}|/|/boot|/tmp)
+        exit 0
+        ;;
+esac
+exit 1
+""",
+    )
+    _write_exec(
+        bin_dir / "umount",
+        f"""#!/usr/bin/env bash
+cnt=0
+[[ -f {shlex.quote(str(umount_count))} ]] && cnt="$(cat {shlex.quote(str(umount_count))})"
+cnt=$(( cnt + 1 ))
+printf '%d\n' "$cnt" > {shlex.quote(str(umount_count))}
+if (( cnt < 2 )); then
+    echo "umount: $1: target is busy." >&2
+    exit 32
+fi
+exit 0
+""",
+    )
+    _write_exec(bin_dir / "udevadm", "#!/usr/bin/env bash\nexit 0\n")
+
+    script = f"""
+source {shlex.quote(str(RESET_DAY0_SH))}
+brak_log_init "RESET"
+
+# 1. Must NEVER invoke fuser -km on regular files, unmounted dirs, or protected OS paths
+_reset_fuser_kill_holders {shlex.quote(str(regular_file))}
+_reset_fuser_kill_holders {shlex.quote(str(unmounted_dir))}
+_reset_fuser_kill_holders "/"
+_reset_fuser_kill_holders "/boot"
+_reset_fuser_kill_holders "/tmp"
+_reset_fuser_kill_holders "/nonexistent/mnt"
+
+# 2. Must invoke fuser -km on a verified, non-protected active mountpoint (initial + retry)
+_reset_strict_umount {shlex.quote(str(active_mnt))}
+"""
+    proc = _run_bash(script, _isolated_env(tmp_path, extra_path=bin_dir))
+    assert proc.returncode == 0, proc.stderr
+
+    calls = fuser_log.read_text(encoding="utf-8").splitlines()
+    assert calls == [f"-km {active_mnt}", f"-km {active_mnt}"]
