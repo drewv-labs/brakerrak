@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 def _main() -> int:
-    repo_root = str(Path(__file__).resolve().parents[2])
+    repo_root = str(Path(__file__).resolve().parents[3])
     if repo_root not in sys.path:
         sys.path.insert(0, repo_root)
     from brakerrak_ort.cli import main

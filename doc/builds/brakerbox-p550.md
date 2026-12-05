@@ -66,7 +66,7 @@ Factory `WD_BLACK SN850X` drives ship in emulated `512e` (`512`-byte logical sec
 * **Branch Predictor Accuracy (`95.72%`):** `659.07 billion` branches executed with only `28.24 billion` mispredictions (`4.28%` miss rate).
 
 ### B. PostgreSQL 18.6 `io_uring` I/O Torture Suite (Exploratory Single-Pass Baseline)
-> **Methodology Note:** The table below reports **exploratory single-pass baseline measurements** (`N=1`) captured prior to multi-iteration statistical aggregation. Formal quantile characterization (`min` / `p50` / `p95` / `p99` across repeated cold-cache passes) is pending multi-iteration `brakerrak bench showdown --iterations 5 --analyze` runs processed by `benchmarks/analyze_showdown.py`.
+> **Methodology Note:** The table below reports **exploratory single-pass baseline measurements** (`N=1`) captured prior to multi-iteration statistical aggregation. Formal quantile characterization (`min` / `p50` / `p95` / `p99` across repeated cold-cache passes) is pending multi-iteration `brakerrak bench showdown --iterations 5 --analyze` runs processed by `src/benchmarks/analyze_showdown.py`.
 
 Evaluated on a 50-million-row (`11 GB`, `1,351,353` pages) table on a `4Kn`-formatted `WD_BLACK SN850X` (`PCIe Gen3 x4`, `shared_buffers = 8GB` in `~4,352 × 2MB Sv39` HugePages) after cold-cache drop (`drop_caches = 3`):
 

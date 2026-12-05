@@ -38,4 +38,4 @@ jobs:
         run: uv sync --frozen --dev
 
       - name: Run BrakerRak CI gate
-        run: uv run python tools/brakerrak_ci.py --check
+        run: uv run python src/tools/brakerrak_ci.py --check

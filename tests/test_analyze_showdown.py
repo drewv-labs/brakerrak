@@ -1,4 +1,4 @@
-"""Unit tests for benchmarks/analyze_showdown.py PyArrow CTD aggregator."""
+"""Unit tests for src/benchmarks/analyze_showdown.py PyArrow CTD aggregator."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import pyarrow.ipc as ipc
 import pyarrow.parquet as pq
 import pytest
 
-from benchmarks.analyze_showdown import (
+from src.benchmarks.analyze_showdown import (
     CTD_COMPONENT,
     CTD_PILLAR,
     SCHEMA_VERSION,
@@ -1311,8 +1311,8 @@ def test_markdown_diagnostics_spill_thermal_and_clock_droop(tmp_path: Path) -> N
 
 def test_shell_probes_hwmon_cpufreq_and_seed_help(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parent.parent
-    showdown_sh = repo_root / "benchmarks" / "run-iouring-showdown.sh"
-    seed_sh = repo_root / "benchmarks" / "seed-io-torture.sh"
+    showdown_sh = repo_root / "src" / "benchmarks" / "run-iouring-showdown.sh"
+    seed_sh = repo_root / "src" / "benchmarks" / "seed-io-torture.sh"
 
     seed_help = subprocess.run(
         ["bash", str(seed_sh), "--help"],
@@ -1542,8 +1542,8 @@ def test_shell_probes_hwmon_cpufreq_and_seed_help(tmp_path: Path) -> None:
 
 def test_autovacuum_wait_and_psql_stdin_interpolation(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parent.parent
-    showdown_sh = repo_root / "benchmarks" / "run-iouring-showdown.sh"
-    seed_sh = repo_root / "benchmarks" / "seed-io-torture.sh"
+    showdown_sh = repo_root / "src" / "benchmarks" / "run-iouring-showdown.sh"
+    seed_sh = repo_root / "src" / "benchmarks" / "seed-io-torture.sh"
     cur_user = pwd.getpwuid(os.getuid()).pw_name
 
     bin_dir = tmp_path / "bin"
@@ -1865,7 +1865,7 @@ def test_mixed_cold_and_warm_spill_metadata_inheritance(tmp_path: Path) -> None:
 
 def test_lifo_exit_hooks_preserve_auto_conf_backup_on_exit_and_sigterm(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parent.parent
-    showdown_sh = repo_root / "benchmarks" / "run-iouring-showdown.sh"
+    showdown_sh = repo_root / "src" / "benchmarks" / "run-iouring-showdown.sh"
     cur_user = pwd.getpwuid(os.getuid()).pw_name
 
     xdg_dir = tmp_path / "xdg"
@@ -1991,7 +1991,7 @@ wait "$!"
 
 def test_warm_cache_fit_rejects_95pct_ratio_unless_allow_warm_spill(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parent.parent
-    showdown_sh = repo_root / "benchmarks" / "run-iouring-showdown.sh"
+    showdown_sh = repo_root / "src" / "benchmarks" / "run-iouring-showdown.sh"
 
     env = os.environ.copy()
     env["BRAKERRAK_SHOWDOWN_PROBES_ONLY"] = "true"
@@ -2067,7 +2067,7 @@ def test_warm_cache_fit_rejects_95pct_ratio_unless_allow_warm_spill(tmp_path: Pa
 
 def test_work_mem_cli_quiescent_and_pre_isolation_cooldown_invariants(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parent.parent
-    showdown_sh = repo_root / "benchmarks" / "run-iouring-showdown.sh"
+    showdown_sh = repo_root / "src" / "benchmarks" / "run-iouring-showdown.sh"
     cur_user = pwd.getpwuid(os.getuid()).pw_name
 
     # 1. --work-mem CLI validation rejects malformed literals before root check

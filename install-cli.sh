@@ -74,9 +74,9 @@ if [[ -n "$SCRIPT_SELF" && -f "$SCRIPT_SELF" ]]; then
     _REPO_ROOT="$(cd "$(dirname "$SCRIPT_SELF")" && pwd)"
 fi
 
-if [[ -n "$_REPO_ROOT" && -f "${_REPO_ROOT}/scripts/lib-common.sh" ]]; then
+if [[ -n "$_REPO_ROOT" && -f "${_REPO_ROOT}/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${_REPO_ROOT}/scripts/lib-common.sh"
+    source "${_REPO_ROOT}/src/scripts/lib-common.sh"
 else
     BRAKERRAK_SYSTEM_ENGINE_DIR="/usr/local/share/brakerrak/engine"
     BRAKERRAK_SYSTEM_ETC_DIR="/etc/brakerrak"
@@ -186,8 +186,8 @@ chmod 0755 "$ENGINE_DIR"
 chmod +x \
     "${ENGINE_DIR}/forge.sh" \
     "${ENGINE_DIR}/install-cli.sh" \
-    "${ENGINE_DIR}"/scripts/*.sh \
-    "${ENGINE_DIR}"/benchmarks/*.sh 2>/dev/null || true
+    "${ENGINE_DIR}"/src/scripts/*.sh \
+    "${ENGINE_DIR}"/src/benchmarks/*.sh 2>/dev/null || true
 
 # Sync clean-room Python runtime (.venv) when uv + pyproject.toml + uv.lock are present
 UV_BIN=""
@@ -215,9 +215,9 @@ if [[ -n "$UV_BIN" && -f "${ENGINE_DIR}/pyproject.toml" ]]; then
 fi
 
 # Source the freshly staged lib-common.sh when bootstrapped via `curl | sudo bash`
-if [[ "${_BRAKERRAK_COMMON_SOURCED:-0}" != "1" && -f "${ENGINE_DIR}/scripts/lib-common.sh" ]]; then
+if [[ "${_BRAKERRAK_COMMON_SOURCED:-0}" != "1" && -f "${ENGINE_DIR}/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${ENGINE_DIR}/scripts/lib-common.sh"
+    source "${ENGINE_DIR}/src/scripts/lib-common.sh"
     brak_log_init "BRAKERRAK:CLI"
 fi
 

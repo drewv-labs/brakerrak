@@ -17,10 +17,10 @@ from brakerrak_ort.profiles import SOC_ALIASES, detect_soc_from_dt_model, resolv
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FORGE_SH = REPO_ROOT / "forge.sh"
-LIB_COMMON_SH = REPO_ROOT / "scripts" / "lib-common.sh"
-LIB_PROGBAR_SH = REPO_ROOT / "scripts" / "lib-progbar.sh"
-RESET_DAY0_SH = REPO_ROOT / "scripts" / "reset-day0.sh"
-VERIFY_CONVERGENCE_SH = REPO_ROOT / "scripts" / "verify-convergence.sh"
+LIB_COMMON_SH = REPO_ROOT / "src" / "scripts" / "lib-common.sh"
+LIB_PROGBAR_SH = REPO_ROOT / "src" / "scripts" / "lib-progbar.sh"
+RESET_DAY0_SH = REPO_ROOT / "src" / "scripts" / "reset-day0.sh"
+VERIFY_CONVERGENCE_SH = REPO_ROOT / "src" / "scripts" / "verify-convergence.sh"
 PROFILES_PY = REPO_ROOT / "brakerrak_ort" / "profiles.py"
 
 # Fallback globs intentionally broader in lib-common.sh than vendor-qualified DT matching in Python.
@@ -48,7 +48,7 @@ def _parse_lib_common_cli_aliases() -> dict[str, str]:
         aliases_raw, board = match.groups()
         for alias in aliases_raw.split("|"):
             parsed[alias] = board
-    assert parsed, "Failed to parse CLI aliases from scripts/lib-common.sh"
+    assert parsed, "Failed to parse CLI aliases from src/scripts/lib-common.sh"
     return parsed
 
 
@@ -63,7 +63,7 @@ def _parse_lib_common_dt_patterns() -> list[tuple[str, str, str]]:
             pat = raw_pat.strip()
             sample = " ".join(pat.replace("*", " ").replace('"', "").split())
             parsed.append((pat, sample, board))
-    assert parsed, "Failed to parse DT patterns from scripts/lib-common.sh"
+    assert parsed, "Failed to parse DT patterns from src/scripts/lib-common.sh"
     return parsed
 
 
@@ -107,7 +107,7 @@ def _isolated_shell_env(tmp_path: Path) -> dict[str, str]:
 def test_cli_alias_parity_between_lib_common_and_profiles() -> None:
     sh_aliases = _parse_lib_common_cli_aliases()
 
-    # Direction 1: Every CLI alias in scripts/lib-common.sh matches resolve_profile() & SOC_ALIASES.
+    # Direction 1: Every CLI alias in src/scripts/lib-common.sh matches resolve_profile().
     for alias, sh_slug in sh_aliases.items():
         assert resolve_profile(alias).slug == sh_slug
         assert SOC_ALIASES.get(alias) == sh_slug
@@ -147,7 +147,7 @@ def test_cli_alias_parity_between_lib_common_and_profiles() -> None:
 def test_dt_model_substring_parity_between_lib_common_and_profiles() -> None:
     dt_patterns = _parse_lib_common_dt_patterns()
 
-    # Verify every DT pattern in scripts/lib-common.sh resolves in bash and matches Python.
+    # Verify every DT pattern in src/scripts/lib-common.sh resolves in bash and matches Python.
     probe_lines = [f"source {shlex.quote(str(LIB_COMMON_SH))}"]
     for idx, (_, sample, _) in enumerate(dt_patterns):
         probe_lines.append(
@@ -446,7 +446,7 @@ def _extract_shell_functions(script_path: Path, fn_names: Sequence[str]) -> str:
 def _extract_verify_destructive_re() -> str:
     text = VERIFY_CONVERGENCE_SH.read_text(encoding="utf-8")
     match = re.search(r"^DESTRUCTIVE_RE=.*$", text, re.MULTILINE)
-    assert match is not None, "Failed to locate DESTRUCTIVE_RE in scripts/verify-convergence.sh"
+    assert match is not None, "Failed to locate DESTRUCTIVE_RE in src/scripts/verify-convergence.sh"
     return match.group(0)
 
 

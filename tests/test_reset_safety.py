@@ -1,4 +1,4 @@
-"""Regression tests for scripts/reset-day0.sh safety interlocks and hardening."""
+"""Regression tests for src/scripts/reset-day0.sh safety interlocks and hardening."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-RESET_DAY0_SH = REPO_ROOT / "scripts" / "reset-day0.sh"
+RESET_DAY0_SH = REPO_ROOT / "src" / "scripts" / "reset-day0.sh"
 
 
 def _isolated_env(tmp_path: Path, extra_path: Path | None = None) -> dict[str, str]:

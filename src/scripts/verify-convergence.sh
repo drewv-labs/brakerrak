@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // Shared End-to-End Convergence & Idempotency Verification Harness
-# Path: brakerrak/scripts/verify-convergence.sh
+# Path: brakerrak/src/scripts/verify-convergence.sh
 #
 # Usage:
 #   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
-#   sudo ./scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
+#   sudo ./src/scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
 #   brakerrak verify --target p4 --role devbench --tune iot --stage-dir /Volumes/RVDK_P4_SD
 # ==============================================================================
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/lib-common.sh"

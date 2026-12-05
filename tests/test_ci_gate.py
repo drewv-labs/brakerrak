@@ -1,4 +1,4 @@
-"""Unit tests for tools/brakerrak_ci.py gates (binary EXIF/size, hygiene, thermal SHA-256)."""
+"""Unit tests for src/tools/brakerrak_ci.py gates (binary EXIF/size, hygiene, thermal SHA-256)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import struct
 import zlib
 from pathlib import Path
 
-from tools.brakerrak_ci import (
+from src.tools.brakerrak_ci import (
     MAX_IMAGE_BYTES,
     check_hygiene,
     check_images,
@@ -149,8 +149,8 @@ def test_check_hygiene_rules_and_license_exception(tmp_path: Path) -> None:
 
 
 def test_check_thermal_artifact_pass_and_tamper(tmp_path: Path) -> None:
-    art_dir = tmp_path / "artifacts"
-    art_dir.mkdir()
+    art_dir = tmp_path / "doc" / "artifacts"
+    art_dir.mkdir(parents=True)
     art_file = art_dir / "ctd-thermal-soak-baseline.json"
 
     base: dict[str, object] = {
@@ -261,12 +261,12 @@ def test_check_hygiene_astro_pandas_and_tailscale_cgnat_rules(tmp_path: Path) ->
 
 
 def test_update_baseline_sha_cli_updates_tmp_copy_atomically(tmp_path: Path) -> None:
-    repo_artifacts = Path(__file__).resolve().parent.parent / "artifacts"
+    repo_artifacts = Path(__file__).resolve().parent.parent / "doc" / "artifacts"
     src_baseline = repo_artifacts / "ctd-thermal-soak-baseline.json"
     loaded: dict[str, object] = json.loads(src_baseline.read_text(encoding="utf-8"))
 
-    art_dir = tmp_path / "artifacts"
-    art_dir.mkdir()
+    art_dir = tmp_path / "doc" / "artifacts"
+    art_dir.mkdir(parents=True)
     dst_baseline = art_dir / "ctd-thermal-soak-baseline.json"
 
     stale = dict(loaded)

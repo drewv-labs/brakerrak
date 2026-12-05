@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """DREW-V Labs // BrakerRak PostgreSQL 18 io_uring Showdown PyArrow CTD Aggregator.
 
-Parses raw per-pass artifacts produced by ``benchmarks/run-iouring-showdown.sh``:
+Parses raw per-pass artifacts produced by ``src/benchmarks/run-iouring-showdown.sh``:
   - ``explain.json``       : PostgreSQL ``EXPLAIN (ANALYZE, BUFFERS, TIMING, WAL, FORMAT JSON)``
   - ``pg_stat_io.json``    : Per-workload ``pg_stat_io`` snapshot (``WHERE reads > 0``)
   - ``perf_stat.json``     : ``perf stat -a -j`` hardware/software PMU counters

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """DREW-V Labs // BrakerRak Repository Integrity, Hygiene & Verification Gate.
 
-Path: brakerrak/tools/brakerrak_ci.py
+Path: brakerrak/src/tools/brakerrak_ci.py
 
 Usage:
-    uv run python tools/brakerrak_ci.py --check
+    uv run python src/tools/brakerrak_ci.py --check
 
 Gates enforced under ``--check``:
   1. Binary EXIF/GPS & Size Gate on all tracked images (.jpg, .jpeg, .png, .webp):
@@ -14,11 +14,11 @@ Gates enforced under ``--check``:
   2. Hygiene & Bleed Gate on all tracked text files (excluding this script):
      - Rejects downstream astrophotography/RF bleed and personal lab/PII literals.
   3. Thermal Artifact Integrity Check:
-     - Verifies canonical SHA-256 of artifacts/ctd-thermal-soak-baseline.json
+     - Verifies canonical SHA-256 of doc/artifacts/ctd-thermal-soak-baseline.json
        matches its embedded sha256_provenance_digest field.
   4. Shell & Python Verification:
-     - Runs bash -n and shellcheck on forge.sh, install-cli.sh, scripts/*.sh,
-       and benchmarks/*.sh.
+     - Runs bash -n and shellcheck on forge.sh, install-cli.sh, src/scripts/*.sh,
+       and src/benchmarks/*.sh.
      - Runs uv run ruff check, uv run mypy --strict, and uv run pytest.
 """
 
@@ -230,7 +230,7 @@ FORBIDDEN_RULES: tuple[ForbiddenRule, ...] = (
 )
 
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
-THERMAL_BASELINE_REL = Path("artifacts/ctd-thermal-soak-baseline.json")
+THERMAL_BASELINE_REL = Path("doc/artifacts/ctd-thermal-soak-baseline.json")
 
 
 def collect_repo_files(repo_root: Path) -> list[Path]:
@@ -506,7 +506,7 @@ def check_hygiene(
     excluded = (
         exclude_paths
         if exclude_paths is not None
-        else frozenset({Path("tools/brakerrak_ci.py")})
+        else frozenset({Path("src/tools/brakerrak_ci.py")})
     )
 
     for path in files:
@@ -542,7 +542,7 @@ def compute_canonical_sha256(payload: dict[str, object]) -> str:
 
 
 def check_thermal_artifact(repo_root: Path) -> list[str]:
-    """Verify artifacts/ctd-thermal-soak-baseline.json matches its provenance digest."""
+    """Verify doc/artifacts/ctd-thermal-soak-baseline.json matches its provenance digest."""
     artifact_path = repo_root / THERMAL_BASELINE_REL
     if not artifact_path.is_file():
         return [f"{THERMAL_BASELINE_REL}: missing required thermal baseline artifact"]
@@ -634,7 +634,7 @@ def collect_shell_targets(repo_root: Path) -> tuple[list[Path], list[str]]:
         else:
             errors.append(f"{root_script}: expected top-level shell script missing")
 
-    for subdir in ("scripts", "benchmarks"):
+    for subdir in ("src/scripts", "src/benchmarks"):
         dir_path = repo_root / subdir
         if dir_path.is_dir():
             targets.extend(sorted(dir_path.glob("*.sh")))
@@ -643,7 +643,7 @@ def collect_shell_targets(repo_root: Path) -> tuple[list[Path], list[str]]:
 
 
 def check_shell_scripts(repo_root: Path, skip_shellcheck: bool = False) -> tuple[list[str], int]:
-    """Run bash -n and shellcheck across forge.sh, install-cli.sh, scripts/*.sh, benchmarks/*.sh."""
+    """Run bash -n and shellcheck across root, src/scripts, and src/benchmarks shell scripts."""
     targets, errors = collect_shell_targets(repo_root)
     if not targets:
         errors.append("no shell scripts found to validate")
@@ -772,7 +772,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help=(
             "Recompute canonical SHA-256 and atomically update "
-            "artifacts/ctd-thermal-soak-baseline.json."
+            "doc/artifacts/ctd-thermal-soak-baseline.json."
         ),
     )
     parser.add_argument(
@@ -803,7 +803,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     repo_root = (
         args.repo_root.resolve()
         if args.repo_root is not None
-        else Path(__file__).resolve().parent.parent
+        else Path(__file__).resolve().parents[2]
     )
 
     if args.update_baseline_sha:

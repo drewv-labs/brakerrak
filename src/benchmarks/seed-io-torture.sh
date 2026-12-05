@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // BrakerRak Deterministic I/O Torture Dataset Generator
-# Path: brakerrak/benchmarks/seed-io-torture.sh
+# Path: brakerrak/src/benchmarks/seed-io-torture.sh
 #
 # Usage:
-#   ./benchmarks/seed-io-torture.sh [options]
+#   ./src/benchmarks/seed-io-torture.sh [options]
 #   sudo brakerrak bench seed [--db brakerrak] [--table brakerrak_io_torture] \
 #       [--rows 50000000] [--workers 4] [--deterministic-layout] [--unlogged]
 # ==============================================================================
@@ -18,14 +18,14 @@ fi
 
 SCRIPT_SELF="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SELF")" && pwd)"
-BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-if [[ -r "${BRAKERRAK_ROOT}/scripts/lib-common.sh" ]]; then
+if [[ -r "${BRAKERRAK_ROOT}/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${BRAKERRAK_ROOT}/scripts/lib-common.sh"
-elif [[ -r "/usr/local/share/brakerrak/engine/scripts/lib-common.sh" ]]; then
+    source "${BRAKERRAK_ROOT}/src/scripts/lib-common.sh"
+elif [[ -r "/usr/local/share/brakerrak/engine/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "/usr/local/share/brakerrak/engine/scripts/lib-common.sh"
+    source "/usr/local/share/brakerrak/engine/src/scripts/lib-common.sh"
 else
     _BRAK_LOG_TAG="BRAKERRAK"
     brak_log_init()  { _BRAK_LOG_TAG="${1:-BRAKERRAK}"; }

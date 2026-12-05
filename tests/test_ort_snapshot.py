@@ -1304,7 +1304,7 @@ def test_mqtt_demoted_to_warn_when_optional_and_fail_when_required() -> None:
     # Role env headers document MQTT as optional supplemental telemetry transport
     repo_root = Path(__file__).resolve().parent.parent
     for role_file in ("brakerbox.env", "devbench.env"):
-        text = (repo_root / "roles" / role_file).read_text(encoding="utf-8")
+        text = (repo_root / "src" / "roles" / role_file).read_text(encoding="utf-8")
         assert "optional supplemental" in text.lower()
         assert "REQUIRE_MQTT_BROKER=true" in text
         parsed_role = parse_kv_content(text)
@@ -2110,6 +2110,7 @@ def test_thingbench_and_thingbox_role_defaults_and_snapshot_stems() -> None:
 
     shim_path = (
         Path(__file__).resolve().parent.parent
+        / "src"
         / "soc-drawer"
         / "espressif-esp32p4"
         / "ort-snapshot.py"
@@ -3096,15 +3097,16 @@ def test_role_taxonomy_and_shell_normalization_parity() -> None:
     assert set(ROLE_DEFAULTS.keys()) == expected_roles
 
     repo_root = Path(__file__).resolve().parent.parent
-    role_env_files = {p.stem for p in (repo_root / "roles").glob("*.env")}
+    role_env_files = {p.stem for p in (repo_root / "src" / "roles").glob("*.env")}
     assert role_env_files == expected_roles
 
     for role in sorted(expected_roles):
-        parsed = parse_kv_content((repo_root / "roles" / f"{role}.env").read_text(encoding="utf-8"))
+        role_env = (repo_root / "src" / "roles" / f"{role}.env").read_text(encoding="utf-8")
+        parsed = parse_kv_content(role_env)
         assert parsed["NODE_ROLE"] == role
         assert ROLE_DEFAULTS[role].stem == role
 
-    lib_common = repo_root / "scripts" / "lib-common.sh"
+    lib_common = repo_root / "src" / "scripts" / "lib-common.sh"
     for alias, expected_canon in sorted(ROLE_ALIASES.items()):
         assert normalize_role(alias) == expected_canon
         proc = subprocess.run(

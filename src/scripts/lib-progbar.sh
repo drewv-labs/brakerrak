@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // BrakerRak Master 2-Row Stacked VT100 Progress Dock
-# Path: brakerrak/scripts/lib-progbar.sh
+# Path: brakerrak/src/scripts/lib-progbar.sh
 #
 # Layout when active on an interactive TTY:
 #   Rows [1 .. ROWS-2] : Scrolling command & APT/compiler output (DECSTBM)

@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // Shared ORT & CTD Provenance Snapshot Dispatcher
-# Path: brakerrak/scripts/ort-snapshot.sh
+# Path: brakerrak/src/scripts/ort-snapshot.sh
 #
 # Usage:
-#   ./scripts/ort-snapshot.sh [--target <soc>] [--role <persona>] [--stage day0-pre-forge|day1-post-forge] [--out-dir ~/.brakerrak/snapshots]
+#   ./src/scripts/ort-snapshot.sh [--target <soc>] [--role <persona>] [--stage day0-pre-forge|day1-post-forge] [--out-dir ~/.brakerrak/snapshots]
 #   sudo brakerrak ort [--role <persona>] [--stage day0-pre-forge|day1-post-forge] [--no-public] [--no-fail-exit]
 #   brakerrak ort --target espressif-esp32p4 --role devbench --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json
 # ==============================================================================
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/lib-common.sh"
@@ -128,10 +128,10 @@ if [[ -d "${BRAKERRAK_ROOT}/brakerrak_ort" ]]; then
 fi
 
 # Legacy shim fallback if brakerrak_ort package directory is absent
-ORT_SCRIPT="${BRAKERRAK_ROOT}/soc-drawer/${TARGET_BOARD}/ort-snapshot.py"
+ORT_SCRIPT="${BRAKERRAK_ROOT}/src/soc-drawer/${TARGET_BOARD}/ort-snapshot.py"
 ORT_SOC_ARGS=()
 if [[ ! -f "$ORT_SCRIPT" ]]; then
-    ORT_SCRIPT="${BRAKERRAK_ROOT}/soc-drawer/generic-riscv64/ort-snapshot.py"
+    ORT_SCRIPT="${BRAKERRAK_ROOT}/src/soc-drawer/generic-riscv64/ort-snapshot.py"
     ORT_SOC_ARGS=("--soc" "$TARGET_BOARD")
 fi
 [[ ! -f "$ORT_SCRIPT" ]] && log_fatal "ORT collector not found: ${ORT_SCRIPT}"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // BrakerRak PG18 Async I/O & PMU Cold-Cache Ablation Harness
-# Path: brakerrak/benchmarks/run-iouring-showdown.sh
+# Path: brakerrak/src/benchmarks/run-iouring-showdown.sh
 #
 # Usage:
-#   sudo ./benchmarks/run-iouring-showdown.sh [options]
+#   sudo ./src/benchmarks/run-iouring-showdown.sh [options]
 #   sudo brakerrak bench showdown [--concurrencies 16,32,64] [--sync-zero-baseline] \
 #       [--io-workers 3] [--work-mem 64MB] [--warm-cache] [--analyze]
 # ==============================================================================
@@ -18,14 +18,14 @@ fi
 
 SCRIPT_SELF="${BASH_SOURCE[0]:-$0}"
 SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_SELF")" && pwd)"
-BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BRAKERRAK_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 
-if [[ -r "${BRAKERRAK_ROOT}/scripts/lib-common.sh" ]]; then
+if [[ -r "${BRAKERRAK_ROOT}/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${BRAKERRAK_ROOT}/scripts/lib-common.sh"
-elif [[ -r "/usr/local/share/brakerrak/engine/scripts/lib-common.sh" ]]; then
+    source "${BRAKERRAK_ROOT}/src/scripts/lib-common.sh"
+elif [[ -r "/usr/local/share/brakerrak/engine/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "/usr/local/share/brakerrak/engine/scripts/lib-common.sh"
+    source "/usr/local/share/brakerrak/engine/src/scripts/lib-common.sh"
 else
     _BRAK_LOG_TAG="BRAKERRAK"
     brak_log_init()  { _BRAK_LOG_TAG="${1:-BRAKERRAK}"; }
@@ -1290,10 +1290,10 @@ wait_for_postgres
 
 # Verify database and seeded torture table exist before touching any PostgreSQL GUCs
 if ! run_psql postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}';" | grep -qx '1'; then
-    log_fatal "Database '${DB_NAME}' does not exist. Run benchmarks/seed-io-torture.sh first."
+    log_fatal "Database '${DB_NAME}' does not exist. Run src/benchmarks/seed-io-torture.sh first."
 fi
 if ! run_psql "$DB_NAME" -tAc "SELECT to_regclass('\"${TABLE_NAME}\"') IS NOT NULL;" | grep -qx 't'; then
-    log_fatal "Table '${DB_NAME}.${TABLE_NAME}' does not exist. Run benchmarks/seed-io-torture.sh first."
+    log_fatal "Table '${DB_NAME}.${TABLE_NAME}' does not exist. Run src/benchmarks/seed-io-torture.sh first."
 fi
 
 PG_SERVER_VERSION="$(run_psql "$DB_NAME" -tAc "SHOW server_version;")"

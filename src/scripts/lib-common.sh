@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // BrakerRak Core Runtime, Safe Env I/O & Silicon Resolution Library
-# Path: brakerrak/scripts/lib-common.sh
+# Path: brakerrak/src/scripts/lib-common.sh
 #
 # Provides:
 #   • Standardized ANSI logging (brak_log_init, log_brak, log_info, log_step,
@@ -697,7 +697,7 @@ brak_write_node_env() {
     } | brak_atomic_write "$target_path" "$file_mode" "$owner_group"
 }
 
-# Normalize role alias -> canonical role name in `roles/<role>.env`
+# Normalize role alias -> canonical role name in `src/roles/<role>.env`
 brak_normalize_role() {
     local raw
     raw="$(tr '[:upper:]' '[:lower:]' <<< "${1:-brakerbox}")"

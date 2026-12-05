@@ -40,7 +40,7 @@ Powered by 120 Tensix RISC-V compute tiles (600 RV32 baby harts driving 120 AI c
 
 ## Dual-Axis Architecture: Roles x Targets
 
-### 1. Role Personas (`roles/` & `/etc/brakerrak/node.env`)
+### 1. Role Personas (`src/roles/` & `/etc/brakerrak/node.env`)
 
 Flip any supported RISC-V node statelessly between production data brokering, discrete GPU/Blackhole AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, isolated microarchitectural benchmarking, or hybrid development via `brakerrak --role <persona> --tune <data|ai|iot>`:
 
@@ -57,15 +57,15 @@ Flip any supported RISC-V node statelessly between production data brokering, di
 | **devbench** | --tune ai / --tune data / --tune iot | Active on riscv64 (Clamped false on riscv32/sd) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default | Dev Hybrid Bench (Hot-Swappable Roles & Tunes) |
 
 
-### 2. Silicon Targets (`soc-drawer/`)
+### 2. Silicon Targets (`src/soc-drawer/`)
 
 | SoC / Board | Core Complex & Pipeline | ISA Profile & Compiler Flags | Status |
 | :--- | :--- | :--- | :--- |
-| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** ([BrakerBox-P550](./docs/builds/brakerbox-p550.md)) |
-| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** ([BrakerBox-VF2](./docs/builds/brakerbox-vf2.md)) |
+| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** ([BrakerBox-P550](./doc/builds/brakerbox-p550.md)) |
+| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** ([BrakerBox-VF2](./doc/builds/brakerbox-vf2.md)) |
 | SpacemiT K1/M1 (OPi RV2 / OPi R2S / Jupiter / BPI-F3 / CM6) | 8x SpacemiT X60 (2-Wide InO @ 1.6–1.8GHz) | RVA22 + 256-bit RVV 1.0 | **Active / Bring-Up** |
 | UltraRISC UR-DP1000 (Milk-V Titan) | 8x UR-CP100 (4-Wide OoO @ 2.0GHz + PCIe Gen4 x16) | RVA22 + H-Ext 1.0 | **Active / Bring-Up** |
-| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([ThingBox-P4](./docs/builds/thingbox-p4.md)) |
+| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([ThingBox-P4](./doc/builds/thingbox-p4.md)) |
 | SpacemiT K3 (Milk-V Jupiter 2 / Firefly AIBOX-K3) | 8x SpacemiT X100 (4-Wide OoO @ 2.4GHz + 60 TOPS) | RVA23 + 1024-bit RVV 1.0 | Planned |
 | SiFive Freedom U740 (HiFive Unmatched Rev B) | 4x SiFive U74 (2-Wide InO @ 1.2GHz + PCIe Gen3 x8) | RVA20 (RV64GC) | Planned |
 | Tenstorrent Atlantis | 8x Tenstorrent Ascalon-X (Wide OoO + PCIe Gen5) | RVA23 + 256-bit RVV 1.0 | Planned |
@@ -74,9 +74,9 @@ Flip any supported RISC-V node statelessly between production data brokering, di
 
 <div align="center">
 
-<img src="./docs/assets/sifive-hifive-premier-p550-sn850x-server-layout.png" alt="BrakerBox-P550" width="500"/>
+<img src="./doc/assets/sifive-hifive-premier-p550-sn850x-server-layout.png" alt="BrakerBox-P550" width="500"/>
 
-*HiFive Premier P550 1U [BrakerBox-P550](https://github.com/drewv-labs/brakerrak/blob/main/docs/builds/brakerbox-p550.md) build*
+*HiFive Premier P550 1U [BrakerBox-P550](https://github.com/drewv-labs/brakerrak/blob/main/doc/builds/brakerbox-p550.md) build*
 
 </div>
 
@@ -118,7 +118,7 @@ While BrakerRak provides the complete package, devs may only be interested in sp
 
 <div align="center">
 
-<img src="./docs/assets/brakerrak-term-psql-install.png" alt="BrakerBox-P550" width="600"/>
+<img src="./doc/assets/brakerrak-term-psql-install.png" alt="BrakerBox-P550" width="600"/>
 
 </div>
 
@@ -185,7 +185,7 @@ brakerrak ort --target p4 --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.jso
 brakerrak verify --use-pkg-cache
 
 # Seed the 50M-row torture table, run the cold-cache PG 18.6 sync vs worker vs io_uring showdown, & aggregate PyArrow CTD outputs
-# (Wraps /usr/local/share/brakerrak/engine/benchmarks/seed-io-torture.sh, run-iouring-showdown.sh, & analyze_showdown.py)
+# (Wraps /usr/local/share/brakerrak/engine/src/benchmarks/seed-io-torture.sh, run-iouring-showdown.sh, & analyze_showdown.py)
 brakerrak bench seed
 brakerrak bench showdown
 brakerrak bench analyze ~/.brakerrak/snapshots/benchmarks/<run_id>
@@ -298,7 +298,7 @@ Tears down services and LVM volumes, hardware-reformats the NVMe back to factory
 
 <div align="center">
 
-𓃰 **[DREW-V LABS](https://github.com/drewv-labs)** // Indie RISC-V Data Systems & Edge AI R&D<br>
+𓃰 [DREW-V LABS](https://github.com/drewv-labs) // Indie RISC-V Data Systems & Edge AI R&D<br>
 `Simplicity in Architecture · Efficiency in Engineering · Purity in Science · Audacity in Art · Life in Logic`
 
 </div>

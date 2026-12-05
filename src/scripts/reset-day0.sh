@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ==============================================================================
 # DREW-V Labs // Shared Option A In-Place Day-0 Factory State Rollback
-# Path: brakerrak/scripts/reset-day0.sh
+# Path: brakerrak/src/scripts/reset-day0.sh
 # Description: Stops DataBroker services, unmounts NVMe & configured Btrfs RAID
 #              vaults, resets NVMe to factory 512e (512-byte) LBA sectors, purges
 #              PostgreSQL 18 & RVDK service drop-ins, and reverts Day-1 state.

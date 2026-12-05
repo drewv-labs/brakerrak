@@ -99,11 +99,11 @@ print_bench_help() {
     cat <<'EOF'
 Usage:
   sudo brakerrak bench seed [options]      Seed deterministic PG18 I/O torture table
-                                           (/usr/local/share/brakerrak/engine/benchmarks/seed-io-torture.sh)
+                                           (/usr/local/share/brakerrak/engine/src/benchmarks/seed-io-torture.sh)
   sudo brakerrak bench [showdown] [opts]   Run cold-cache sync/worker/io_uring ablation showdown
-                                           (/usr/local/share/brakerrak/engine/benchmarks/run-iouring-showdown.sh)
+                                           (/usr/local/share/brakerrak/engine/src/benchmarks/run-iouring-showdown.sh)
   brakerrak bench analyze <run_dir> [opts] Aggregate showdown telemetry via PyArrow to Parquet/IPC
-                                           (/usr/local/share/brakerrak/engine/benchmarks/analyze_showdown.py)
+                                           (/usr/local/share/brakerrak/engine/src/benchmarks/analyze_showdown.py)
 EOF
 }
 
@@ -119,7 +119,7 @@ print_version() {
 _brak_run_bench_analyze() {
     local bench_root="$1"
     shift
-    local analyzer="${bench_root}/benchmarks/analyze_showdown.py"
+    local analyzer="${bench_root}/src/benchmarks/analyze_showdown.py"
     if [[ ! -f "$analyzer" ]]; then
         printf '[BRAKERRAK:FATAL] Showdown analyzer script not found: %s\n' "$analyzer" >&2
         exit 1
@@ -210,9 +210,9 @@ fi
 
 # Load shared core library if local checkout is already available; otherwise provide
 # minimal bootstrap helpers (ZERO `eval`) until the engine is staged.
-if [[ -n "$CANDIDATE_ROOT" && -f "${CANDIDATE_ROOT}/scripts/lib-common.sh" ]]; then
+if [[ -n "$CANDIDATE_ROOT" && -f "${CANDIDATE_ROOT}/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${CANDIDATE_ROOT}/scripts/lib-common.sh"
+    source "${CANDIDATE_ROOT}/src/scripts/lib-common.sh"
 else
     BRAKERRAK_SYSTEM_ENGINE_DIR="/usr/local/share/brakerrak/engine"
     brak_log_init() { :; }
@@ -568,7 +568,7 @@ EOF
 fi
 
 # Resolve LOCAL_ROOT without ever running `git fetch`/`git reset --hard` outside `update`/`install-cli.sh`.
-if [[ -n "$CANDIDATE_ROOT" && -d "${CANDIDATE_ROOT}/soc-drawer" && -f "${CANDIDATE_ROOT}/scripts/lib-common.sh" ]]; then
+if [[ -n "$CANDIDATE_ROOT" && -d "${CANDIDATE_ROOT}/src/soc-drawer" && -f "${CANDIDATE_ROOT}/src/scripts/lib-common.sh" ]]; then
     if [[ "$CANDIDATE_ROOT" == */.brakerrak/engine && "$CANDIDATE_ROOT" != "$ENGINE_DIR" ]]; then
         # Promote legacy ~/.brakerrak/engine into system-wide /usr/local/share/brakerrak/engine
         if [[ ! -d "${ENGINE_DIR}/.git" ]]; then
@@ -584,7 +584,7 @@ if [[ -n "$CANDIDATE_ROOT" && -d "${CANDIDATE_ROOT}/soc-drawer" && -f "${CANDIDA
     else
         LOCAL_ROOT="$CANDIDATE_ROOT"
     fi
-elif [[ -d "${ENGINE_DIR}/.git" && -f "${ENGINE_DIR}/scripts/lib-common.sh" ]]; then
+elif [[ -d "${ENGINE_DIR}/.git" && -f "${ENGINE_DIR}/src/scripts/lib-common.sh" ]]; then
     LOCAL_ROOT="$ENGINE_DIR"
 else
     # First-time bootstrap (e.g. `curl -fsSL https://brakerrak.dev/forge.sh | sudo bash`)
@@ -612,11 +612,11 @@ fi
 
 # Ensure shared core library is sourced from LOCAL_ROOT
 if [[ "${_BRAKERRAK_COMMON_SOURCED:-0}" != "1" ]]; then
-    if [[ ! -f "${LOCAL_ROOT}/scripts/lib-common.sh" ]]; then
-        log_fatal "Core library missing: ${LOCAL_ROOT}/scripts/lib-common.sh"
+    if [[ ! -f "${LOCAL_ROOT}/src/scripts/lib-common.sh" ]]; then
+        log_fatal "Core library missing: ${LOCAL_ROOT}/src/scripts/lib-common.sh"
     fi
     # shellcheck disable=SC1091
-    source "${LOCAL_ROOT}/scripts/lib-common.sh"
+    source "${LOCAL_ROOT}/src/scripts/lib-common.sh"
     brak_log_init "BRAKERRAK"
     brak_resolve_user
 fi
@@ -624,7 +624,7 @@ fi
 # Refresh CLI symlinks on forge, if missing, or if pointing into a legacy ~/.brakerrak/engine path
 _cur_bin_target="$(readlink -f /usr/local/bin/brakerrak 2>/dev/null || true)"
 if [[ $EUID -eq 0 ]] && [[ "$ACTION" == "forge" || ! -L /usr/local/bin/brakerrak || "$_cur_bin_target" == */.brakerrak/engine/* ]]; then
-    chmod +x "${LOCAL_ROOT}/forge.sh" "${LOCAL_ROOT}/install-cli.sh" "${LOCAL_ROOT}"/scripts/*.sh "${LOCAL_ROOT}"/benchmarks/*.sh 2>/dev/null || true
+    chmod +x "${LOCAL_ROOT}/forge.sh" "${LOCAL_ROOT}/install-cli.sh" "${LOCAL_ROOT}"/src/scripts/*.sh "${LOCAL_ROOT}"/src/benchmarks/*.sh 2>/dev/null || true
     install -d -m 0755 /usr/local/bin
     ln -sf "${LOCAL_ROOT}/forge.sh" /usr/local/bin/brakerrak
     if [[ "$(uname -s)" == "Linux" && -d /usr/bin ]]; then
@@ -1011,7 +1011,7 @@ case "$ACTION" in
         esac
         ;;
     ort)
-        exec bash "${LOCAL_ROOT}/scripts/ort-snapshot.sh" "$@"
+        exec bash "${LOCAL_ROOT}/src/scripts/ort-snapshot.sh" "$@"
         ;;
     bench)
         BENCH_SUB="${1:-showdown}"
@@ -1022,18 +1022,18 @@ case "$ACTION" in
                 ;;
             seed|seed-io-torture)
                 shift
-                exec bash "${LOCAL_ROOT}/benchmarks/seed-io-torture.sh" "$@"
+                exec bash "${LOCAL_ROOT}/src/benchmarks/seed-io-torture.sh" "$@"
                 ;;
             showdown|run|io-showdown)
                 shift
-                exec bash "${LOCAL_ROOT}/benchmarks/run-iouring-showdown.sh" "$@"
+                exec bash "${LOCAL_ROOT}/src/benchmarks/run-iouring-showdown.sh" "$@"
                 ;;
             analyze|report)
                 shift
                 _brak_run_bench_analyze "$LOCAL_ROOT" "$@"
                 ;;
             -*)
-                exec bash "${LOCAL_ROOT}/benchmarks/run-iouring-showdown.sh" "$@"
+                exec bash "${LOCAL_ROOT}/src/benchmarks/run-iouring-showdown.sh" "$@"
                 ;;
             *)
                 log_fatal "Unknown bench subcommand '${BENCH_SUB}' (expected: seed | showdown | analyze)"
@@ -1041,10 +1041,10 @@ case "$ACTION" in
         esac
         ;;
     verify)
-        exec bash "${LOCAL_ROOT}/scripts/verify-convergence.sh" "$@"
+        exec bash "${LOCAL_ROOT}/src/scripts/verify-convergence.sh" "$@"
         ;;
     reset)
-        exec bash "${LOCAL_ROOT}/scripts/reset-day0.sh" "$@"
+        exec bash "${LOCAL_ROOT}/src/scripts/reset-day0.sh" "$@"
         ;;
 esac
 
@@ -1402,9 +1402,9 @@ if [[ "$TARGET_BOARD" == "espressif-esp32p4" ]]; then
     fi
 fi
 
-if [[ -f "${LOCAL_ROOT}/scripts/lib-progbar.sh" ]]; then
+if [[ -f "${LOCAL_ROOT}/src/scripts/lib-progbar.sh" ]]; then
     # shellcheck disable=SC1091
-    source "${LOCAL_ROOT}/scripts/lib-progbar.sh"
+    source "${LOCAL_ROOT}/src/scripts/lib-progbar.sh"
 else
     brak_prog_init()    { :; }
     brak_prog()         { :; }
@@ -1473,7 +1473,7 @@ else
     [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench)"
 fi
 
-ROLE_ENV_FILE="${LOCAL_ROOT}/roles/${NODE_ROLE}.env"
+ROLE_ENV_FILE="${LOCAL_ROOT}/src/roles/${NODE_ROLE}.env"
 [[ ! -f "$ROLE_ENV_FILE" ]] && log_fatal "Role definition file missing: ${ROLE_ENV_FILE}"
 # shellcheck disable=SC1090
 source "$ROLE_ENV_FILE"
