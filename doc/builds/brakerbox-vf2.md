@@ -1,10 +1,8 @@
 <div align="center">
 
-# DREW-V Labs BrakerBox-VF2 / BrakerBench-VF2
+# DREW-V Labs BrakerBox-VF2
 
-*Optimized StarFive VisionFive 2 (JH7110) Data Broker & Data Bench Build*
-
- <img src="../assets/starfive-visionfive2-jh7110-server-layout.png" alt="BrakerBox-VF2 / BrakerBench-VF2" width="600"> 
+*Optimized StarFive VisionFive 2 (JH7110) Data Broker Build*
 
 </div>
 
