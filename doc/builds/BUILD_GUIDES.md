@@ -23,27 +23,27 @@ As living documents, these build docs will continuously be updated to reflect th
 - **DevBox-P550** 32GB + onboard 13TOPS NPU AI + 1TB SN850X Data+AI Dev machine. 
 
 ### StarFive VisionFive 2:
-- **VisionBox-VF2:H8L** 8GB + SD boot + Hailo-8L 13TOPS NPU M.2 NVMe AI machine.
-- **VisionBox-VF2:H8** 8GB + SD boot + Hailo-8 26TOPS NPU M.2 NVMe AI machine.
-- **VisionBox-VF2:H10H** 8GB + SD boot + 20TOPS/8GB 13TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-VF2:H8L** 8GB + SD boot + Hailo-8L 13TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-VF2:H8** 8GB + SD boot + Hailo-8 26TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-VF2:H10H** 8GB + SD boot + 20TOPS/8GB 13TOPS NPU M.2 NVMe AI machine.
 
 ### OrangePi RV2:
 - **BrakerBox-RV2** 8GB + SD boot + 1TB SN7100 M.2 NVMe SSD data broker.
-- **VisionBox-RV2:X1** 8GB + SD boot + integrated Ky X1 2TOPS (INT8) AI machine.
-- **VisionBox-RV2:H8L** 8GB + SD boot + Hailo-8L 13TOPS NPU M.2 NVMe AI machine.
-- **VisionBox-RV2:H8** 8GB + SD boot + Hailo-8 26TOPS NPU M.2 NVMe AI machine.
-- **VisionBox-RV2:H10H** 8GB + SD boot + Hailo-10H 20TOPS/8GB NPU M.2 NVMe AI machine.
+- **BillyBox-RV2:X1** 8GB + SD boot + integrated Ky X1 2TOPS (INT8) AI machine.
+- **BillyBox-RV2:H8L** 8GB + SD boot + Hailo-8L 13TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-RV2:H8** 8GB + SD boot + Hailo-8 26TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-RV2:H10H** 8GB + SD boot + Hailo-10H 20TOPS/8GB NPU M.2 NVMe AI machine.
 
 ### Milk-V Titan:
 - **BrakerBox-Titan** 32GB-64GB Titan + 1TB SN850X M.2 NVMe SSD + 10GbE PCIe NIC data broker
-- **BabbageBox-Titan:Blackhole** Aka "BlakBox", this 64GB ECC Titan + 1TB SN850X M.2 NVMe SSD + Tenstorrent Blackhole p150a PCIe APU AI/ML machine represents one of the most powerful pure RISC-V ML engineering systems available to retail consumers and will serve as the Labs main PyTorch driven model training machine. Will also dig into ONNX quantization and QEMU emulated .hef compilation for Hailo powered VisionBoxes such as Lab sweetheart VisionBox-VF2:H8 (VisionFive 2 + Hailo-8) nodes. The goal, end-to-end RISC-V edge data, AI, & IoT applications researched, trained, & developed by RISC-V lab.
+- **BabbageBox-Titan:Blackhole** Aka "BlakBox", this 64GB ECC Titan + 1TB SN850X M.2 NVMe SSD + Tenstorrent Blackhole p150a PCIe APU AI/ML machine represents one of the most powerful pure RISC-V ML engineering systems available to retail consumers and will serve as the Labs main PyTorch driven model training machine. Will also dig into ONNX quantization and QEMU emulated .hef compilation for Hailo powered BillyBoxes such as Lab sweetheart BillyBox-VF2:H8 (VisionFive 2 + Hailo-8) nodes. The goal, end-to-end RISC-V edge data, AI, & IoT applications researched, trained, & developed by RISC-V lab.
 
 ### Milk-V Jupiter 2:
 - **BrakerBox-Jupiter2** 32GB RAM + 1TB SN850X M.2 NVMe SSD data broker machine.
-- **VisionBox-Jupiter2:A100** 32GB + integrated 8x A100 cores 30TOPS (INT8) AI machine. 
-- **VisionBox-Jupiter2:8L** 32GB + Hailo-8L 13TOPS NPU M.2 NVMe AI machine.
-- **VisionBox-Jupiter2:8** 32GB + Hailo-8 26TOPS NPU M.2 NVMe AI machine.
-- **VisionBox-Jupiter2:10H** 32GB + Hailo-10H 20TOPS/8GB NPU M.2 NVMe AI machine.
+- **BillyBox-Jupiter2:A100** 32GB + integrated 8x A100 cores 30TOPS (INT8) AI machine. 
+- **BillyBox-Jupiter2:8L** 32GB + Hailo-8L 13TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-Jupiter2:8** 32GB + Hailo-8 26TOPS NPU M.2 NVMe AI machine.
+- **BillyBox-Jupiter2:10H** 32GB + Hailo-10H 20TOPS/8GB NPU M.2 NVMe AI machine.
 
 ### Tenstorrent Atlantis:
 - **BrakerBox-Atlantis** Upcoming board powered by 8 Tenstorrent Ascalon-X OoO harts and upgrading Titan's PCIe4.0 slot to PCIe5.0, Tenstorrent Atlantis is a high interest kit for the Lab as a Titan competitor. The BrakerBox-Atlantis will leverage a 1GB SN850X M.2 NVMe SSD + 10GbE PCIe NIC to dig into this board's potential as a dedicated data box.

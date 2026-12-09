@@ -663,7 +663,7 @@ brak_write_node_env() {
     {
         printf '# ==============================================================================\n'
         printf '# DREW-V Labs // BrakerRak Node Configuration (%s)\n' "$target_path"
-        printf '# Role Personas: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench\n'
+        printf '# Role Personas: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench\n'
         printf '# ==============================================================================\n'
         _brak_emit_dq_kv "NODE_ROLE" "${NODE_ROLE:-brakerbox}"
         _brak_emit_dq_kv "TARGET_HOSTNAME" "${TARGET_HOSTNAME:-}"
@@ -706,8 +706,8 @@ brak_normalize_role() {
         bench|databench|brakerbench|brakbnch|brh)                     printf 'brakerbench\n' ;;
         babbagebox|babbox|bab|gpuprod)                                printf 'babbagebox\n' ;;
         babbagebench|babbnch|bah|gpubench)                            printf 'babbagebench\n' ;;
-        visionbox|visbox|vx|npuprod)                                  printf 'visionbox\n' ;;
-        visionbench|visbnch|vh|npubench|visionferret|vferret|mlbench) printf 'visionbench\n' ;;
+        billybox|blybox|byx|npuprod)                                  printf 'billybox\n' ;;
+        billybench|blybnch|byh|npubench|mlbench)                      printf 'billybench\n' ;;
         thingbox|thgbox|tbx|tbox|iotprod)                             printf 'thingbox\n' ;;
         thingbench|thgbnch|tbh|tbench|iotbench)                       printf 'thingbench\n' ;;
         devbench|devbnch|dev)                                         printf 'devbench\n' ;;
@@ -721,7 +721,7 @@ brak_role_to_rvdk_tune() {
     canon="$(brak_normalize_role "${1:-brakerbox}")"
     case "$canon" in
         thingbox|thingbench)                                    printf 'iot\n' ;;
-        babbagebox|babbagebench|visionbox|visionbench|devbench) printf 'ai\n' ;;
+        babbagebox|babbagebench|billybox|billybench|devbench) printf 'ai\n' ;;
         *)                                                      printf 'data\n' ;;
     esac
 }

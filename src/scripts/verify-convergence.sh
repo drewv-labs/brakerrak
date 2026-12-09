@@ -4,7 +4,7 @@
 # Path: brakerrak/src/scripts/verify-convergence.sh
 #
 # Usage:
-#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
 #   sudo ./src/scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
 #   brakerrak verify --target p4 --role devbench --tune iot --stage-dir /Volumes/RVDK_P4_SD
 # ==============================================================================
@@ -293,7 +293,7 @@ _verify_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        visionbox|visionbench|babbagebox|babbagebench) return 0 ;;
+        billybox|billybench|babbagebox|babbagebench) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -346,7 +346,7 @@ _verify_refresh_node_vars() {
                 ENABLE_POSTGRES="true"
                 ENABLE_MQTT_BROKER="false"
                 ;;
-            babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench)
+            babbagebox|babbagebench|billybox|billybench|thingbox|thingbench)
                 ENABLE_POSTGRES="false"
                 ;;
         esac

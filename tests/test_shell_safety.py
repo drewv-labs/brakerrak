@@ -395,16 +395,15 @@ printf '%s\\n%s\\n%s\\n' "$parent_direct" "$parent_sub" "$legacy_tf"
         ("brakerbench", "data"),
         ("databroker", "data"),
         ("databench", "data"),
-        ("visionbox", "ai"),
-        ("visionbench", "ai"),
+        ("billybox", "ai"),
+        ("billybench", "ai"),
         ("babbagebox", "ai"),
         ("babbagebench", "ai"),
     ],
 )
 def test_brak_role_to_rvdk_tune_mappings(role: str, expected_tune: str) -> None:
     script = (
-        f"source {shlex.quote(str(LIB_COMMON_SH))}\n"
-        f"brak_role_to_rvdk_tune {shlex.quote(role)}\n"
+        f"source {shlex.quote(str(LIB_COMMON_SH))}\nbrak_role_to_rvdk_tune {shlex.quote(role)}\n"
     )
     proc = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
@@ -582,7 +581,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
         [
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             helpers,
-            f'_verify_assert_stage_skip_coverage {shlex.quote(str(valid_log))} '
+            f"_verify_assert_stage_skip_coverage {shlex.quote(str(valid_log))} "
             '"false" "false" "false" "false"',
             'printf "%s|%s\\n" "$SKIP_MARKER_COUNT" "$STAGE_SKIP_SUMMARY"',
         ]
@@ -623,7 +622,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
         [
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             helpers,
-            f'_verify_assert_stage_skip_coverage {shlex.quote(str(partial_log))} '
+            f"_verify_assert_stage_skip_coverage {shlex.quote(str(partial_log))} "
             '"false" "false" "false" "false"',
         ]
     )
@@ -664,7 +663,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
         [
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             helpers,
-            f'_verify_assert_stage_skip_coverage {shlex.quote(str(disabled_miss_log))} '
+            f"_verify_assert_stage_skip_coverage {shlex.quote(str(disabled_miss_log))} "
             '"false" "false" "false" "false"',
         ]
     )
@@ -704,7 +703,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
         [
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             helpers,
-            f'_verify_assert_stage_skip_coverage {shlex.quote(str(sd_log))} '
+            f"_verify_assert_stage_skip_coverage {shlex.quote(str(sd_log))} "
             '"true" "false" "false" "false"',
             'printf "%s\\n" "$STAGE_SKIP_SUMMARY"',
         ]
@@ -901,15 +900,15 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
 @pytest.mark.parametrize(
     ("role", "enable_pg", "enable_nfs", "nvme_dev", "expected_skip"),
     [
-        ("visionbox", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("visionbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("billybox", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("billybench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebox", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebench", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("vh", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("byh", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("bab", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("VisionBench", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("visionbox", "true", "false", "/dev/nonexistent-nvme0n1", False),
-        ("visionbench", "false", "true", "/dev/nonexistent-nvme0n1", False),
+        ("BillyBench", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("billybox", "true", "false", "/dev/nonexistent-nvme0n1", False),
+        ("billybench", "false", "true", "/dev/nonexistent-nvme0n1", False),
         ("brakerbench", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("brakerbox", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("databench", "false", "false", "/dev/nonexistent-nvme0n1", False),
@@ -962,7 +961,7 @@ def test_accel_nvme_skip_parity_between_forge_and_verify(
             'f_skip="false"; _brak_should_skip_accel_nvme "$NODE_ROLE" && f_skip="true"',
             'v_skip="false"; _verify_is_accel_nvme_skip && v_skip="true"',
             'alias_skip="false"; _brak_should_skip_accel_nvme '
-            f"{shlex.quote(role)} && alias_skip=\"true\"",
+            f'{shlex.quote(role)} && alias_skip="true"',
             'printf "%s|%s|%s\\n" "$f_skip" "$v_skip" "$alias_skip"',
         ]
     )
@@ -995,10 +994,7 @@ def test_forge_deeptune_board_slug_parameterization_and_graceful_skip(tmp_path: 
     rvdk_log = tmp_path / "rvdk.calls"
     mock_rvdk = _write_executable(
         rvdk_engine / "rvdk",
-        (
-            "#!/usr/bin/env bash\n"
-            f'printf "%s\\n" "$*" >> {shlex.quote(str(rvdk_log))}\n'
-        ),
+        (f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> {shlex.quote(str(rvdk_log))}\n'),
     )
 
     stage_dir = tmp_path / "p4-sd"
@@ -1164,7 +1160,7 @@ def test_forge_rvdk_delegation_deprecation_and_compat_gating(tmp_path: Path) -> 
             helpers,
             'ACTION="forge"',
             'BRAKERRAK_LEGACY_RVDK_COMPAT="true"',
-            'NODE_ROLE="visionbench"',
+            'NODE_ROLE="billybench"',
             f"RVDK_BIN={shlex.quote(str(mock_rvdk_deleg))}",
             "_brak_disable_postgresql",
             "_brak_disable_mosquitto",
@@ -1216,7 +1212,7 @@ def test_forge_rvdk_delegation_deprecation_and_compat_gating(tmp_path: Path) -> 
             helpers,
             'ACTION="forge"',
             'BRAKERRAK_LEGACY_RVDK_COMPAT="true"',
-            'NODE_ROLE="visionbench"',
+            'NODE_ROLE="billybench"',
             f"RVDK_BIN={shlex.quote(str(mock_rvdk_legacy))}",
             "_brak_disable_mosquitto",
         ]
@@ -1243,7 +1239,7 @@ def test_forge_rvdk_delegation_deprecation_and_compat_gating(tmp_path: Path) -> 
             helpers,
             'ACTION="forge"',
             'BRAKERRAK_LEGACY_RVDK_COMPAT="false"',
-            'NODE_ROLE="visionbench"',
+            'NODE_ROLE="billybench"',
             f"RVDK_BIN={shlex.quote(str(mock_rvdk_legacy))}",
             "_brak_disable_mosquitto",
         ]
@@ -1576,3 +1572,391 @@ brak_register_exit_hook hook_gamma
         "beta:alive",
         "alpha:alive",
     ]
+
+
+@pytest.mark.parametrize(
+    ("cli_flags", "expected_day0_suffix"),
+    [
+        ([], []),
+        (["--prompt-password"], ["--prompt-password"]),
+        (["--no-prompt-password"], ["--no-prompt-password"]),
+        (["--lock-password"], ["--no-prompt-password"]),
+    ],
+)
+def test_forge_day0_password_policy_flag_forwarding(
+    tmp_path: Path, cli_flags: list[str], expected_day0_suffix: list[str]
+) -> None:
+    text = FORGE_SH.read_text(encoding="utf-8")
+    parser_match = re.search(
+        r'(?ms)^CLI_ROLE="".*?^done$',
+        text,
+    )
+    assert parser_match is not None, "Could not locate CLI parser block in forge.sh"
+    day0_match = re.search(
+        r'(?ms)^    DAY0_FLAGS=\(--user.*?^    run_rvdk day0 "\$\{DAY0_FLAGS\[@\]\}"$',
+        text,
+    )
+    assert day0_match is not None, "Could not locate DAY0_FLAGS dispatch block in forge.sh"
+
+    args_str = " ".join(shlex.quote(a) for a in cli_flags)
+    script = f"""
+set -euo pipefail
+source {shlex.quote(str(LIB_COMMON_SH))}
+log_fatal() {{ printf '%s\n' "$1" >&2; exit 1; }}
+print_usage() {{ :; }}
+print_version() {{ :; }}
+run_rvdk() {{ printf '%s\n' "$*"; }}
+TARGET_BOARD="starfive-jh7110"
+ADMIN_USER="operator"
+TARGET_HOSTNAME="billybench-vf2"
+APT_UPDATED="false"
+set -- {args_str}
+{parser_match.group(0)}
+{day0_match.group(0)}
+"""
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        env=_isolated_shell_env(tmp_path),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    expected = [
+        "day0",
+        "--user",
+        "operator",
+        "--hostname",
+        "billybench-vf2",
+        "--nopasswd",
+        *expected_day0_suffix,
+    ]
+    assert proc.stdout.strip() == " ".join(expected)
+
+
+def test_brakerrak_ssh_install_streams_clean_snapshot_and_rejects_bad_inputs(
+    tmp_path: Path,
+) -> None:
+    checkout = tmp_path / "brak-src"
+    (checkout / "src" / "roles").mkdir(parents=True)
+    (checkout / ".venv" / "bin").mkdir(parents=True)
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "__pycache__").mkdir(parents=True)
+    (checkout / "forge.sh").write_text("#!/usr/bin/env bash\necho brak-forge\n", encoding="utf-8")
+    (checkout / ".brakerrak-version").write_text("cafe123-dirty\n", encoding="utf-8")
+    (checkout / ".venv" / "bin" / "python").write_text("mac-bin\n", encoding="utf-8")
+    (checkout / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
+    (checkout / "__pycache__" / "x.pyc").write_bytes(b"pyc")
+    (checkout / ".DS_Store").write_bytes(b"ds")
+
+    install_log = tmp_path / "install.log"
+    staged_list = tmp_path / "staged.txt"
+    (checkout / "install-cli.sh").write_text(
+        "#!/usr/bin/env bash\n"
+        "set -euo pipefail\n"
+        'printf "INSTALL_ARGS=%s\n" "$*" >> "$BRAK_TEST_INSTALL_LOG"\n'
+        'src=""\n'
+        "while [[ $# -gt 0 ]]; do\n"
+        '  case "$1" in\n'
+        '    --from-local) src="$2"; shift 2 ;;\n'
+        "    *) shift ;;\n"
+        "  esac\n"
+        "done\n"
+        'ls -A "$src" | sort > "$BRAK_TEST_STAGED_LIST"\n',
+        encoding="utf-8",
+    )
+    (checkout / "install-cli.sh").chmod(0o755)
+
+    bin_dir = tmp_path / "bin"
+    remote_tmp = tmp_path / "remote_tmp"
+    remote_tmp.mkdir()
+    ssh_log = tmp_path / "ssh.log"
+    _write_executable(
+        bin_dir / "ssh",
+        f"""#!/usr/bin/env bash
+set -euo pipefail
+printf 'SSH_CALL:%s\n' "$*" >> "{ssh_log}"
+for a in "$@"; do
+    [[ "$a" == "-O" ]] && exit 0
+done
+seen_dd="false"
+target=""
+cmd=""
+for a in "$@"; do
+    if [[ "$seen_dd" == "true" ]]; then
+        if [[ -z "$target" ]]; then
+            target="$a"
+        else
+            cmd="$a"
+            break
+        fi
+    elif [[ "$a" == "--" ]]; then
+        seen_dd="true"
+    fi
+done
+TMPDIR="{remote_tmp}" eval "$cmd"
+""",
+    )
+    _write_executable(bin_dir / "sudo", '#!/usr/bin/env bash\nexec "$@"\n')
+
+    env = _isolated_shell_env(tmp_path)
+    env["PATH"] = f"{bin_dir}:{env.get('PATH', '/usr/bin:/bin')}"
+    env["BRAK_TEST_INSTALL_LOG"] = str(install_log)
+    env["BRAK_TEST_STAGED_LIST"] = str(staged_list)
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "ssh-install",
+            str(checkout),
+            "operator@192.0.2.11",
+            "--skip-venv",
+            "--quiet",
+        ],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "Installed BrakerRak" in proc.stdout
+
+    staged_entries = set(staged_list.read_text(encoding="utf-8").splitlines())
+    assert "forge.sh" in staged_entries
+    assert "install-cli.sh" in staged_entries
+    assert "src" in staged_entries
+    assert ".venv" not in staged_entries
+    assert ".git" not in staged_entries
+    assert "__pycache__" not in staged_entries
+    assert ".DS_Store" not in staged_entries
+
+    install_line = install_log.read_text(encoding="utf-8").strip()
+    assert "--from-local" in install_line
+    assert "--version-label" in install_line
+    assert "--skip-venv" in install_line
+    assert "--quiet" in install_line
+    assert list(remote_tmp.iterdir()) == []
+
+    # Reject wrong source repo dir
+    wrong_dir = tmp_path / "wrong-repo"
+    wrong_dir.mkdir()
+    p_wrong = subprocess.run(
+        ["bash", str(FORGE_SH), "ssh-install", str(wrong_dir), "operator@192.0.2.11", "--dry-run"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_wrong.returncode != 0
+    assert "does not look like a brakerrak" in p_wrong.stderr
+
+    # Reject SSH option injection in target
+    p_inj = subprocess.run(
+        ["bash", str(FORGE_SH), "ssh-install", "--", "-oProxyCommand=evil"],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_inj.returncode != 0
+
+
+def test_install_cli_sparse_partial_clone_excludes_doc(tmp_path: Path) -> None:
+    """curl | sudo bash (and sudo zsh) installs must omit doc/ blobs and working tree."""
+    upstream = tmp_path / "upstream"
+    upstream.mkdir()
+    git_env = {
+        **os.environ,
+        "GIT_AUTHOR_NAME": "Test",
+        "GIT_AUTHOR_EMAIL": "ci@brakerrak.dev",
+        "GIT_COMMITTER_NAME": "Test",
+        "GIT_COMMITTER_EMAIL": "ci@brakerrak.dev",
+    }
+    subprocess.run(
+        ["git", "init", "-b", "main", str(upstream)], check=True, capture_output=True, env=git_env
+    )
+    subprocess.run(
+        ["git", "-C", str(upstream), "config", "uploadpack.allowFilter", "true"],
+        check=True,
+        capture_output=True,
+        env=git_env,
+    )
+    (upstream / "src" / "roles").mkdir(parents=True)
+    (upstream / "src" / "scripts").mkdir(parents=True)
+    (upstream / "doc" / "builds").mkdir(parents=True)
+    (upstream / "forge.sh").write_text("#!/usr/bin/env bash\necho forge-v1\n", encoding="utf-8")
+    (upstream / "forge.sh").chmod(0o755)
+    (upstream / "install-cli.sh").write_text(
+        "#!/usr/bin/env bash\necho install-v1\n", encoding="utf-8"
+    )
+    (upstream / "install-cli.sh").chmod(0o755)
+    (upstream / "src" / "roles" / "brakerbox.sh").write_text("# role\n", encoding="utf-8")
+    (upstream / "doc" / "builds" / "heavy.bin").write_text(
+        "HEAVY_DOC_PAYLOAD" * 100, encoding="utf-8"
+    )
+    subprocess.run(
+        ["git", "-C", str(upstream), "add", "."], check=True, capture_output=True, env=git_env
+    )
+    subprocess.run(
+        ["git", "-C", str(upstream), "commit", "-m", "v1"],
+        check=True,
+        capture_output=True,
+        env=git_env,
+    )
+    doc_blob_v1 = subprocess.run(
+        ["git", "-C", str(upstream), "rev-parse", "HEAD:doc/builds/heavy.bin"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=git_env,
+    ).stdout.strip()
+
+    install_src = (REPO_ROOT / "install-cli.sh").read_text(encoding="utf-8")
+    bin_dir_out = tmp_path / "local_bin"
+    bin_dir_out.mkdir()
+    etc_dir = tmp_path / "etc_brakerrak"
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    patched_src = (
+        install_src.replace("if [[ $EUID -ne 0 ]]; then", "if false; then", 1)
+        .replace('BRAKER_DIR="${REAL_HOME}/.brakerrak"', f'BRAKER_DIR="{fake_home}/.brakerrak"')
+        .replace(
+            'BRAKERRAK_SYSTEM_ETC_DIR="/etc/brakerrak"', f'BRAKERRAK_SYSTEM_ETC_DIR="{etc_dir}"'
+        )
+        .replace(
+            'BRAKERRAK_SYSTEM_NODE_ENV="/etc/brakerrak/node.env"',
+            f'BRAKERRAK_SYSTEM_NODE_ENV="{etc_dir}/node.env"',
+        )
+        .replace("/usr/local/bin/brakerrak", str(bin_dir_out / "brakerrak"))
+        .replace("/usr/local/bin", str(bin_dir_out))
+        .replace("/usr/bin/brakerrak", str(bin_dir_out / "brakerrak_usr"))
+        .replace("install -d -m 0755 -o 0 -g 0", "install -d -m 0755")
+        .replace('install -d -m 0750 -o "$REAL_USER" -g "$REAL_GRP"', "install -d -m 0750")
+        .replace("chown -R 0:0", "true # chown -R 0:0")
+    )
+
+    engine_dir = tmp_path / "engine"
+    env = _isolated_shell_env(tmp_path)
+    env["HOME"] = str(fake_home)
+    env["BRAKERRAK_ENGINE_DIR"] = str(engine_dir)
+    env["BRAKERRAK_SYSTEM_ETC_DIR"] = str(etc_dir)
+    env["BRAKERRAK_REPO_URL"] = f"file://{upstream}"
+    env["BRAKERRAK_BRANCH"] = "main"
+
+    # 1. Fresh curl | sudo bash piped install skips doc/ checkout and doc/ blob download
+    p1 = subprocess.run(
+        ["bash", "-s", "--", "--quiet", "--skip-venv"],
+        input=patched_src,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p1.returncode == 0, f"stdout={p1.stdout}\nstderr={p1.stderr}"
+    assert (engine_dir / "forge.sh").is_file()
+    assert (engine_dir / "src" / "roles" / "brakerbox.sh").is_file()
+    assert not (engine_dir / "doc").exists()
+    missing_v1 = subprocess.run(
+        ["git", "-C", str(engine_dir), "rev-list", "--objects", "--all", "--missing=print"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert f"?{doc_blob_v1}" in missing_v1
+
+    # 2. Update after new commits adds new runtime files while still excluding new doc/ blobs
+    (upstream / "src" / "roles" / "newrole.sh").write_text("# new role\n", encoding="utf-8")
+    (upstream / "doc" / "builds" / "heavy2.bin").write_text(
+        "MORE_DOC_PAYLOAD" * 100, encoding="utf-8"
+    )
+    subprocess.run(
+        ["git", "-C", str(upstream), "add", "."], check=True, capture_output=True, env=git_env
+    )
+    subprocess.run(
+        ["git", "-C", str(upstream), "commit", "-m", "v2"],
+        check=True,
+        capture_output=True,
+        env=git_env,
+    )
+    doc_blob_v2 = subprocess.run(
+        ["git", "-C", str(upstream), "rev-parse", "HEAD:doc/builds/heavy2.bin"],
+        check=True,
+        capture_output=True,
+        text=True,
+        env=git_env,
+    ).stdout.strip()
+
+    p2 = subprocess.run(
+        ["bash", "-s", "--", "--quiet", "--skip-venv"],
+        input=patched_src,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p2.returncode == 0, f"stdout={p2.stdout}\nstderr={p2.stderr}"
+    assert (engine_dir / "src" / "roles" / "newrole.sh").is_file()
+    assert not (engine_dir / "doc").exists()
+    missing_v2 = subprocess.run(
+        ["git", "-C", str(engine_dir), "rev-list", "--objects", "--all", "--missing=print"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    assert f"?{doc_blob_v2}" in missing_v2
+
+    # 3. Existing full clone with doc/ checked out is pruned cleanly on update
+    legacy_engine = tmp_path / "legacy_engine"
+    subprocess.run(
+        ["git", "clone", "--branch", "main", f"file://{upstream}", str(legacy_engine), "-q"],
+        check=True,
+        capture_output=True,
+        env=git_env,
+    )
+    assert (legacy_engine / "doc" / "builds" / "heavy.bin").is_file()
+    env_legacy = {**env, "BRAKERRAK_ENGINE_DIR": str(legacy_engine)}
+    p3 = subprocess.run(
+        ["bash", "-s", "--", "--quiet", "--skip-venv"],
+        input=patched_src,
+        env=env_legacy,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p3.returncode == 0, f"stdout={p3.stdout}\nstderr={p3.stderr}"
+    assert not (legacy_engine / "doc").exists()
+    status_legacy = subprocess.run(
+        ["git", "-C", str(legacy_engine), "status", "--porcelain"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert status_legacy == ""
+
+    import shutil
+
+    # 4. Piped zsh execution (curl | sudo zsh) also succeeds and excludes doc/
+    if shutil.which("zsh"):
+        zsh_engine = tmp_path / "zsh_engine"
+        env_zsh = {**env, "BRAKERRAK_ENGINE_DIR": str(zsh_engine)}
+        p4 = subprocess.run(
+            ["zsh", "-s", "--", "--quiet", "--skip-venv"],
+            input=patched_src,
+            env=env_zsh,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert p4.returncode == 0, f"stdout={p4.stdout}\nstderr={p4.stderr}"
+        assert (zsh_engine / "forge.sh").is_file()
+        assert not (zsh_engine / "doc").exists()
+
+    # 5. forge.sh first-time bootstrap clone also configures sparse checkout excluding /doc/
+    forge_src = FORGE_SH.read_text(encoding="utf-8")
+    assert "!/doc/" in forge_src
+    assert "--filter=blob:none" in forge_src

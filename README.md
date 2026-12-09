@@ -50,8 +50,8 @@ Flip any supported RISC-V node statelessly between production data brokering, di
 | **brakerbench** | --tune data | Active (Isolated Benchmark Target) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev BrakerBox Data Bench |
 | **babbagebox** | --tune ai | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | Prod GPU / Blackhole Workhorse + PigeonCannon (synthetic swarm engine) |
 | **babbagebench** | --tune ai | Disabled by Default (--with-pg opt-in; pure GPU/Blackhole isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated GPU / Blackhole Bench |
-| **visionbox** | --tune ai | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | Prod Edge NPU Inference Node |
-| **visionbench** | --tune ai | Disabled by Default (--with-pg opt-in; pure Edge NPU isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated Edge NPU Bench |
+| **billybox** | --tune ai | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | Prod Edge NPU Inference Node |
+| **billybench** | --tune ai | Disabled by Default (--with-pg opt-in; pure Edge NPU isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated Edge NPU Bench |
 | **thingbox** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Prod Per-Unit Edge IoT/Sensor Kit |
 | **thingbench** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Dev Isolated Edge IoT/Sensor Bench |
 | **devbench** | --tune ai / --tune data / --tune iot | Active on riscv64 (Clamped false on riscv32/sd) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default | Dev Hybrid Bench (Hot-Swappable Roles & Tunes) |
@@ -157,7 +157,7 @@ brakerrak
 brakerrak --role devbench --deeptune
 brakerrak --role babbagebench --deeptune
 brakerrak --role babbagebox --deeptune
-brakerrak --role visionbench --deeptune
+brakerrak --role billybench --deeptune
 brakerrak --role brakerbench --deeptune
 brakerrak --role brakerbox --with-tailscale --ts-ssh
 
@@ -166,7 +166,7 @@ brakerrak --role devbench --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
 brakerrak --role devbench --target p4 --tune ai --stage-dir /Volumes/RVDK_P4_SD
 brakerrak --role thingbench --target p4 --deeptune --stage-dir /Volumes/RVDK_P4_SD
 
-# Apply or inspect role-aware RVDK DeepTune (`brakerbox`/`brakerbench` -> data, `babbage*`/`vision*`/`devbench` -> ai, `thingbox`/`thingbench` -> iot)
+# Apply or inspect role-aware RVDK DeepTune (`brakerbox`/`brakerbench` -> data, `babbage*`/`billy*`/`devbench` -> ai, `thingbox`/`thingbench` -> iot)
 brakerrak deeptune
 brakerrak deeptune status
 

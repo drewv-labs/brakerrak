@@ -38,9 +38,12 @@ Usage:
   sudo ./install-cli.sh [options]
 
 Options:
-  -q, --quiet   Suppress post-install banner
-      --force   Discard uncommitted local changes in /usr/local/share/brakerrak/engine
-  -h, --help    Show this help message and exit
+  -q, --quiet               Suppress post-install banner
+      --force               Discard uncommitted local changes in /usr/local/share/brakerrak/engine
+      --from-local <dir>    Stage engine directly from a local directory (offline / ssh-install)
+      --version-label <id>  Record version/commit label when installing from a non-git local dir
+      --skip-venv           Skip `uv sync` of clean-room .venv runtime
+  -h, --help                Show this help message and exit
 EOF
 }
 
@@ -135,22 +138,73 @@ REPO_URL="${BRAKERRAK_REPO_URL:-https://github.com/drewv-labs/brakerrak.git}"
 REPO_BRANCH="${BRAKERRAK_BRANCH:-main}"
 QUIET_MODE="false"
 FORCE_UPDATE="false"
+LOCAL_SRC_DIR=""
+VERSION_LABEL=""
+SKIP_VENV="false"
 
-for arg in "$@"; do
-    case "$arg" in
-        -q|--quiet) QUIET_MODE="true" ;;
-        --force)    FORCE_UPDATE="true" ;;
-        -h|--help)  usage; exit 0 ;;
-        *)          log_fatal "Unknown argument: ${arg} (try --help)" ;;
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -q|--quiet)
+            QUIET_MODE="true"
+            shift
+            ;;
+        --force)
+            FORCE_UPDATE="true"
+            shift
+            ;;
+        --skip-venv)
+            SKIP_VENV="true"
+            shift
+            ;;
+        --from-local)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--from-local' requires a directory path."
+            LOCAL_SRC_DIR="$2"
+            shift 2
+            ;;
+        --from-local=*)
+            LOCAL_SRC_DIR="${1#*=}"
+            [[ -n "$LOCAL_SRC_DIR" ]] || log_fatal "Option '--from-local' requires a directory path."
+            shift
+            ;;
+        --version-label)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--version-label' requires a version string."
+            VERSION_LABEL="$2"
+            shift 2
+            ;;
+        --version-label=*)
+            VERSION_LABEL="${1#*=}"
+            [[ -n "$VERSION_LABEL" ]] || log_fatal "Option '--version-label' requires a version string."
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            log_fatal "Unknown argument: $1 (try --help)"
+            ;;
     esac
 done
+
+if [[ -n "$VERSION_LABEL" && ! "$VERSION_LABEL" =~ ^[a-zA-Z0-9._-]+$ ]]; then
+    log_fatal "Invalid --version-label value: '${VERSION_LABEL}'."
+fi
+if [[ -n "$LOCAL_SRC_DIR" ]]; then
+    if [[ ! -d "$LOCAL_SRC_DIR" || -L "$LOCAL_SRC_DIR" ]]; then
+        log_fatal "Invalid --from-local directory (missing or symlink): '${LOCAL_SRC_DIR}'."
+    fi
+    LOCAL_SRC_DIR="$(cd "$LOCAL_SRC_DIR" && pwd)"
+    if [[ ! -f "${LOCAL_SRC_DIR}/forge.sh" || ! -f "${LOCAL_SRC_DIR}/install-cli.sh" || ! -d "${LOCAL_SRC_DIR}/src/roles" ]]; then
+        log_fatal "--from-local directory '${LOCAL_SRC_DIR}' is missing BrakerRak engine entrypoints."
+    fi
+fi
 
 if [[ ! "$REPO_BRANCH" =~ ^[a-zA-Z0-9._/-]+$ ]]; then
     log_fatal "Invalid BRAKERRAK_BRANCH name: '${REPO_BRANCH}'."
 fi
 
 # 1. Ensure git and curl are installed
-if ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+if [[ -z "$LOCAL_SRC_DIR" ]] && { ! command -v git >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; }; then
     if command -v apt-get >/dev/null 2>&1; then
         log_info "Installing git and curl prerequisites..."
         export DEBIAN_FRONTEND=noninteractive
@@ -166,18 +220,76 @@ install -d -m 0755 -o 0 -g 0 "$SYS_ETC_DIR" "$ENGINE_PARENT"
 chmod 0755 /usr/local /usr/local/share "$ENGINE_PARENT" 2>/dev/null || true
 install -d -m 0750 -o "$REAL_USER" -g "$REAL_GRP" "$BRAKER_DIR" "$SNAP_DIR"
 
-if [[ -d "${ENGINE_DIR}/.git" ]]; then
+_brak_configure_sparse_checkout() {
+    local repo_dir="$1"
+    git -C "$repo_dir" config core.sparseCheckout true
+    git -C "$repo_dir" config core.sparseCheckoutCone false
+    mkdir -p "${repo_dir}/.git/info"
+    printf '/*\n!/doc/\n' > "${repo_dir}/.git/info/sparse-checkout"
+}
+
+_brak_clone_engine() {
+    local repo_url="$1"
+    local repo_branch="$2"
+    local engine_dir="$3"
+    local clone_help=""
+    local -a clone_opts
+    clone_opts=(--no-checkout)
+    clone_help="$(git clone -h 2>&1 || true)"
+    if [[ "$clone_help" == *"--filter"* || "$clone_help" == *"--[no-]filter"* ]]; then
+        clone_opts=(--filter=blob:none --no-checkout)
+    fi
+    rm -rf "$engine_dir"
+    git clone "${clone_opts[@]}" --branch "$repo_branch" "$repo_url" "$engine_dir" -q
+    _brak_configure_sparse_checkout "$engine_dir"
+    git -C "$engine_dir" checkout -q "$repo_branch"
+}
+
+if [[ -n "$LOCAL_SRC_DIR" ]]; then
+    if [[ "$LOCAL_SRC_DIR" != "$ENGINE_DIR" ]]; then
+        log_info "Staging local BrakerRak engine from ${LOCAL_SRC_DIR} -> ${ENGINE_DIR}..."
+        STAGE_DIR="$(mktemp -d "${ENGINE_PARENT}/.engine-stage.XXXXXX")"
+        if ! cp -a "${LOCAL_SRC_DIR}/." "$STAGE_DIR"; then
+            rm -rf "$STAGE_DIR" 2>/dev/null || true
+            log_fatal "Failed to copy local BrakerRak engine from '${LOCAL_SRC_DIR}'."
+        fi
+        if [[ -n "$VERSION_LABEL" ]]; then
+            printf '%s\n' "$VERSION_LABEL" > "${STAGE_DIR}/.brakerrak-version"
+        fi
+        chown -R 0:0 "$STAGE_DIR" 2>/dev/null || true
+        chmod -R a+rX "$STAGE_DIR" 2>/dev/null || true
+        chmod 0755 "$STAGE_DIR"
+        OLD_ENGINE_DIR=""
+        if [[ -e "$ENGINE_DIR" ]]; then
+            OLD_ENGINE_DIR="$(mktemp -d "${ENGINE_PARENT}/.engine-old.XXXXXX")"
+            rmdir "$OLD_ENGINE_DIR"
+            mv "$ENGINE_DIR" "$OLD_ENGINE_DIR"
+        fi
+        if mv "$STAGE_DIR" "$ENGINE_DIR"; then
+            if [[ -n "$OLD_ENGINE_DIR" && -d "${OLD_ENGINE_DIR}/.venv" && ! -e "${ENGINE_DIR}/.venv" ]]; then
+                mv "${OLD_ENGINE_DIR}/.venv" "${ENGINE_DIR}/.venv" 2>/dev/null || true
+            fi
+            [[ -n "$OLD_ENGINE_DIR" ]] && rm -rf "$OLD_ENGINE_DIR"
+        else
+            [[ -n "$OLD_ENGINE_DIR" && ! -e "$ENGINE_DIR" ]] && mv "$OLD_ENGINE_DIR" "$ENGINE_DIR" 2>/dev/null || true
+            rm -rf "$STAGE_DIR" 2>/dev/null || true
+            log_fatal "Failed to atomically install staged BrakerRak engine into ${ENGINE_DIR}."
+        fi
+    elif [[ -n "$VERSION_LABEL" ]]; then
+        printf '%s\n' "$VERSION_LABEL" > "${ENGINE_DIR}/.brakerrak-version"
+    fi
+elif [[ -d "${ENGINE_DIR}/.git" ]]; then
     if [[ "$FORCE_UPDATE" != "true" ]] && [[ -n "$(git -C "$ENGINE_DIR" status --porcelain 2>/dev/null || true)" ]]; then
         log_fatal "Local modifications detected in ${ENGINE_DIR}. Commit/stash changes or re-run with --force to overwrite."
     fi
     log_info "Updating BrakerRak engine in ${ENGINE_DIR} (${REPO_BRANCH})..."
     chown -R 0:0 "$ENGINE_DIR" 2>/dev/null || true
     git -C "$ENGINE_DIR" fetch origin "$REPO_BRANCH" -q
+    _brak_configure_sparse_checkout "$ENGINE_DIR"
     git -C "$ENGINE_DIR" reset --hard "origin/${REPO_BRANCH}" -q
 else
     log_info "Cloning ${REPO_URL} into ${ENGINE_DIR}..."
-    rm -rf "$ENGINE_DIR"
-    git clone --branch "$REPO_BRANCH" "$REPO_URL" "$ENGINE_DIR" -q
+    _brak_clone_engine "$REPO_URL" "$REPO_BRANCH" "$ENGINE_DIR"
 fi
 
 chown -R 0:0 "$ENGINE_DIR" 2>/dev/null || true
@@ -199,7 +311,7 @@ elif [[ -x /root/.cargo/bin/uv ]]; then
     UV_BIN="/root/.cargo/bin/uv"
 fi
 
-if [[ -n "$UV_BIN" && -f "${ENGINE_DIR}/pyproject.toml" ]]; then
+if [[ "$SKIP_VENV" != "true" && -n "$UV_BIN" && -f "${ENGINE_DIR}/pyproject.toml" ]]; then
     if [[ -f "${ENGINE_DIR}/uv.lock" ]]; then
         log_info "Syncing clean-room Python runtime in ${ENGINE_DIR}/.venv..."
         if "$UV_BIN" sync --project "$ENGINE_DIR" --frozen --no-dev; then
@@ -222,7 +334,7 @@ if [[ "${_BRAKERRAK_COMMON_SOURCED:-0}" != "1" && -f "${ENGINE_DIR}/src/scripts/
 fi
 
 # Transparently migrate legacy ~/.brakerrak/node.env -> /etc/brakerrak/node.env
-if declare -F brak_resolve_node_env >/dev/null 2>&1; then
+if typeset -f brak_resolve_node_env >/dev/null 2>&1; then
     brak_resolve_node_env --migrate
 fi
 
@@ -247,7 +359,11 @@ if [[ "$(uname -s)" == "Linux" && -d /usr/bin ]]; then
         LINKED_PATHS="/usr/bin/brakerrak & /usr/local/bin/brakerrak"
     fi
 fi
-COMMIT_SHA="$(git -C "$ENGINE_DIR" rev-parse --short HEAD 2>/dev/null || echo "main")"
+COMMIT_SHA="$(git -C "$ENGINE_DIR" rev-parse --short HEAD 2>/dev/null || true)"
+if [[ -z "$COMMIT_SHA" && -r "${ENGINE_DIR}/.brakerrak-version" ]]; then
+    COMMIT_SHA="$(head -n 1 "${ENGINE_DIR}/.brakerrak-version" 2>/dev/null | tr -d '\r\n' || true)"
+fi
+[[ -z "$COMMIT_SHA" ]] && COMMIT_SHA="main"
 log_ok "Linked ${LINKED_PATHS} -> ${ENGINE_DIR}/forge.sh (${COMMIT_SHA})"
 
 if [[ "$QUIET_MODE" == "false" ]]; then

@@ -49,7 +49,7 @@ class AcceleratorLinkSpec:
 
 
 ACCELERATOR_PERSONAS: frozenset[str] = frozenset(
-    {"visionbox", "visionbench", "babbagebox", "babbagebench"}
+    {"billybox", "billybench", "babbagebox", "babbagebench"}
 )
 
 
@@ -319,14 +319,14 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_mqtt_broker=False,
         enable_nfs_server=False,
     ),
-    "visionbox": RoleDefaults(
-        stem="visionbox",
+    "billybox": RoleDefaults(
+        stem="billybox",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
     ),
-    "visionbench": RoleDefaults(
-        stem="visionbench",
+    "billybench": RoleDefaults(
+        stem="billybench",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
@@ -373,17 +373,15 @@ ROLE_ALIASES: dict[str, str] = {
     "babbnch": "babbagebench",
     "bah": "babbagebench",
     "gpubench": "babbagebench",
-    "visionbox": "visionbox",
-    "visbox": "visionbox",
-    "vx": "visionbox",
-    "npuprod": "visionbox",
-    "visionbench": "visionbench",
-    "visbnch": "visionbench",
-    "vh": "visionbench",
-    "npubench": "visionbench",
-    "visionferret": "visionbench",
-    "vferret": "visionbench",
-    "mlbench": "visionbench",
+    "billybox": "billybox",
+    "blybox": "billybox",
+    "byx": "billybox",
+    "npuprod": "billybox",
+    "billybench": "billybench",
+    "blybnch": "billybench",
+    "byh": "billybench",
+    "npubench": "billybench",
+    "mlbench": "billybench",
     "thingbox": "thingbox",
     "thgbox": "thingbox",
     "tbx": "thingbox",

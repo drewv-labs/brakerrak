@@ -1,0 +1,5 @@
+{
+  "summary":  "Updated and enriched 10-minute full-system thermal management evaluation report for brakerbox-p550.rak incorporating physical enclosure context (1U SilverStone SST-RM100 chassis, 23.0 °C ambient intake, 3x manually controlled externally powered stock chassis fans at 100% FULL), ambient-normalized thermal resistance (C/W), ASHRAE/observatory ambient derating projections, INA226 power boundary accounting, and 1U external-fan SPOF risk analysis.",
+  "updatedAt":  "2026-12-08T22:11:17.103862Z",
+  "userFacing":  true
+}

@@ -8,12 +8,12 @@
 #   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench
 #
 # Usage (Local CLI after bootstrap or install-cli.sh):
-#   sudo brakerrak [forge] [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--deeptune|--tune data|ai|iot] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
-#   sudo brakerrak deeptune [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--tune data|ai|iot]
+#   sudo brakerrak [forge] [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--deeptune|--tune data|ai|iot] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak deeptune [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--tune data|ai|iot]
 #   sudo brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune] [--gb <N>|--mb <N>]
 #   sudo brakerrak ort [--stage day0-pre-forge|day1-post-forge] [--telemetry-json <path>|--serial-port <dev>]
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
-#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|visionbox|visionbench|thingbox|thingbench|devbench] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak reset --confirm-destroy [--keep-pg-cache] [--skip-raid-wipe] [--purge-config]
 #   sudo brakerrak update [--force] [--skip-rvdk]
 # ==============================================================================
@@ -55,15 +55,18 @@ Subcommands:
   verify [forge-options]              Run end-to-end convergence & Pass-2 idempotency harness
   reset --confirm-destroy [options]   Roll back NVMe to factory 512e & Day-0 state
   update [--force] [--skip-rvdk]      Pull latest RVDK + BrakerRak engine from GitHub
+  ssh-install [dir] <user@host>       Push local BrakerRak engine over SSH & install CLI on target node
 
 Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4)
   --role <role>                       brakerbox | brakerbench | babbagebox | babbagebench |
-                                      visionbox | visionbench | thingbox | thingbench | devbench
+                                      billybox | billybench | thingbox | thingbench | devbench
   --media <nvme|sd>                   Override target storage medium (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>                   Host-assisted SD staging root (writes <dir>/config/node.env & ESP32-P4 artifacts)
   --hostname <name>                   Target RFC-1123 node hostname
   --user <username>                   Target admin POSIX user
+  --prompt-password                   Always prompt for --user password on creation (default: auto if no SSH keys)
+  --no-prompt-password                Keep --user password locked without prompting (alias: --lock-password)
   --subnet <CIDR>                     Authorized LAN CIDR (default: 10.0.0.0/24; empty "" preserved from node.env)
   --nvme-dev <device>                 Hot NVMe block device (default: /dev/nvme0n1)
   --mount-point <path>                Primary NVMe mountpoint (default: /mnt/nvme_pgdata)
@@ -112,6 +115,9 @@ print_version() {
     local commit_sha="unknown"
     if [[ -d "${engine_root}/.git" ]] && command -v git >/dev/null 2>&1; then
         commit_sha="$(git -C "$engine_root" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
+    elif [[ -r "${engine_root}/.brakerrak-version" ]]; then
+        commit_sha="$(head -n 1 "${engine_root}/.brakerrak-version" 2>/dev/null | tr -d '\r\n' || echo "unknown")"
+        [[ -z "$commit_sha" ]] && commit_sha="unknown"
     fi
     printf "brakerrak (%s) [%s]\n" "$commit_sha" "$engine_root"
 }
@@ -182,6 +188,16 @@ if [[ $# -gt 0 ]]; then
                     _brak_run_bench_analyze "$_BENCH_ROOT" "$@"
                     ;;
             esac
+            ;;
+        ssh-install)
+            _SSH_ROOT="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
+            _SSH_SCRIPT="${_SSH_ROOT}/src/scripts/ssh-install.sh"
+            if [[ ! -f "$_SSH_SCRIPT" ]]; then
+                echo "[BRAKERRAK:FATAL] SSH installer script not found: ${_SSH_SCRIPT}" >&2
+                exit 1
+            fi
+            shift
+            exec bash "$_SSH_SCRIPT" --default-src "$_SSH_ROOT" "$@"
             ;;
     esac
 fi
@@ -386,7 +402,7 @@ _brak_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        visionbox|visionbench|babbagebox|babbagebench) return 0 ;;
+        billybox|billybench|babbagebox|babbagebench) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -602,8 +618,18 @@ else
     fi
     install -d -m 0755 -o 0 -g 0 "$(dirname "$ENGINE_DIR")"
     log_brak "Cloning ${REPO_URL} into ${ENGINE_DIR}..."
+    _brak_clone_help="$(git clone -h 2>&1 || true)"
+    _brak_clone_opts=(--no-checkout)
+    if [[ "$_brak_clone_help" == *"--filter"* || "$_brak_clone_help" == *"--[no-]filter"* ]]; then
+        _brak_clone_opts=(--filter=blob:none --no-checkout)
+    fi
     rm -rf "$ENGINE_DIR"
-    git clone --branch "$REPO_BRANCH" "$REPO_URL" "$ENGINE_DIR" -q
+    git clone "${_brak_clone_opts[@]}" --branch "$REPO_BRANCH" "$REPO_URL" "$ENGINE_DIR" -q
+    git -C "$ENGINE_DIR" config core.sparseCheckout true
+    git -C "$ENGINE_DIR" config core.sparseCheckoutCone false
+    mkdir -p "${ENGINE_DIR}/.git/info"
+    printf '/*\n!/doc/\n' > "${ENGINE_DIR}/.git/info/sparse-checkout"
+    git -C "$ENGINE_DIR" checkout -q "$REPO_BRANCH"
     chown -R 0:0 "$ENGINE_DIR" 2>/dev/null || true
     chmod -R a+rX "$ENGINE_DIR" 2>/dev/null || true
     chmod 0755 "$ENGINE_DIR"
@@ -1057,6 +1083,7 @@ CLI_MEDIA=""
 CLI_STAGE_DIR=""
 CLI_HOSTNAME=""
 CLI_USER=""
+CLI_PROMPT_PASSWORD=""
 CLI_SUBNET=""
 CLI_NVME_DEV=""
 CLI_MOUNT_POINT=""
@@ -1132,6 +1159,12 @@ while [[ $# -gt 0 ]]; do
             CLI_USER="${1#*=}"
             brak_require_arg "--user" "$CLI_USER"
             CLI_TOPOLOGY_OVERRIDE="true"
+            shift ;;
+        --prompt-password)
+            CLI_PROMPT_PASSWORD="true"
+            shift ;;
+        --no-prompt-password|--lock-password)
+            CLI_PROMPT_PASSWORD="false"
             shift ;;
         --subnet)
             brak_require_arg "$1" "${2:-}"
@@ -1451,13 +1484,13 @@ if [[ -f "$NODE_ENV" ]]; then
 
     if [[ -n "$CLI_ROLE" ]]; then
         REQUESTED_ROLE="$(brak_normalize_role "$CLI_ROLE")"
-        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench)"
+        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
         if [[ "$REQUESTED_ROLE" != "$SAVED_ROLE" ]]; then
             log_brak "Stateless Persona Flip: ${SAVED_ROLE} -> ${REQUESTED_ROLE}"
             NODE_ROLE="$REQUESTED_ROLE"
             WRITE_NODE_ENV="true"
             unset ENABLE_POSTGRES ENABLE_MQTT_BROKER ENABLE_NFS_SERVER PIGEON_ROLE RVDK_TUNE_PROFILE STORAGE_MEDIA
-            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|visionbox|visionbench|vferret|visionferret|thingbox|thingbench|devbench)- ]]; then
+            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench)- ]]; then
                 unset TARGET_HOSTNAME
             fi
         fi
@@ -1470,7 +1503,7 @@ else
     FORGE_PASS="1"
     WRITE_NODE_ENV="true"
     NODE_ROLE="$(brak_normalize_role "${CLI_ROLE:-brakerbox}")"
-    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench)"
+    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
 fi
 
 ROLE_ENV_FILE="${LOCAL_ROOT}/src/roles/${NODE_ROLE}.env"
@@ -1600,7 +1633,13 @@ if [[ "$TARGET_BOARD" == "espressif-esp32p4" ]]; then
 else
     brak_prog 8 "Stage 1/7: Day-0 OS & Silicon BSP (${TARGET_HOSTNAME})" 0 "Launching rvdk day0..."
     log_step "1. RVDK Day-0 OS & Silicon BSP Convergence (Hostname: ${TARGET_HOSTNAME})"
-    run_rvdk day0 --user "$ADMIN_USER" --hostname "$TARGET_HOSTNAME" --nopasswd
+    DAY0_FLAGS=(--user "$ADMIN_USER" --hostname "$TARGET_HOSTNAME" --nopasswd)
+    if [[ "$CLI_PROMPT_PASSWORD" == "true" ]]; then
+        DAY0_FLAGS+=(--prompt-password)
+    elif [[ "$CLI_PROMPT_PASSWORD" == "false" ]]; then
+        DAY0_FLAGS+=(--no-prompt-password)
+    fi
+    run_rvdk day0 "${DAY0_FLAGS[@]}"
 fi
 
 if [[ "$TARGET_BOARD" == "espressif-esp32p4" || "$STORAGE_MEDIA" == "sd" || -n "$CLI_STAGE_DIR" ]]; then

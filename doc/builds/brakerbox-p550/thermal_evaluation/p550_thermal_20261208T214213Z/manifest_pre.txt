@@ -1,0 +1,90 @@
+=== TIMESTAMP ===
+2026-12-08T21:42:13+00:00
+=== UNAME ===
+Linux brakerbox-p550 6.12.33-1-premier #6 SMP PREEMPT_DYNAMIC Thu Nov 27 07:15:04 UTC 2025 riscv64 riscv64 riscv64 GNU/Linux
+=== OS ===
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+LOGO=ubuntu-logo
+=== FANCONTROL ===
+# Configuration of fancontrol for the SiFive HiFive Premier P550
+INTERVAL=5
+DEVPATH=hwmon1=devices/platform/soc/50b00000.pvt hwmon0=devices/platform/soc/50b50000.fan_control
+DEVNAME=hwmon1=pvt hwmon0=eswin_fan_control
+FCTEMPS=hwmon0/pwm1=hwmon1/temp1_input
+FCFANS=hwmon0/pwm1=hwmon0/fan1_input
+MINTEMP=hwmon0/pwm1=25
+MAXTEMP=hwmon0/pwm1=60
+MINSTART=hwmon0/pwm1=25
+MINSTOP=hwmon0/pwm1=25
+MINPWM=hwmon0/pwm1=25
+MAXPWM=hwmon0/pwm1=255
+=== CPUFREQ ===
+affected_cpus=0 1 2 3 
+cpuinfo_max_freq=1400000 
+cpuinfo_min_freq=24000 
+cpuinfo_transition_latency=70000 
+related_cpus=0 1 2 3 
+scaling_available_frequencies=24000 100000 200000 400000 500000 600000 700000 800000 900000 1000000 1200000 1300000 1400000  
+scaling_available_governors=conservative ondemand userspace powersave performance schedutil  
+scaling_cur_freq=1400000 
+scaling_driver=cpufreq-dt 
+scaling_governor=performance 
+scaling_max_freq=1400000 
+scaling_min_freq=24000 
+scaling_setspeed=<unsupported> 
+=== MEMINFO ===
+MemTotal:       32979276 kB
+MemFree:        17719696 kB
+MemAvailable:   22084056 kB
+SwapCached:            0 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+AnonHugePages:         0 kB
+ShmemHugePages:        0 kB
+FileHugePages:      4096 kB
+HugePages_Total:    4608
+HugePages_Free:     4006
+HugePages_Rsvd:     3644
+HugePages_Surp:        0
+=== SERVICES PRE ===
+fancontrol.service             active
+es-bmcd.service                active
+postgresql@18-main.service     active
+nfs-ganesha.service            active
+pigeoncoop.service             active
+mosquitto.service              active
+=== NVME SMART PRE ===
+Smart Log for NVME device:nvme0n1 namespace-id:ffffffff
+critical_warning			: 0
+temperature				: 30 °C (303 K)
+available_spare				: 100%
+available_spare_threshold		: 10%
+percentage_used				: 0%
+endurance group critical warning summary: 0
+Data Units Read				: 145110 (74.30 GB)
+Data Units Written			: 180548 (92.44 GB)
+host_read_commands			: 1494621
+host_write_commands			: 2864088
+controller_busy_time			: 8
+power_cycles				: 23
+power_on_hours				: 958
+unsafe_shutdowns			: 1
+media_errors				: 0
+num_err_log_entries			: 0
+Warning Temperature Time		: 0
+Critical Composite Temperature Time	: 0
+Thermal Management T1 Trans Count	: 0
+Thermal Management T2 Trans Count	: 0
+Thermal Management T1 Total Time	: 0
+Thermal Management T2 Total Time	: 0

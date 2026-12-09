@@ -24,7 +24,7 @@ Usage: brakerrak ort [options]
 Options:
   --target, --soc <slug>   Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, generic-riscv64)
   --role <persona>         Override node role (brakerbox | brakerbench | babbagebox | babbagebench |
-                           visionbox | visionbench | thingbox | thingbench | devbench)
+                           billybox | billybench | thingbox | thingbench | devbench)
   --stage <tag>            ORT stage tag (default: day0-pre-forge | day1-post-forge)
   --out-dir <dir>          Snapshot output directory (default: ~/.brakerrak/snapshots)
   --config <path>          Explicit node.env config path (default: /etc/brakerrak/node.env)
@@ -98,7 +98,7 @@ if [[ -n "$ROLE_OVERRIDE" ]]; then
     _raw_role="$ROLE_OVERRIDE"
     ROLE_OVERRIDE="$(brak_normalize_role "$_raw_role")"
     if [[ -z "$ROLE_OVERRIDE" ]]; then
-        log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | visionbox | visionbench | thingbox | thingbench | devbench)"
+        log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
     fi
     FORWARD_ARGS+=("--role" "$ROLE_OVERRIDE")
 fi

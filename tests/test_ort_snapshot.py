@@ -555,7 +555,7 @@ def test_eic7700x_16gb_and_32gb_variants(ram_kb: int, expected_status: str) -> N
         ),
     ],
 )
-def test_npu_only_visionbench_passes_without_nvme(
+def test_npu_only_billybench_passes_without_nvme(
     lspci_line: str,
     pci_addr: str,
     expected_vendor: str,
@@ -578,12 +578,12 @@ def test_npu_only_visionbench_passes_without_nvme(
         probe,
         soc="starfive-jh7110",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "visionbench", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "billybench", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
     )
-    assert node_role == "visionbench"
+    assert node_role == "billybench"
     checks = _assertions_by_id(payload)
     assert "ORT-03_PCIE_ACCELERATOR_LINK" in checks
     assert "ORT-03_PCIE_NVME_LINK" not in checks
@@ -591,7 +591,7 @@ def test_npu_only_visionbench_passes_without_nvme(
     assert expected_vendor in str(checks["ORT-03_PCIE_ACCELERATOR_LINK"]["actual"])
     assert payload["operational_readiness_test"]["overall_status"] == "PASS"
 
-    # When NEITHER NVMe nor PCIe accelerator is present, visionbench must FAIL ORT-03
+    # When NEITHER NVMe nor PCIe accelerator is present, billybench must FAIL ORT-03
     empty_probe = _make_probe(
         dt_model="StarFive VisionFive 2 v1.3B",
         harts=4,
@@ -603,7 +603,7 @@ def test_npu_only_visionbench_passes_without_nvme(
         empty_probe,
         soc="starfive-jh7110",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "visionbench", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "billybench", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1076,7 +1076,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
     assert day1_fail_checks["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "FAIL"
     assert day1_fail_payload["operational_readiness_test"]["overall_status"] == "FAIL"
 
-    # Multi-slot visionbox with NVMe seated but accelerator missing must FAIL ORT-03B
+    # Multi-slot billybox with NVMe seated but accelerator missing must FAIL ORT-03B
     probe_missing_acc = _make_probe(
         nvme_present=True,
         lspci_output="",
@@ -1088,7 +1088,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         probe_missing_acc,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "visionbox", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "billybox", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2376,7 +2376,7 @@ def test_jh7110_ext4_fallback_and_non_jh7110_xfs_enforcement() -> None:
 
 def test_accelerator_personas_skip_nvme_xfs_mount_unless_pg_nfs_or_nvme() -> None:
     assert ACCELERATOR_PERSONAS == frozenset(
-        {"visionbox", "visionbench", "babbagebox", "babbagebench"}
+        {"billybox", "billybench", "babbagebox", "babbagebench"}
     )
     lspci_acc = (
         "0000:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. Hailo-10H [1e60:2864]\n"
@@ -2428,7 +2428,7 @@ def test_accelerator_personas_skip_nvme_xfs_mount_unless_pg_nfs_or_nvme() -> Non
         probe_nfs_missing_nvme,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "visionbox", "ENABLE_NFS_SERVER": "true"},
+        node_env={"NODE_ROLE": "billybox", "ENABLE_NFS_SERVER": "true"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2534,7 +2534,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
             probe_hailo_bad,
             soc="eswin-eic7700x",
             stage="day0-pre-forge",
-            node_env={"NODE_ROLE": "visionbench"},
+            node_env={"NODE_ROLE": "billybench"},
             kit_env={},
             window_sec=0.0,
             env={},
@@ -2560,7 +2560,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
             probe_missing_link,
             soc="eswin-eic7700x",
             stage="day0-pre-forge",
-            node_env={"NODE_ROLE": "visionbox"},
+            node_env={"NODE_ROLE": "billybox"},
             kit_env={},
             window_sec=0.0,
             env={},
@@ -2640,16 +2640,16 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
 
 def test_role_alias_normalization_in_defaults_assertions_and_stems() -> None:
     ts = datetime.datetime(2026, 11, 26, 12, 0, 0, tzinfo=datetime.UTC)
-    vh_defaults = get_role_defaults("vh")
-    assert vh_defaults.stem == "visionbench"
-    assert vh_defaults.enable_postgres is False
+    byh_defaults = get_role_defaults("byh")
+    assert byh_defaults.stem == "billybench"
+    assert byh_defaults.enable_postgres is False
     bab_defaults = get_role_defaults("bab")
     assert bab_defaults.stem == "babbagebox"
     assert bab_defaults.enable_postgres is False
-    assert build_snapshot_stem("vh", "day1-post-forge", ts).startswith("visionbench-snapshot-")
+    assert build_snapshot_stem("byh", "day1-post-forge", ts).startswith("billybench-snapshot-")
     assert build_snapshot_stem("bab", "day1-post-forge", ts).startswith("babbagebox-snapshot-")
 
-    for alias in ("vh", "bab"):
+    for alias in ("byh", "bab"):
         checks = evaluate_assertions(
             profile=get_soc_profile("eswin-eic7700x"),
             stage="day1-post-forge",
@@ -2884,7 +2884,7 @@ def test_hailo_10h_hailo1x_pci_and_h1x_device_runtime_detection() -> None:
         probe_h10_hailo0,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "visionbench"},
+        node_env={"NODE_ROLE": "billybench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2917,7 +2917,7 @@ def test_hailo_10h_hailo1x_pci_and_h1x_device_runtime_detection() -> None:
         probe_h1x_dev,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "visionbench"},
+        node_env={"NODE_ROLE": "billybench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -3088,8 +3088,8 @@ def test_role_taxonomy_and_shell_normalization_parity() -> None:
         "brakerbench",
         "babbagebox",
         "babbagebench",
-        "visionbox",
-        "visionbench",
+        "billybox",
+        "billybench",
         "thingbox",
         "thingbench",
         "devbench",

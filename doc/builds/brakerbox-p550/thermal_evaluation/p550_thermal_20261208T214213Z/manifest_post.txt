@@ -1,0 +1,41 @@
+=== TIMESTAMP ===
+2026-12-08T21:55:23+00:00
+=== EXIT CODES ===
+stress-ng=0 fio=0
+ABORT=NONE
+=== SERVICES POST ===
+fancontrol.service             active
+es-bmcd.service                active
+postgresql@18-main.service     active
+nfs-ganesha.service            active
+pigeoncoop.service             active
+mosquitto.service              active
+=== NVME SMART POST ===
+Smart Log for NVME device:nvme0n1 namespace-id:ffffffff
+critical_warning			: 0
+temperature				: 31 °C (304 K)
+available_spare				: 100%
+available_spare_threshold		: 10%
+percentage_used				: 0%
+endurance group critical warning summary: 0
+Data Units Read				: 834312 (427.17 GB)
+Data Units Written			: 361357 (185.01 GB)
+host_read_commands			: 6879014
+host_write_commands			: 4244634
+controller_busy_time			: 13
+power_cycles				: 23
+power_on_hours				: 958
+unsafe_shutdowns			: 1
+media_errors				: 0
+num_err_log_entries			: 0
+Warning Temperature Time		: 0
+Critical Composite Temperature Time	: 0
+Thermal Management T1 Trans Count	: 0
+Thermal Management T2 Trans Count	: 0
+Thermal Management T1 Total Time	: 0
+Thermal Management T2 Total Time	: 0
+=== DMESG DELTA ===
+=== FANCONTROL JOURNAL DURING TEST ===
+-- No entries --
+=== SCRATCH VERIFY ===
+SCRATCH_CLEAN
