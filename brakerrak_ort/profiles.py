@@ -32,12 +32,13 @@ class SocProfile:
 
 @dataclass(frozen=True)
 class RoleDefaults:
-    """Default service enablement flags for each BrakerRak node persona."""
+    """Default service enablement flags and DeepTune profile for each BrakerRak node persona."""
 
     stem: str
     enable_postgres: bool
     enable_mqtt_broker: bool
     enable_nfs_server: bool
+    default_tune: str = "ai"
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,25 @@ class AcceleratorLinkSpec:
 ACCELERATOR_PERSONAS: frozenset[str] = frozenset(
     {"billybox", "billybench", "babbagebox", "babbagebench"}
 )
+
+ACCELERATOR_IGNORED_PERSONAS: frozenset[str] = frozenset(
+    {"brakerbox", "brakerbench", "thingbox", "thingbench"}
+)
+
+TUNE_ALIASES: dict[str, str] = {
+    "data": "data",
+    "datatuned": "data",
+    "ai": "ai",
+    "ml": "ai",
+    "edge-ai": "ai",
+    "edge-ml": "ai",
+    "aituned": "ai",
+    "iot": "iot",
+    "edge-iot": "iot",
+    "sensor": "iot",
+    "mcu": "iot",
+    "iottuned": "iot",
+}
 
 
 SOC_PROFILES: dict[str, SocProfile] = {
@@ -300,54 +320,63 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_postgres=True,
         enable_mqtt_broker=True,
         enable_nfs_server=True,
+        default_tune="data",
     ),
     "brakerbench": RoleDefaults(
         stem="brakerbench",
         enable_postgres=True,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="data",
     ),
     "babbagebox": RoleDefaults(
         stem="babbagebox",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="ai",
     ),
     "babbagebench": RoleDefaults(
         stem="babbagebench",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="ai",
     ),
     "billybox": RoleDefaults(
         stem="billybox",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="ai",
     ),
     "billybench": RoleDefaults(
         stem="billybench",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="ai",
     ),
     "thingbox": RoleDefaults(
         stem="thingbox",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="iot",
     ),
     "thingbench": RoleDefaults(
         stem="thingbench",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="iot",
     ),
     "devbench": RoleDefaults(
         stem="devbench",
         enable_postgres=True,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="ai",
     ),
 }
 
@@ -574,8 +603,16 @@ def normalize_role(raw_role: str | None) -> str | None:
     return None
 
 
+def normalize_tune(raw_tune: str | None) -> str | None:
+    """Normalize an RVDK DeepTune profile or alias to data | ai | iot, or None if unrecognized."""
+    if not raw_tune:
+        return None
+    cleaned = raw_tune.strip().lower()
+    return TUNE_ALIASES.get(cleaned)
+
+
 def get_role_defaults(node_role: str) -> RoleDefaults:
-    """Return service enablement and stem defaults for a node role."""
+    """Return service enablement, stem, and DeepTune defaults for a node role."""
     cleaned = normalize_role(node_role) or node_role.strip().lower()
     if cleaned in ROLE_DEFAULTS:
         return ROLE_DEFAULTS[cleaned]
@@ -584,4 +621,24 @@ def get_role_defaults(node_role: str) -> RoleDefaults:
         enable_postgres=True,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
+        default_tune="ai",
     )
+
+
+def should_ignore_accelerators(node_role: str, tune_profile: str | None = None) -> bool:
+    """Return True when ORT must ignore PCIe accelerators for this role/tune combination.
+
+    Accelerators are always ignored on pure data/IoT personas (brakerbox, brakerbench,
+    thingbox, thingbench) and whenever the effective DeepTune profile is not ``ai``.
+    """
+    normalized_role = normalize_role(node_role) or node_role.strip().lower()
+    if normalized_role in ACCELERATOR_IGNORED_PERSONAS:
+        return True
+    effective_tune = (
+        normalize_tune(tune_profile)
+        if tune_profile is not None and tune_profile.strip()
+        else None
+    )
+    if effective_tune is None:
+        effective_tune = get_role_defaults(normalized_role).default_tune
+    return effective_tune != "ai"

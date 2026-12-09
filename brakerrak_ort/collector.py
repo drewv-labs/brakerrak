@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from brakerrak_ort.env import (
+    SYSTEM_DEEPTUNE_ENV_PATH,
     SYSTEM_KIT_ENV_PATH,
     get_raid_arrays_config,
     load_kv_file,
@@ -22,6 +23,7 @@ from brakerrak_ort.env import (
     parse_kv_content,
     resolve_feature_flag,
     resolve_real_user,
+    resolve_tune_profile,
 )
 from brakerrak_ort.probes import (
     HostProxiedTelemetryProbe,
@@ -47,6 +49,7 @@ from brakerrak_ort.profiles import (
     get_accelerator_link_floor,
     normalize_role,
     resolve_profile,
+    should_ignore_accelerators,
 )
 from brakerrak_ort.redact import build_public_snapshot, sign_snapshot
 from brakerrak_ort.types import (
@@ -470,12 +473,20 @@ def evaluate_assertions(
     block_devices: Sequence[Mapping[str, Any]] = (),
     c6_sdio_disabled: bool = False,
     xfs_supported: bool = True,
+    tune_profile: str | None = None,
 ) -> list[AssertionResult]:
     """Evaluate hardware, bus, network, thermal, and stage-aware Day-1 ORT assertions."""
     active_env = os.environ if env is None else env
     role_lower = node_role.strip().lower()
     normalized_role = normalize_role(role_lower) or role_lower
     is_accel_persona = normalized_role in ACCELERATOR_PERSONAS
+    effective_tune = resolve_tune_profile(
+        normalized_role,
+        node_env,
+        env=active_env,
+        tune_override=tune_profile,
+    )
+    ignore_accelerators = should_ignore_accelerators(normalized_role, effective_tune)
     pg_explicit = _is_explicit_flag("ENABLE_POSTGRES", node_env, active_env)
     mqtt_explicit = _is_explicit_flag("ENABLE_MQTT_BROKER", node_env, active_env)
     nfs_explicit = _is_explicit_flag("ENABLE_NFS_SERVER", node_env, active_env)
@@ -644,7 +655,7 @@ def evaluate_assertions(
                 "status": pcie_status,
             }
         )
-        if pcie_accelerators or is_accel_persona:
+        if not ignore_accelerators and (pcie_accelerators or is_accel_persona):
             ort_03_checks.append(
                 _build_accelerator_link_assertion(
                     "ORT-03B_PCIE_ACCELERATOR_LINK",
@@ -652,7 +663,7 @@ def evaluate_assertions(
                     profile,
                 )
             )
-    elif is_accel_persona and not enable_pg and not enable_nfs:
+    elif is_accel_persona and not ignore_accelerators and not enable_pg and not enable_nfs:
         ort_03_checks.append(
             _build_accelerator_link_assertion(
                 "ORT-03_PCIE_ACCELERATOR_LINK",
@@ -670,7 +681,7 @@ def evaluate_assertions(
                 "status": "FAIL",
             }
         )
-        if pcie_accelerators:
+        if not ignore_accelerators and pcie_accelerators:
             ort_03_checks.append(
                 _build_accelerator_link_assertion(
                     "ORT-03B_PCIE_ACCELERATOR_LINK",
@@ -756,7 +767,11 @@ def evaluate_assertions(
                 )
 
             skip_accel_data_mount = (
-                is_accel_persona and not nvme_present and not enable_pg and not enable_nfs
+                is_accel_persona
+                and not ignore_accelerators
+                and not nvme_present
+                and not enable_pg
+                and not enable_nfs
             )
             if (
                 (nvme_present or enable_pg or enable_nfs)
@@ -947,7 +962,11 @@ def evaluate_assertions(
                 }
             )
 
-        detected_vendors = {acc["vendor_id"].lower() for acc in pcie_accelerators}
+        detected_vendors = (
+            set()
+            if ignore_accelerators
+            else {acc["vendor_id"].lower() for acc in pcie_accelerators}
+        )
         rt_map = accelerator_runtime or {}
         if "1e60" in detected_vendors:
             hailo_rt = rt_map.get("hailo")
@@ -1041,6 +1060,7 @@ def collect_snapshot(
     now_utc: datetime.datetime | None = None,
     env: Mapping[str, str] | None = None,
     role_override: str | None = None,
+    tune_override: str | None = None,
     config_path: str | None = None,
 ) -> tuple[dict[str, Any], PrimaryNicStatus, str, str]:
     """Collect a full, signed CTD hardware baseline snapshot using the supplied SystemProbe."""
@@ -1071,6 +1091,16 @@ def collect_snapshot(
         or "devbench"
     )
     node_role = normalize_role(raw_role) or raw_role.strip().lower()
+    deeptune_raw = None if is_proxied else probe.read_text(SYSTEM_DEEPTUNE_ENV_PATH)
+    deeptune_env = parse_kv_content(deeptune_raw) if deeptune_raw else {}
+    effective_tune = resolve_tune_profile(
+        node_role,
+        resolved_node_env,
+        env=active_env,
+        deeptune_env=deeptune_env,
+        tune_override=tune_override,
+    )
+    ignore_accelerators = should_ignore_accelerators(node_role, effective_tune)
     with_raid = (
         (active_env.get("WITH_RAID") or resolved_node_env.get("WITH_RAID") or "false")
         .strip()
@@ -1398,7 +1428,7 @@ def collect_snapshot(
 
     accelerator_runtime = (
         inspect_accelerator_runtime(pcie_accelerators, probe)
-        if (day1_mode and profile.has_pcie)
+        if (day1_mode and profile.has_pcie and not ignore_accelerators)
         else {}
     )
     nvme_mount_info = (
@@ -1457,6 +1487,7 @@ def collect_snapshot(
         block_devices=block_devices,
         c6_sdio_disabled=c6_disabled,
         xfs_supported=xfs_supported,
+        tune_profile=effective_tune,
     )
     overall_status = compute_overall_status(ort_checks)
 
@@ -1778,6 +1809,7 @@ def run_ort_collection(
     now_utc: datetime.datetime | None = None,
     env: Mapping[str, str] | None = None,
     role_override: str | None = None,
+    tune_override: str | None = None,
 ) -> SnapshotOutputs:
     """Execute ORT collection, redaction, signing, and atomic snapshot persistence."""
     active_env = os.environ if env is None else env
@@ -1808,6 +1840,7 @@ def run_ort_collection(
         now_utc=ts,
         env=active_env,
         role_override=role_override,
+        tune_override=tune_override,
         config_path=eff_config_path,
     )
     base_stem = build_snapshot_stem(node_role, stage, ts)

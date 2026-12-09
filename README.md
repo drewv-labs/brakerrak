@@ -44,7 +44,7 @@ Powered by 120 Tensix RISC-V compute tiles (600 RV32 baby harts driving 120 AI c
 
 Flip any supported RISC-V node statelessly between production data brokering, discrete GPU/Blackhole AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, isolated microarchitectural benchmarking, or hybrid development via `brakerrak --role <persona> --tune <data|ai|iot>`:
 
-| Role (--role) | RVDK DeepTune | PostgreSQL 18.6 (io_uring) | Mosquitto MQTT (:1883) | NFSv4 Vault Server (ganesha / kernel) | Desc |
+| Role (--role) | RVDK DeepTune | PostgreSQL 18.7 (io_uring) | Mosquitto MQTT (:1883) | NFSv4 Vault Server (ganesha / kernel) | Desc |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **brakerbox** | --tune data | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated lv_nfsvault Btrfs LV when WITH_RAID=false) | Prod Data Broker & NFS Host |
 | **brakerbench** | --tune data | Active (Isolated Benchmark Target) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev BrakerBox Data Bench |
@@ -110,7 +110,7 @@ Provides a configurable Go-driven **Continuous Telemetric Documentation (CTD)** 
 
 While BrakerRak provides the complete package, devs may only be interested in specific aspects to integrate into their workflows and applications.
 
-* **Use [RVDK](https://github.com/drewv-labs/riscv-data-kit) standalone** if you want unopinionated building blocks—plugging Day-0 OS de-bloating, safe vendor DTB/U-Boot upgrades, `deeptune` kernel tuning, `4Kn` NVMe formatting, or prebuilt `io_uring` PostgreSQL 18.6 directly into your own scripts, Ansible playbooks, or CI pipelines without adopting an external stack.
+* **Use [RVDK](https://github.com/drewv-labs/riscv-data-kit) standalone** if you want unopinionated building blocks—plugging Day-0 OS de-bloating, safe vendor DTB/U-Boot upgrades, `deeptune` kernel tuning, `4Kn` NVMe formatting, or prebuilt `io_uring` PostgreSQL 18.7 directly into your own scripts, Ansible playbooks, or CI pipelines without adopting an external stack.
 
 * **Use [CarrierPigeons](https://github.com/drewv-labs/carrierpigeons) standalone** if you want a lightweight-but-mighty Go-powered distributed telemetry, orchestration, execution, and analytics suite with baked in AI Agent + MCP power. Note: **CarrierPigeons** is designed to run on and support heterogeneous architectures, **CarrierPigeons is not RISC-V exclusive** like **RVDK** and **BrakerRak** are designed to be.
 
@@ -132,7 +132,7 @@ While BrakerRak provides the complete package, devs may only be interested in sp
 
 ### 1. Remote One-Liner Convergence
 
-**BrakerRak's** root `forge.sh` reads `/etc/rvdk/kit.env` (or probes `/proc/device-tree/model`), installs/updates the shared engine at `/usr/local/share/brakerrak/engine`, links `/usr/local/bin/brakerrak` and `/usr/local/bin/rvdk`, generates `/etc/brakerrak/node.env` on Pass 1, and orchestrates the full **RVDK** convergence pipeline (formatting secondary NVMe to `4Kn` with `vg_braker` LVM, converging role-gated PostgreSQL 18.6 / MQTT / NFSv4 services, and applying workload-matched `rvdk deeptune`):
+**BrakerRak's** root `forge.sh` reads `/etc/rvdk/kit.env` (or probes `/proc/device-tree/model`), installs/updates the shared engine at `/usr/local/share/brakerrak/engine`, links `/usr/local/bin/brakerrak` and `/usr/local/bin/rvdk`, generates `/etc/brakerrak/node.env` on Pass 1, and orchestrates the full **RVDK** convergence pipeline (formatting secondary NVMe to `4Kn` with `vg_braker` LVM, converging role-gated PostgreSQL 18.7 / MQTT / NFSv4 services, and applying workload-matched `rvdk deeptune`):
 
 ```bash
 # Install the brakerrak CLI & engine without running the convergence forge
@@ -184,7 +184,7 @@ brakerrak ort --target p4 --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.jso
 # Execute the full 5-stage Day-0 -> Day-1 convergence & idempotency verification harness
 brakerrak verify --use-pkg-cache
 
-# Seed the 50M-row torture table, run the cold-cache PG 18.6 sync vs worker vs io_uring showdown, & aggregate PyArrow CTD outputs
+# Seed the 50M-row torture table, run the cold-cache PG 18.7 sync vs worker vs io_uring showdown, & aggregate PyArrow CTD outputs
 # (Wraps /usr/local/share/brakerrak/engine/src/benchmarks/seed-io-torture.sh, run-iouring-showdown.sh, & analyze_showdown.py)
 brakerrak bench seed
 brakerrak bench showdown

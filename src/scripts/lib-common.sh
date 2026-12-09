@@ -731,10 +731,10 @@ brak_normalize_tune() {
     local raw
     raw="$(tr '[:upper:]' '[:lower:]' <<< "${1:-}")"
     case "$raw" in
-        iot|edge-iot|sensor|mcu) printf 'iot\n' ;;
-        ai|ml|edge-ai|edge-ml)   printf 'ai\n' ;;
-        data)                    printf 'data\n' ;;
-        *)                       printf '\n' ;;
+        iot|iottuned|edge-iot|sensor|mcu) printf 'iot\n' ;;
+        ai|aituned|ml|edge-ai|edge-ml)    printf 'ai\n' ;;
+        data|datatuned)                   printf 'data\n' ;;
+        *)                                printf '\n' ;;
     esac
 }
 
@@ -755,7 +755,10 @@ brak_is_riscv32_mcu_target() {
 # silicon resolution using vendor-qualified patterns (no bare K3/K1/M1 globs).
 #
 # Usage: brak_resolve_silicon [requested_target] [dt_model_override]
-# Exports: TARGET_BOARD, TARGET_TAG, DT_MODEL, FACTORY_USER, TARGET_ARCH, STORAGE_MEDIA
+# Exports: TARGET_BOARD, TARGET_TAG, DT_MODEL, FACTORY_USER, STORAGE_MEDIA
+# Sets (shell-local, NOT exported): TARGET_ARCH — GNU Make reserves TARGET_ARCH
+# for compiler flags in its built-in COMPILE.c rule; exporting bare 'riscv64'
+# breaks downstream C/deb source builds (e.g. PostgreSQL 18.7).
 # Returns: 0 on successful resolution, 1 if unrecognized.
 brak_resolve_silicon() {
     local requested=""
@@ -846,7 +849,7 @@ brak_resolve_silicon() {
                 FACTORY_USER=""
                 TARGET_ARCH=""
                 STORAGE_MEDIA=""
-                export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER TARGET_ARCH STORAGE_MEDIA
+                export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER STORAGE_MEDIA
                 return 1
                 ;;
         esac
@@ -902,7 +905,7 @@ brak_resolve_silicon() {
                     FACTORY_USER=""
                     TARGET_ARCH=""
                     STORAGE_MEDIA=""
-                    export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER TARGET_ARCH STORAGE_MEDIA
+                    export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER STORAGE_MEDIA
                     return 1
                 fi
                 board="$board_lc"
@@ -932,7 +935,7 @@ brak_resolve_silicon() {
     FACTORY_USER="$factory_user"
     TARGET_ARCH="$target_arch"
     STORAGE_MEDIA="$storage_media"
-    export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER TARGET_ARCH STORAGE_MEDIA
+    export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER STORAGE_MEDIA
     return 0
 }
 

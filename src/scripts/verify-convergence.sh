@@ -106,6 +106,7 @@ while [[ $# -gt 0 ]]; do
             [[ -z "$CLI_ROLE" ]] && CLI_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$2")"
             PASS1_ARGS+=("--role" "$2")
             PASS2_ARGS+=("--role" "$2")
+            ORT_ARGS+=("--role" "$2")
             shift 2
             ;;
         --role=*)
@@ -115,6 +116,26 @@ while [[ $# -gt 0 ]]; do
             [[ -z "$CLI_ROLE" ]] && CLI_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$_rval")"
             PASS1_ARGS+=("--role" "$_rval")
             PASS2_ARGS+=("--role" "$_rval")
+            ORT_ARGS+=("--role" "$_rval")
+            shift
+            ;;
+        --tune)
+            brak_require_arg "$1" "${2:-}"
+            _tune_norm="$(brak_normalize_tune "$2")"
+            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${2}'; expected data, ai, or iot."
+            PASS1_ARGS+=("--tune" "$_tune_norm")
+            PASS2_ARGS+=("--tune" "$_tune_norm")
+            ORT_ARGS+=("--tune" "$_tune_norm")
+            shift 2
+            ;;
+        --tune=*)
+            _tune_raw="${1#*=}"
+            brak_require_arg "--tune" "$_tune_raw"
+            _tune_norm="$(brak_normalize_tune "$_tune_raw")"
+            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${_tune_raw}'; expected data, ai, or iot."
+            PASS1_ARGS+=("--tune" "$_tune_norm")
+            PASS2_ARGS+=("--tune" "$_tune_norm")
+            ORT_ARGS+=("--tune" "$_tune_norm")
             shift
             ;;
         --media)

@@ -4,8 +4,8 @@
 # Path: brakerrak/src/scripts/ort-snapshot.sh
 #
 # Usage:
-#   ./src/scripts/ort-snapshot.sh [--target <soc>] [--role <persona>] [--stage day0-pre-forge|day1-post-forge] [--out-dir ~/.brakerrak/snapshots]
-#   sudo brakerrak ort [--role <persona>] [--stage day0-pre-forge|day1-post-forge] [--no-public] [--no-fail-exit]
+#   ./src/scripts/ort-snapshot.sh [--target <soc>] [--role <persona>] [--tune data|ai|iot] [--stage day0-pre-forge|day1-post-forge] [--out-dir ~/.brakerrak/snapshots]
+#   sudo brakerrak ort [--role <persona>] [--tune data|ai|iot] [--stage day0-pre-forge|day1-post-forge] [--no-public] [--no-fail-exit]
 #   brakerrak ort --target espressif-esp32p4 --role devbench --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json
 # ==============================================================================
 set -Eeuo pipefail
@@ -25,6 +25,7 @@ Options:
   --target, --soc <slug>   Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, generic-riscv64)
   --role <persona>         Override node role (brakerbox | brakerbench | babbagebox | babbagebench |
                            billybox | billybench | thingbox | thingbench | devbench)
+  --tune <data|ai|iot>     Override RVDK DeepTune profile for accelerator ORT gating
   --stage <tag>            ORT stage tag (default: day0-pre-forge | day1-post-forge)
   --out-dir <dir>          Snapshot output directory (default: ~/.brakerrak/snapshots)
   --config <path>          Explicit node.env config path (default: /etc/brakerrak/node.env)
@@ -44,6 +45,7 @@ EOF
 
 TARGET_BOARD="${BRAKERRAK_TARGET:-}"
 ROLE_OVERRIDE=""
+TUNE_OVERRIDE=""
 FORWARD_ARGS=()
 
 while [[ $# -gt 0 ]]; do
@@ -66,6 +68,16 @@ while [[ $# -gt 0 ]]; do
         --role=*)
             ROLE_OVERRIDE="${1#*=}"
             brak_require_arg "--role" "$ROLE_OVERRIDE"
+            shift
+            ;;
+        --tune)
+            brak_require_arg "$1" "${2:-}"
+            TUNE_OVERRIDE="$2"
+            shift 2
+            ;;
+        --tune=*)
+            TUNE_OVERRIDE="${1#*=}"
+            brak_require_arg "--tune" "$TUNE_OVERRIDE"
             shift
             ;;
         --stage|--out-dir|--config|--window|--telemetry-json|--serial-port)
@@ -101,6 +113,15 @@ if [[ -n "$ROLE_OVERRIDE" ]]; then
         log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
     fi
     FORWARD_ARGS+=("--role" "$ROLE_OVERRIDE")
+fi
+
+if [[ -n "$TUNE_OVERRIDE" ]]; then
+    _raw_tune="$TUNE_OVERRIDE"
+    TUNE_OVERRIDE="$(brak_normalize_tune "$_raw_tune")"
+    if [[ -z "$TUNE_OVERRIDE" ]]; then
+        log_fatal "Unknown tune '${_raw_tune}' (expected: data | ai | iot)"
+    fi
+    FORWARD_ARGS+=("--tune" "$TUNE_OVERRIDE")
 fi
 
 # Auto-detect silicon target via unified vendor-qualified resolver

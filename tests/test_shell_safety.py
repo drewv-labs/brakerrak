@@ -474,7 +474,7 @@ def test_verify_destructive_re_ignores_skip_lines_including_ansi(tmp_path: Path)
                 "[SKIP] Skipping nvme format /dev/nvme0n1 --lbaf=1 (already 4Kn)",
                 "\x1b[1;33m[SKIP]\x1b[0m Skipping mkfs.xfs -s size=4096 /dev/vg_braker/lv_pgdata",
                 "  \x1b[1;33m[SKIP]\x1b[0m Skipping mkfs.ext4 on /dev/vg_braker/lv_pgdata",
-                "=== [12:00:02] 3. RVDK PostgreSQL 18.6 ===",
+                "=== [12:00:02] 3. RVDK PostgreSQL 18.7 ===",
                 "\x1b[1;33m[SKIP]\x1b[0m Skipping pg_createcluster 18 main\r",
                 "[SKIP]: Skipping initdb -D /mnt/nvme_pgdata/pgdata",
             ]
@@ -564,7 +564,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
                 "\x1b[1;33m[SKIP]\x1b[0m Kernel sysctl already converged",
                 "=== [12:00:01] 2. RVDK Hot NVMe ===",
                 "[SKIP] NVMe already 4Kn",
-                "=== [12:00:02] 3. RVDK PostgreSQL 18.6 ===",
+                "=== [12:00:02] 3. RVDK PostgreSQL 18.7 ===",
                 "[SKIP] PG18 cluster initialized",
                 "=== [12:00:03] 4. Btrfs RAID 10 Vault Provisioning Skipped ===",
                 "[SKIP] Btrfs RAID 10 disabled",
@@ -605,7 +605,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
                 "[SKIP] Kernel sysctl already converged",
                 "=== [12:00:01] 2. RVDK Hot NVMe ===",
                 "[OK] Did something without skip",
-                "=== [12:00:02] 3. RVDK PostgreSQL 18.6 ===",
+                "=== [12:00:02] 3. RVDK PostgreSQL 18.7 ===",
                 "[OK] Rebuilt cluster",
                 "=== [12:00:03] 4. Btrfs RAID 10 Vault Provisioning Skipped ===",
                 "[SKIP] Btrfs RAID 10 disabled",
@@ -646,7 +646,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
                 "[SKIP] Kernel sysctl already converged",
                 "=== [12:00:01] 2. RVDK Hot NVMe ===",
                 "[SKIP] NVMe already 4Kn",
-                "=== [12:00:02] 3. RVDK PostgreSQL 18.6 ===",
+                "=== [12:00:02] 3. RVDK PostgreSQL 18.7 ===",
                 "[SKIP] PG18 cluster initialized",
                 "=== [12:00:03] 4. Btrfs RAID 10 Vault Provisioning Skipped ===",
                 "[SKIP] Btrfs RAID 10 disabled",
@@ -686,7 +686,7 @@ def test_verify_stage_skip_coverage_enforces_expected_stages(tmp_path: Path) -> 
                 "[OK] BSP converged",
                 "=== [12:00:01] 2. NVMe 4Kn LVM Provisioning Skipped ===",
                 "[SKIP] SD media target",
-                "=== [12:00:02] 3. PostgreSQL 18.6 Convergence Skipped ===",
+                "=== [12:00:02] 3. PostgreSQL 18.7 Convergence Skipped ===",
                 "[SKIP] PostgreSQL skipped",
                 "=== [12:00:03] 4. Btrfs RAID 10 Vault Provisioning Skipped ===",
                 "[SKIP] Btrfs RAID skipped",
@@ -1960,3 +1960,114 @@ def test_install_cli_sparse_partial_clone_excludes_doc(tmp_path: Path) -> None:
     forge_src = FORGE_SH.read_text(encoding="utf-8")
     assert "!/doc/" in forge_src
     assert "--filter=blob:none" in forge_src
+def test_brak_resolve_silicon_keeps_target_arch_shell_local(tmp_path: Path) -> None:
+    """TARGET_ARCH must NOT be exported: GNU Make injects $(TARGET_ARCH) into COMPILE.c."""
+    script = "\n".join(
+        [
+            f"source {shlex.quote(str(LIB_COMMON_SH))}",
+            "brak_resolve_silicon orangepi-rv2",
+            'printf "SHELL=%s\n" "$TARGET_ARCH"',
+            "env | grep -E '^TARGET_ARCH=' || printf 'ENV=unset\n'",
+        ]
+    )
+    proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        env=_isolated_shell_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.splitlines()
+    assert "SHELL=riscv64" in lines
+    assert "ENV=unset" in lines
+
+
+def test_forge_run_rvdk_sanitizes_make_target_arch_and_targets_pg187(tmp_path: Path) -> None:
+    """run_rvdk() must strip TARGET_ARCH/TARGET_MACH and forge.sh must target PG 18.7."""
+    forge_src = FORGE_SH.read_text(encoding="utf-8")
+    assert "18.6" not in forge_src, "Stale PostgreSQL 18.6 string found in forge.sh"
+    assert "Stage 3/7: PostgreSQL 18.7 (io_uring + Sv39 HugePages)" in forge_src
+    assert not re.search(r"(?m)^export\b.*\bTARGET_ARCH\b", forge_src)
+
+    fake_rvdk = tmp_path / "fake-rvdk"
+    fake_rvdk.write_text(
+        "#!/usr/bin/env bash\n"
+        'printf "ARGS=%s\n" "$*"\n'
+        'printf "TARGET_ARCH=%s\n" "${TARGET_ARCH:-<unset>}"\n'
+        'printf "TARGET_MACH=%s\n" "${TARGET_MACH:-<unset>}"\n',
+        encoding="utf-8",
+    )
+    fake_rvdk.chmod(0o755)
+
+    run_rvdk_fn = _extract_shell_functions(FORGE_SH, ("run_rvdk",))
+    script = "\n".join(
+        [
+            f"RVDK_BIN={shlex.quote(str(fake_rvdk))}",
+            'APT_UPDATED="false"',
+            'TARGET_BOARD="spacemit-k1"',
+            'CLI_STAGE_DIR=""',
+            f"APT_STAMP_FILE={shlex.quote(str(tmp_path / 'apt.stamp'))}",
+            'export TARGET_ARCH="riscv64"',
+            'export TARGET_MACH="-m64"',
+            run_rvdk_fn,
+            "run_rvdk postgresql --force-build",
+        ]
+    )
+    proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        env=_isolated_shell_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "ARGS=postgresql --force-build" in proc.stdout
+    assert "TARGET_ARCH=<unset>" in proc.stdout
+    assert "TARGET_MACH=<unset>" in proc.stdout
+
+
+def test_forge_stage5e_hailo_provisioning_policy_matrix(tmp_path: Path) -> None:
+    """Stage 5E Hailo provisioning must match ORT accelerator persona + tune policy."""
+    should_fn = _extract_shell_functions(FORGE_SH, ("_brak_should_provision_hailo",))
+    cases = [
+        ("devbench", "ai", "", True),
+        ("devbench", "aituned", "", True),
+        ("devbench", "data", "", False),
+        ("devbench", "ai", "datatuned", False),
+        ("brakerbench", "ai", "ai", False),
+        ("brakerbox", "ai", "ai", False),
+        ("billybench", "ai", "", True),
+        ("babbagebox", "ai", "", True),
+        ("babbagebox", "data", "", False),
+        ("thingbox", "ai", "ai", False),
+        ("thingbench", "ai", "ai", False),
+    ]
+    lines = [
+        f"source {shlex.quote(str(LIB_COMMON_SH))}",
+        'TARGET_BOARD="spacemit-k1"',
+        'CLI_STAGE_DIR=""',
+        "_brak_has_hailo_pci() { return 0; }",
+        should_fn,
+    ]
+    for idx, (role, tune, cli_tune, _) in enumerate(cases):
+        lines.append(
+            f'NODE_ROLE={shlex.quote(role)} RVDK_TUNE_PROFILE={shlex.quote(tune)} '
+            f'CLI_DEEPTUNE_TUNE={shlex.quote(cli_tune)} '
+            f'bash_res=0; '
+            f'if NODE_ROLE={shlex.quote(role)} RVDK_TUNE_PROFILE={shlex.quote(tune)} '
+            f'CLI_DEEPTUNE_TUNE={shlex.quote(cli_tune)} _brak_should_provision_hailo; then '
+            f'printf "CASE_{idx}=1\n"; else printf "CASE_{idx}=0\n"; fi'
+        )
+    proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", "\n".join(lines)],
+        env=_isolated_shell_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    out_lines = set(proc.stdout.splitlines())
+    for idx, (role, tune, cli_tune, expected) in enumerate(cases):
+        want = f"CASE_{idx}={'1' if expected else '0'}"
+        assert want in out_lines, f"Mismatch for ({role}, {tune}, {cli_tune}): got {proc.stdout}"

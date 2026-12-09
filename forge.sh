@@ -72,7 +72,7 @@ Forge Options (all value flags also accept --flag=value):
   --mount-point <path>                Primary NVMe mountpoint (default: /mnt/nvme_pgdata)
   --nfs-mount <path>                  Dedicated Dual-LVM NFS mountpoint (default: /mnt/nfs_vault)
   --with-raid | --no-raid             Enable or disable USB/SATA Btrfs RAID 10 provisioning
-  --with-pg | --no-pg                 Enable or disable PostgreSQL 18.6 (+ Sv39 HugePages reclamation on --no-pg)
+  --with-pg | --no-pg                 Enable or disable PostgreSQL 18.7 (+ Sv39 HugePages reclamation on --no-pg)
   --with-mqtt | --no-mqtt             Enable or disable Eclipse Mosquitto broker
   --with-nfs | --no-nfs               Enable or disable NFSv4 vault exports
   --nfs-backend <ganesha|kernel|auto> Select NFSv4 backend (aliases: --nfs-ganesha, --nfs-kernel, --nfs-auto)
@@ -1388,13 +1388,15 @@ if [[ "$APT_UPDATED" != "true" ]]; then
 fi
 
 # Dispatch an RVDK subcommand while propagating `--no-apt-update` once APT_UPDATED=true
+# Strip GNU Make's reserved TARGET_ARCH/TARGET_MACH so bare arch tokens (e.g. riscv64)
+# can never leak into downstream PGDG/dpkg-buildpackage source builds.
 run_rvdk() {
     local subcmd="$1"
     shift
     if [[ "$APT_UPDATED" == "true" && "$TARGET_BOARD" != "espressif-esp32p4" && -z "$CLI_STAGE_DIR" && "$subcmd" != bsp/* && "$subcmd" != boards/* && "$subcmd" != utils/* ]]; then
-        "$RVDK_BIN" "$subcmd" --no-apt-update "$@"
+        env -u TARGET_ARCH -u TARGET_MACH "$RVDK_BIN" "$subcmd" --no-apt-update "$@"
     else
-        "$RVDK_BIN" "$subcmd" "$@"
+        env -u TARGET_ARCH -u TARGET_MACH "$RVDK_BIN" "$subcmd" "$@"
         if [[ -f "$APT_STAMP_FILE" ]]; then
             APT_UPDATED="true"
         fi
@@ -1600,7 +1602,8 @@ fi
 
 export BRAKERRAK_NODE_ENV="$NODE_ENV"
 export RVDK_ENV_FILE="$NODE_ENV"
-export NODE_ROLE TARGET_HOSTNAME TARGET_ARCH STORAGE_MEDIA ADMIN_USER LAB_SUBNET NVME_DEV MOUNT_POINT NFS_MOUNT_POINT VG_NAME LV_NAME FS_LABEL NFS_LV_NAME NFS_FS_LABEL WITH_RAID RAID_ARRAYS_JSON ENABLE_POSTGRES ENABLE_MQTT_BROKER MQTT_PORT ENABLE_NFS_SERVER NFS_BACKEND PIGEON_ROLE RVDK_TUNE_PROFILE
+# Keep TARGET_ARCH shell-local (GNU Make injects $(TARGET_ARCH) into built-in COMPILE.c rules).
+export NODE_ROLE TARGET_HOSTNAME STORAGE_MEDIA ADMIN_USER LAB_SUBNET NVME_DEV MOUNT_POINT NFS_MOUNT_POINT VG_NAME LV_NAME FS_LABEL NFS_LV_NAME NFS_FS_LABEL WITH_RAID RAID_ARRAYS_JSON ENABLE_POSTGRES ENABLE_MQTT_BROKER MQTT_PORT ENABLE_NFS_SERVER NFS_BACKEND PIGEON_ROLE RVDK_TUNE_PROFILE
 
 # ==============================================================================
 # 7. ENSURE RVDK CLI IS INSTALLED & DISPATCH MODULAR RVDK PIPELINE
@@ -1678,19 +1681,19 @@ else
 fi
 
 if [[ "$ENABLE_POSTGRES" == "true" ]]; then
-    brak_prog 45 "Stage 3/7: PostgreSQL 18.6 (io_uring + Sv39 HugePages)" 0 "Launching rvdk postgresql..."
-    log_step "3. RVDK PostgreSQL 18.6 Convergence (io_uring + Sv39 HugePages)"
+    brak_prog 45 "Stage 3/7: PostgreSQL 18.7 (io_uring + Sv39 HugePages)" 0 "Launching rvdk postgresql..."
+    log_step "3. RVDK PostgreSQL 18.7 Convergence (io_uring + Sv39 HugePages)"
     PG_FLAGS=(--data-mount "$MOUNT_POINT")
     [[ -n "$LAB_SUBNET" ]] && PG_FLAGS+=(--subnet "$LAB_SUBNET")
     [[ "$FORCE_REBUILD_PG" == "true" ]] && PG_FLAGS+=(--force-build)
     run_rvdk postgresql "${PG_FLAGS[@]}"
 else
-    brak_prog 65 "Stage 3/7: PostgreSQL 18.6 Skipped (ENABLE_POSTGRES=false)" 100 "postgresql skipped (${NODE_ROLE})"
-    log_step "3. PostgreSQL 18.6 Convergence Skipped (ENABLE_POSTGRES=false for ${NODE_ROLE})"
+    brak_prog 65 "Stage 3/7: PostgreSQL 18.7 Skipped (ENABLE_POSTGRES=false)" 100 "postgresql skipped (${NODE_ROLE})"
+    log_step "3. PostgreSQL 18.7 Convergence Skipped (ENABLE_POSTGRES=false for ${NODE_ROLE})"
     if [[ "$TARGET_BOARD" == "espressif-esp32p4" || -n "$CLI_STAGE_DIR" ]]; then
-        log_skip "PostgreSQL 18.6 skipped on ${TARGET_BOARD} (${TARGET_ARCH}, media=${STORAGE_MEDIA})"
+        log_skip "PostgreSQL 18.7 skipped on ${TARGET_BOARD} (${TARGET_ARCH}, media=${STORAGE_MEDIA})"
     else
-        log_skip "PostgreSQL 18.6 disabled (ENABLE_POSTGRES=${ENABLE_POSTGRES}; role=${NODE_ROLE})"
+        log_skip "PostgreSQL 18.7 disabled (ENABLE_POSTGRES=${ENABLE_POSTGRES}; role=${NODE_ROLE})"
         _brak_disable_postgresql
     fi
 fi
@@ -1778,6 +1781,40 @@ if [[ "$CLI_WITH_DEEPTUNE" == "true" ]]; then
         fi
     else
         run_rvdk deeptune --tune "$RESOLVED_TUNE"
+    fi
+fi
+
+_brak_has_hailo_pci() {
+    local _dev _v
+    for _dev in /sys/bus/pci/devices/*; do
+        [[ -r "${_dev}/vendor" ]] || continue
+        _v="$(tr '[:upper:]' '[:lower:]' < "${_dev}/vendor" 2>/dev/null || true)"
+        [[ "$_v" == "0x1e60" ]] && return 0
+    done
+    return 1
+}
+
+_brak_should_provision_hailo() {
+    [[ "$TARGET_BOARD" == "espressif-esp32p4" || -n "$CLI_STAGE_DIR" ]] && return 1
+    local _role_lc=""
+    _role_lc="$(tr '[:upper:]' '[:lower:]' <<< "${NODE_ROLE:-}")"
+    case "$_role_lc" in
+        brakerbox|brakerbench|thingbox|thingbench) return 1 ;;
+    esac
+    local _eff_tune=""
+    _eff_tune="$(brak_normalize_tune "${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}")"
+    [[ "$_eff_tune" == "ai" ]] || return 1
+    _brak_has_hailo_pci
+}
+
+if _brak_should_provision_hailo; then
+    _hailo_eff_tune="$(brak_normalize_tune "${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}")"
+    if _brak_has_rvdk_script "mods/hailo/forge.sh"; then
+        brak_prog 94 "Stage 5E: Hailo NPU Runtime (mods/hailo)" 0 "Launching rvdk mods/hailo --if-present..."
+        log_step "5E. RVDK Hailo NPU Runtime (Role: ${NODE_ROLE} | Tune: ${_hailo_eff_tune:-ai})"
+        run_rvdk mods/hailo --if-present
+    else
+        log_warn "Hailo PCIe NPU detected (0x1e60), but installed RVDK lacks mods/hailo/forge.sh; update RVDK to provision Hailo runtime."
     fi
 fi
 

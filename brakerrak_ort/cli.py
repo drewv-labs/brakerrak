@@ -13,7 +13,12 @@ from brakerrak_ort.probes import (
     capture_serial_telemetry_json,
     load_esp32p4_telemetry_probe,
 )
-from brakerrak_ort.profiles import ROLE_DEFAULTS, SOC_PROFILES, normalize_role
+from brakerrak_ort.profiles import (
+    ROLE_DEFAULTS,
+    SOC_PROFILES,
+    normalize_role,
+    normalize_tune,
+)
 from brakerrak_ort.types import SystemProbe
 
 
@@ -37,6 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="role",
         default=None,
         help=f"Override node persona role or alias ({role_list})",
+    )
+    parser.add_argument(
+        "--tune",
+        dest="tune",
+        default=None,
+        help="Override RVDK DeepTune profile (data | ai | iot)",
     )
     parser.add_argument(
         "--stage",
@@ -104,6 +115,12 @@ def main(
             allowed = ", ".join(sorted(ROLE_DEFAULTS.keys()))
             parser.error(f"Unsupported --role {args.role!r}; expected one of: {allowed}")
 
+    tune_override: str | None = None
+    if args.tune is not None:
+        tune_override = normalize_tune(args.tune)
+        if tune_override is None:
+            parser.error(f"Unsupported --tune {args.tune!r}; expected one of: data, ai, iot")
+
     active_probe: SystemProbe | None = probe
     if active_probe is None:
         if args.telemetry_json:
@@ -130,6 +147,7 @@ def main(
         quiet=args.quiet,
         probe=active_probe,
         role_override=role_override,
+        tune_override=tune_override,
     )
     if outputs.overall_status == "FAIL" and not args.no_fail_exit:
         return 1

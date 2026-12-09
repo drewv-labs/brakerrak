@@ -329,7 +329,7 @@ def _make_probe(
     pg_json = json.dumps(
         {
             "settings": {
-                "server_version": "18.6",
+                "server_version": "18.7",
                 "data_directory": "/mnt/pgdata/18/main",
                 "io_method": pg_io_method,
                 "io_workers": "4",
@@ -364,9 +364,9 @@ def _make_probe(
             "1 0 root Ss 0.0 0.1 12000 systemd /sbin/init\n"
         ),
         ("dpkg-query", "-W"): CommandResult(
-            stdout="postgresql-18\t18.6-1\triscv64\tinstall ok installed\n"
+            stdout="postgresql-18\t18.7-1\triscv64\tinstall ok installed\n"
         ),
-        ("psql", "--version"): CommandResult(stdout="psql (PostgreSQL) 18.6"),
+        ("psql", "--version"): CommandResult(stdout="psql (PostgreSQL) 18.7"),
         ("systemctl", "is-active", "postgresql"): CommandResult(
             stdout="active" if pg_active else "inactive",
             returncode=0 if pg_active else 3,
@@ -3126,3 +3126,206 @@ def test_role_taxonomy_and_shell_normalization_parity() -> None:
             f"Shell/Python parity mismatch for alias {alias!r}: "
             f"bash={proc.stdout.strip()!r}, python={expected_canon!r}"
         )
+
+
+
+def test_accelerator_ignore_policy_matrix_and_cli_tune_override(tmp_path: Path) -> None:
+    from brakerrak_ort.cli import main as ort_cli_main
+    from brakerrak_ort.profiles import should_ignore_accelerators
+
+    # Pure data / IoT personas ALWAYS ignore accelerators regardless of --tune
+    for always_ignored in ("brakerbox", "brakerbench", "thingbox", "thingbench"):
+        assert should_ignore_accelerators(always_ignored) is True
+        assert should_ignore_accelerators(always_ignored, "ai") is True
+        assert should_ignore_accelerators(always_ignored, "data") is True
+        assert should_ignore_accelerators(always_ignored, "iot") is True
+
+    # AI / bench personas respect --tune (ai -> check; data/iot -> ignore)
+    for tune_aware in ("devbench", "billybox", "billybench", "babbagebox", "babbagebench"):
+        assert should_ignore_accelerators(tune_aware) is False
+        assert should_ignore_accelerators(tune_aware, "ai") is False
+        assert should_ignore_accelerators(tune_aware, "aituned") is False
+        assert should_ignore_accelerators(tune_aware, "data") is True
+        assert should_ignore_accelerators(tune_aware, "datatuned") is True
+        assert should_ignore_accelerators(tune_aware, "iot") is True
+
+    hailo_lspci = (
+        "0002:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. "
+        "Hailo-8 AI Processor [1e60:2864] (rev 01)"
+    )
+    tt_lspci = (
+        "0000:01:00.0 Processing accelerators [1200]: Tenstorrent Inc "
+        "Blackhole [1e52:b140] (rev 01)"
+    )
+
+    def _make_hailo_probe(*, deeptune_text: str | None = None) -> FakeSystemProbe:
+        probe = _make_probe(
+            dt_model="ky x1 orangepi-rv2 board",
+            harts=8,
+            total_ram_kb=8_024_488,
+            nvme_speed="5.0 GT/s PCIe",
+            nvme_width="2",
+            nvme_logical_bs="4096",
+            lspci_output=hailo_lspci,
+            pci_sysfs={
+                "/sys/bus/pci/devices/0002:01:00.0/current_link_speed": "5.0 GT/s PCIe",
+                "/sys/bus/pci/devices/0002:01:00.0/current_link_width": "2",
+            },
+            hailo_runtime_ok=False,
+            mqtt_active=False,
+            nfs_ganesha_active=False,
+        )
+        if deeptune_text is not None:
+            probe.files["/etc/rvdk/deeptune.env"] = deeptune_text
+        return probe
+
+    # 1. devbench-rv2:h8 (implied aituned) -> Hailo link + runtime evaluated (FAIL w/o runtime)
+    p_dev_ai = _make_hailo_probe()
+    payload, _, _, _ = collect_snapshot(
+        p_dev_ai,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbench", "RVDK_TUNE_PROFILE": "ai"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks = _assertions_by_id(payload)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" in checks
+    assert checks["ORT-D1_HAILO_RUNTIME"]["status"] == "FAIL"
+    assert payload["operational_readiness_test"]["overall_status"] == "FAIL"
+
+    # 2. devbench-rv2:datatuned -> accelerators ignored -> PASS even without Hailo runtime
+    p_dev_data = _make_hailo_probe()
+    payload, _, _, _ = collect_snapshot(
+        p_dev_data,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbench", "RVDK_TUNE_PROFILE": "data"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks = _assertions_by_id(payload)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" not in checks
+    assert "ORT-D1_HAILO_RUNTIME" not in checks
+    assert payload["hardware_inventory"]["accelerator_runtime"] == {}
+    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 3. devbench with /etc/rvdk/deeptune.env RVDK_TUNE="data" fallback (no node.env tune)
+    p_dev_dt = _make_hailo_probe(deeptune_text='RVDK_TUNE="data"\n')
+    payload, _, _, _ = collect_snapshot(
+        p_dev_dt,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbench"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks = _assertions_by_id(payload)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" not in checks
+    assert "ORT-D1_HAILO_RUNTIME" not in checks
+    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 4. brakerbench-vf2 ALWAYS ignores accelerators (even if --tune ai is explicitly passed)
+    p_brakerbench = _make_hailo_probe()
+    payload, _, _, _ = collect_snapshot(
+        p_brakerbench,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "brakerbench", "RVDK_TUNE_PROFILE": "ai"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+        tune_override="ai",
+    )
+    checks = _assertions_by_id(payload)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" not in checks
+    assert "ORT-D1_HAILO_RUNTIME" not in checks
+    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 5. billybench-vf2 (default ai) -> evaluates Hailo assertions
+    p_billy = _make_hailo_probe()
+    payload, _, _, _ = collect_snapshot(
+        p_billy,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "billybench"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks = _assertions_by_id(payload)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" in checks
+    assert "ORT-D1_HAILO_RUNTIME" in checks
+    assert checks["ORT-D1_HAILO_RUNTIME"]["status"] == "FAIL"
+
+    # 6. babbagebox-titan:blackhole (ai) vs babbagebox-titan:datatuned (data)
+    p_bab_ai = _make_probe(
+        dt_model="Milk-V Titan UltraRISC DP1000",
+        harts=8,
+        total_ram_kb=32_000_000,
+        nvme_speed="8.0 GT/s PCIe",
+        nvme_width="4",
+        nvme_logical_bs="4096",
+        lspci_output=tt_lspci,
+        pci_sysfs={
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_speed": "16.0 GT/s PCIe",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_width": "8",
+        },
+        tenstorrent_runtime_ok=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+
+    payload_bab_ai, _, _, _ = collect_snapshot(
+        p_bab_ai,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "ai"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks_bab_ai = _assertions_by_id(payload_bab_ai)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" in checks_bab_ai
+    assert checks_bab_ai["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "FAIL"
+
+    payload_bab_data, _, _, _ = collect_snapshot(
+        p_bab_ai,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "data"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks_bab_data = _assertions_by_id(payload_bab_data)
+    assert "ORT-03B_PCIE_ACCELERATOR_LINK" not in checks_bab_data
+    assert "ORT-D1_TENSTORRENT_RUNTIME" not in checks_bab_data
+    assert payload_bab_data["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 7. CLI --tune data override suppresses Hailo assertions and exits 0
+    cfg = tmp_path / "node.env"
+    cfg.write_text('NODE_ROLE="devbench"\nRVDK_TUNE_PROFILE="ai"\n', encoding="utf-8")
+    out_dir = tmp_path / "snaps"
+    rc = ort_cli_main(
+        [
+            "--soc",
+            "spacemit-k1",
+            "--stage",
+            "day1-post-forge",
+            "--config",
+            str(cfg),
+            "--tune",
+            "data",
+            "--window",
+            "0",
+            "--out-dir",
+            str(out_dir),
+            "--quiet",
+        ],
+        probe=_make_hailo_probe(),
+    )
+    assert rc == 0

@@ -11,11 +11,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from brakerrak_ort.profiles import get_role_defaults
+from brakerrak_ort.profiles import get_role_defaults, normalize_tune
 from brakerrak_ort.types import UserIdentity
 
 SYSTEM_NODE_ENV_PATH = "/etc/brakerrak/node.env"
 SYSTEM_KIT_ENV_PATH = "/etc/rvdk/kit.env"
+SYSTEM_DEEPTUNE_ENV_PATH = "/etc/rvdk/deeptune.env"
 
 
 def _group_name_for_gid(gid: int) -> str:
@@ -196,3 +197,28 @@ def resolve_feature_flag(
     if key == "ENABLE_NFS_SERVER":
         return defaults.enable_nfs_server
     return False
+
+
+def resolve_tune_profile(
+    node_role: str,
+    node_env: Mapping[str, str],
+    *,
+    env: Mapping[str, str] | None = None,
+    deeptune_env: Mapping[str, str] | None = None,
+    tune_override: str | None = None,
+) -> str:
+    """Resolve effective DeepTune profile: CLI -> env -> node.env -> deeptune.env -> role."""
+    active_env = os.environ if env is None else env
+    dt_env = deeptune_env or {}
+
+    for candidate in (
+        tune_override,
+        active_env.get("RVDK_TUNE_PROFILE"),
+        node_env.get("RVDK_TUNE_PROFILE"),
+        dt_env.get("RVDK_TUNE"),
+    ):
+        norm = normalize_tune(candidate)
+        if norm is not None:
+            return norm
+
+    return get_role_defaults(node_role).default_tune
