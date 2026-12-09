@@ -23,7 +23,7 @@ A 10-minute full-system stress test simultaneously saturating all four SiFive P5
   2. **`eswin_fan_control` Tachometer Glitch Bug (MEDIUM):** `6/788` reads (`0.76%`) from `hwmon0/fan1_input` returned corrupt spikes (`6,575`, `7,622`, `1.53M–1.60M`, and `3,000,000,000 RPM` — a 50 MHz divide-by-one counter race), requiring median/bounds filtering before `pigeoncoop` / `pigeons_ctd` ingestion.
   3. **Unmonitored Hotspot (`PVT2`) & NVMe Blind Spot (LOW-MEDIUM):** `/etc/fancontrol` polls only `PVT1` (`50b00000.pvt`), ignoring the hotter `PVT2` (`52360000.pvt`, up to `+2.27 °C` hotter and `2.7×` deeper Vcore IR droop) and `hwmon3` (NVMe).
 
-![brakerbox-p550.rak 10-Min Thermal Validation Telemetry](/Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/thermal_stress_telemetry.png)
+![brakerbox-p550.rak 10-Min Thermal Validation Telemetry](./thermal_stress_telemetry.png)
 
 ---
 
@@ -39,7 +39,7 @@ A 10-minute full-system stress test simultaneously saturating all four SiFive P5
 | **CPU Complex & Frequency** | 4× SiFive P550 (`rv64imafdch_zicsr_zifencei_zca_zcd_zba_zbb_sscofpmf`, `sv48`), `policy0` governor=`performance`, locked at `1400 MHz` (`24–1400 MHz` range) |
 | **Memory & HugePages** | `32.98 GB` (`31.45 GiB`) LPDDR5, `Swap: 0 B`, `4,608 × 2 MiB` (`9.0 GiB`) HugePages reserved for PostgreSQL 18 (`MemAvailable: 22.0 GiB` baseline) |
 | **NVMe Storage & Cooler (Tested)** | `nvme0n1`: Sandisk `WD_BLACK SN850X 2000GB` (`1.8 TiB` reported by `lsblk`), PCIe Gen3 x4 (`LnkSta: 8GT/s x4`, cap `16GT/s x4`), LVM+XFS at `/mnt/nvme_pgdata`; mounted in **`be quiet! MC1 Pro`** heatpipe M.2 cooler with fins aligned lengthwise to 1U airflow |
-| **Other Storage (Isolated)** | Root eMMC `mmcblk0` (`116.5 GiB`); 8× external USB 3.0 SATA HDDs via JMicron JMS567 bridges (`/mnt/lilblu_wdb24`, `/mnt/bigred_wdr48`) — intentionally excluded |
+| **Other Storage (Isolated)** | Root eMMC `mmcblk0` (`116.5 GiB`); 8× external USB 3.0 SATA HDDs via JMicron JMS567 bridges (2× external Btrfs RAID 10 vaults) — intentionally excluded |
 | **Sensor Topology (`hwmon`)** | `hwmon0`: `eswin_fan_control` · `hwmon1`: `50b00000.pvt` (`temp1_offset=15`) · `hwmon2`: `52360000.pvt` (`temp1_offset=15`) · `hwmon3`: `nvme` (`max=89.85°C`, `crit=93.85°C`) · `hwmon4`: `ina226` (`Rshunt=1000 uOhm`). `/sys/class/thermal/thermal_zone*` = **empty**. |
 | **Active Production Services** | `postgresql@18-main`, `nfs-ganesha`, `pigeoncoop`, `mosquitto`, `fancontrol`, `es-bmcd` (all `active` pre- and post-test) |
 
@@ -179,8 +179,8 @@ Using linear superposition of the measured peak rises ($\Delta T_{\text{PVT1}} =
 
 ## 7. Artifact & Raw Data Provenance
 
-- **Telemetry Plot:** [thermal_stress_telemetry.png](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/thermal_stress_telemetry.png)
-- **Raw 1 Hz Telemetry (CSV):** [telemetry_1hz.csv](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/scratch/p550_thermal_20261208T214213Z/telemetry_1hz.csv)
-- **Columnar Telemetry Archive (Parquet/Zstd):** [telemetry_1hz.parquet](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/scratch/p550_thermal_20261208T214213Z/telemetry_1hz.parquet)
-- **Pre/Post Provenance Manifests:** [manifest_pre.txt](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/scratch/p550_thermal_20261208T214213Z/manifest_pre.txt) · [manifest_post.txt](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/scratch/p550_thermal_20261208T214213Z/manifest_post.txt)
-- **Workload Outputs:** [stress_ng.log](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/scratch/p550_thermal_20261208T214213Z/stress_ng.log) · [fio_results.json](file:///Users/drew/.gemini/antigravity-cli/brain/5d0a1332-7aa1-4be3-9345-f9ba25ef1e0b/scratch/p550_thermal_20261208T214213Z/fio_results.json)
+- **Telemetry Plot:** [thermal_stress_telemetry.png](./thermal_stress_telemetry.png)
+- **Raw 1 Hz Telemetry (CSV):** [telemetry_1hz.csv](./p550_thermal_20261208T214213Z/telemetry_1hz.csv)
+- **Columnar Telemetry Archive (Parquet/Zstd):** [telemetry_1hz.parquet](./p550_thermal_20261208T214213Z/telemetry_1hz.parquet)
+- **Pre/Post Provenance Manifests:** [manifest_pre.txt](./p550_thermal_20261208T214213Z/manifest_pre.txt) · [manifest_post.txt](./p550_thermal_20261208T214213Z/manifest_post.txt)
+- **Workload Outputs:** [stress_ng.log](./p550_thermal_20261208T214213Z/stress_ng.log) · [fio_results.json](./p550_thermal_20261208T214213Z/fio_results.json)
