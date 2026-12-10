@@ -15,7 +15,11 @@
 #   • Non-executing key-value .env loader supporting multiline values (brak_load_kv_env)
 #   • Safe, expansion-free node.env serializer (brak_write_node_env)
 #   • Unified Device-Tree & --target silicon resolver (brak_resolve_silicon)
-#   • Canonical role & RVDK tune profile mappers (brak_normalize_role, brak_role_to_rvdk_tune, brak_normalize_tune)
+#   • Canonical 5-role & hierarchical --tune mappers (brak_normalize_role,
+#     brak_legacy_role_default_tune, brak_role_to_rvdk_tune, brak_normalize_tune,
+#     brak_tune_base, brak_tune_accel, brak_validate_role_tune)
+#   • Injectable bare-metal AI accelerator & native NPU probes
+#     (brak_soc_has_native_npu, brak_detect_ai_accelerator, brak_detect_all_ai_accelerators)
 #   • Canonical riscv32/staged MCU target predicate (brak_is_riscv32_mcu_target)
 # ==============================================================================
 
@@ -660,18 +664,22 @@ brak_write_node_env() {
         mkdir -p "$parent_dir"
     fi
 
+    local eff_role="${NODE_ROLE:-brakerbox}"
+    local default_tune
+    default_tune="$(brak_role_to_rvdk_tune "$eff_role")"
+
     {
         printf '# ==============================================================================\n'
         printf '# DREW-V Labs // BrakerRak Node Configuration (%s)\n' "$target_path"
-        printf '# Role Personas: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench\n'
+        printf '# Role Personas: brakerbox | babbagebox | billybox | thingbox | devbox\n'
         printf '# ==============================================================================\n'
-        _brak_emit_dq_kv "NODE_ROLE" "${NODE_ROLE:-brakerbox}"
+        _brak_emit_dq_kv "NODE_ROLE" "$eff_role"
         _brak_emit_dq_kv "TARGET_HOSTNAME" "${TARGET_HOSTNAME:-}"
         _brak_emit_dq_kv "TARGET_ARCH" "${TARGET_ARCH:-riscv64}"
         _brak_emit_dq_kv "STORAGE_MEDIA" "${STORAGE_MEDIA:-nvme}"
         _brak_emit_dq_kv "ADMIN_USER" "${ADMIN_USER:-}"
         _brak_emit_dq_kv "LAB_SUBNET" "${LAB_SUBNET-}"
-        _brak_emit_dq_kv "RVDK_TUNE_PROFILE" "${RVDK_TUNE_PROFILE:-data}"
+        _brak_emit_dq_kv "RVDK_TUNE_PROFILE" "${RVDK_TUNE_PROFILE:-$default_tune}"
         _brak_emit_dq_kv "PIGEON_ROLE" "${PIGEON_ROLE:-pigeoneer}"
         printf '\n# Hot NVMe Storage (Dual-LVM carves NFS_MOUNT_POINT when ENABLE_NFS_SERVER=true & WITH_RAID=false)\n'
         _brak_emit_dq_kv "NVME_DEV" "${NVME_DEV:-/dev/nvme0n1}"
@@ -697,44 +705,329 @@ brak_write_node_env() {
     } | brak_atomic_write "$target_path" "$file_mode" "$owner_group"
 }
 
-# Normalize role alias -> canonical role name in `src/roles/<role>.env`
+# Normalize role alias -> canonical 5-role name in `src/roles/<role>.env`
+# (`brakerbox` | `babbagebox` | `billybox` | `thingbox` | `devbox`).
+# Retired legacy `*bench` aliases normalize to `devbox` for brownfield upgrade safety.
 brak_normalize_role() {
-    local raw
-    raw="$(tr '[:upper:]' '[:lower:]' <<< "${1:-brakerbox}")"
+    local raw="${1:-brakerbox}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    raw="$(tr '[:upper:]' '[:lower:]' <<< "$raw")"
     case "$raw" in
         prod|broker|databroker|brakerbox|brakbox|brx)                 printf 'brakerbox\n' ;;
-        bench|databench|brakerbench|brakbnch|brh)                     printf 'brakerbench\n' ;;
         babbagebox|babbox|bab|gpuprod)                                printf 'babbagebox\n' ;;
-        babbagebench|babbnch|bah|gpubench)                            printf 'babbagebench\n' ;;
         billybox|blybox|byx|npuprod)                                  printf 'billybox\n' ;;
-        billybench|blybnch|byh|npubench|mlbench)                      printf 'billybench\n' ;;
         thingbox|thgbox|tbx|tbox|iotprod)                             printf 'thingbox\n' ;;
-        thingbench|thgbnch|tbh|tbench|iotbench)                       printf 'thingbench\n' ;;
-        devbench|devbnch|dev)                                         printf 'devbench\n' ;;
+        devbox|dev)                                                   printf 'devbox\n' ;;
+        devbench|devbnch)                                             printf 'devbox\n' ;;
+        bench|databench|brakerbench|brakbnch|brh)                     printf 'devbox\n' ;;
+        babbagebench|babbnch|bah|gpubench)                            printf 'devbox\n' ;;
+        billybench|blybnch|byh|npubench|mlbench)                      printf 'devbox\n' ;;
+        thingbench|thgbnch|tbh|tbench|iotbench)                       printf 'devbox\n' ;;
         *)                                                            printf '\n' ;;
     esac
 }
 
-# Map BrakerRak NODE_ROLE -> agnostic RVDK `--tune` target (`data` | `ai` | `iot`)
-brak_role_to_rvdk_tune() {
-    local canon
-    canon="$(brak_normalize_role "${1:-brakerbox}")"
-    case "$canon" in
-        thingbox|thingbench)                                    printf 'iot\n' ;;
-        babbagebox|babbagebench|billybox|billybench|devbench) printf 'ai\n' ;;
-        *)                                                      printf 'data\n' ;;
+# Return the implied default `--tune` token (`data` | `ai` | `iot` | `base`) ONLY when
+# <raw_role> is a retired legacy `*bench` alias; return empty string for all canonical roles.
+brak_legacy_role_default_tune() {
+    local raw="${1:-}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    raw="$(tr '[:upper:]' '[:lower:]' <<< "$raw")"
+    case "$raw" in
+        bench|databench|brakerbench|brakbnch|brh)
+            printf 'data\n' ;;
+        babbagebench|babbnch|bah|gpubench|billybench|blybnch|byh|npubench|mlbench)
+            printf 'ai\n' ;;
+        thingbench|thgbnch|tbh|tbench|iotbench)
+            printf 'iot\n' ;;
+        devbench|devbnch)
+            printf 'base\n' ;;
+        *)
+            printf '\n' ;;
     esac
 }
 
-# Normalize `--tune` token/alias -> canonical RVDK tune (`data` | `ai` | `iot`), or empty if invalid
+# Map BrakerRak NODE_ROLE -> canonical default tune (`data` | `ai` | `iot` | `base`).
+# Preserves brownfield default tune if a raw legacy `*bench` alias is passed directly.
+brak_role_to_rvdk_tune() {
+    local raw="${1:-brakerbox}"
+    local legacy_hint
+    legacy_hint="$(brak_legacy_role_default_tune "$raw")"
+    if [[ -n "$legacy_hint" ]]; then
+        printf '%s\n' "$legacy_hint"
+        return 0
+    fi
+    local canon
+    canon="$(brak_normalize_role "$raw")"
+    case "$canon" in
+        thingbox)            printf 'iot\n' ;;
+        babbagebox|billybox) printf 'ai\n' ;;
+        devbox)              printf 'base\n' ;;
+        *)                   printf 'data\n' ;;
+    esac
+}
+
+# Normalize `--tune` token/alias -> canonical hierarchical tune profile
+# (`base` | `data` | `iot` | `ai` | `ai:blackhole` | `ai:hailo` | `ai:gpu` | `ai:native`),
+# or empty string if invalid.
 brak_normalize_tune() {
-    local raw
-    raw="$(tr '[:upper:]' '[:lower:]' <<< "${1:-}")"
+    local raw="${1:-}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    raw="$(tr '[:upper:]' '[:lower:]' <<< "$raw")"
     case "$raw" in
-        iot|iottuned|edge-iot|sensor|mcu) printf 'iot\n' ;;
-        ai|aituned|ml|edge-ai|edge-ml)    printf 'ai\n' ;;
-        data|datatuned)                   printf 'data\n' ;;
-        *)                                printf '\n' ;;
+        base|neutral|none|stock|clean|agnostic)              printf 'base\n' ;;
+        data|datatuned)                                      printf 'data\n' ;;
+        iot|iottuned|edge-iot|sensor|mcu)                    printf 'iot\n' ;;
+        ai|aituned|ml|edge-ai|edge-ml|ai:auto)               printf 'ai\n' ;;
+        ai:blackhole|ai:tenstorrent|ai:tt|ai:p150|ai:p150a)  printf 'ai:blackhole\n' ;;
+        ai:hailo|ai:hailo8|ai:hailo10|ai:hailo10h)           printf 'ai:hailo\n' ;;
+        ai:gpu|ai:amd|ai:nvidia|ai:dgpu)                     printf 'ai:gpu\n' ;;
+        ai:native|ai:onboard|ai:soc|ai:npu)                  printf 'ai:native\n' ;;
+        *)                                                   printf '\n' ;;
+    esac
+}
+
+# Extract base tune (`base` | `data` | `iot` | `ai`) from a tune profile.
+# `rvdk deeptune` strictly accepts `data | ai | iot` (never `base` or `ai:<subtarget>`).
+brak_tune_base() {
+    local canon
+    canon="$(brak_normalize_tune "${1:-}")"
+    case "$canon" in
+        ai|ai:*)       printf 'ai\n' ;;
+        base|data|iot) printf '%s\n' "$canon" ;;
+        *)             printf '\n' ;;
+    esac
+}
+
+# Extract explicit AI accelerator sub-target (`blackhole` | `hailo` | `gpu` | `native`),
+# or empty string for lazy `ai` / non-AI tunes.
+brak_tune_accel() {
+    local canon
+    canon="$(brak_normalize_tune "${1:-}")"
+    case "$canon" in
+        ai:*) printf '%s\n' "${canon#ai:}" ;;
+        *)    printf '\n' ;;
+    esac
+}
+
+# Validate role-vs-tune (+ silicon) compatibility matrix.
+# Emits concrete remediation error on stderr and returns 1 on violation.
+# Usage: brak_validate_role_tune <role> <tune> [target_board] [stage_dir]
+brak_validate_role_tune() {
+    local raw_role="${1:-}"
+    local raw_tune="${2:-}"
+    local target_board="${3:-}"
+    local stage_dir="${4:-}"
+
+    local canon_role canon_tune base_tune accel_sub
+    canon_role="$(brak_normalize_role "$raw_role")"
+    if [[ -z "$canon_role" ]]; then
+        printf "Unknown role '%s' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)\n" "$raw_role" >&2
+        return 1
+    fi
+
+    canon_tune="$(brak_normalize_tune "$raw_tune")"
+    if [[ -z "$canon_tune" ]]; then
+        printf "Unknown --tune profile '%s' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native)\n" "$raw_tune" >&2
+        return 1
+    fi
+
+    base_tune="$(brak_tune_base "$canon_tune")"
+    accel_sub="$(brak_tune_accel "$canon_tune")"
+
+    case "$canon_role" in
+        brakerbox)
+            if [[ "$canon_tune" != "data" ]]; then
+                printf "Role 'brakerbox' only supports '--tune data' (got '--tune %s'). Use '--role devbox --tune %s' for non-data workloads.\n" "$canon_tune" "$canon_tune" >&2
+                return 1
+            fi
+            ;;
+        babbagebox|billybox)
+            if [[ "$base_tune" != "ai" ]]; then
+                printf "Role '%s' only supports '--tune ai' or '--tune ai:<blackhole|hailo|gpu|native>' (got '--tune %s'). Use '--role devbox --tune %s' for non-AI workloads.\n" "$canon_role" "$canon_tune" "$canon_tune" >&2
+                return 1
+            fi
+            ;;
+        thingbox)
+            if [[ "$canon_tune" != "iot" ]]; then
+                printf "Role 'thingbox' only supports '--tune iot' (got '--tune %s'). Use '--role devbox --tune %s' for non-IoT workloads.\n" "$canon_tune" "$canon_tune" >&2
+                return 1
+            fi
+            ;;
+        devbox)
+            ;;
+    esac
+
+    if [[ "$target_board" == "espressif-esp32p4" || -n "$stage_dir" ]]; then
+        if [[ "$canon_tune" == "data" ]]; then
+            printf "Tune '--tune data' is unsupported on %s (riscv32 nommu MCU target lacks MMU/PCIe/PostgreSQL 18; supported tunes: base | iot | ai | ai:native).\n" "${target_board:-espressif-esp32p4}" >&2
+            return 1
+        fi
+        case "$accel_sub" in
+            blackhole|hailo|gpu)
+                printf "PCIe accelerator tune '--tune %s' is unsupported on %s (no PCIe bus on riscv32/staged MCU target; supported AI tunes: ai | ai:native).\n" "$canon_tune" "${target_board:-espressif-esp32p4}" >&2
+                return 1
+                ;;
+        esac
+    fi
+
+    return 0
+}
+
+# Return 0 iff <target_board> has a verified onboard/SoC-integrated NPU or AI vector engine.
+brak_soc_has_native_npu() {
+    local board="${1:-${TARGET_BOARD:-}}"
+    board="$(tr '[:upper:]' '[:lower:]' <<< "$board")"
+    case "$board" in
+        eswin-eic7700x|spacemit-k1|spacemit-k3|espressif-esp32p4)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# Probe live kernel device, sysfs, and Device-Tree nodes for an onboard NPU.
+# Respects BRAKERRAK_SYSFS_ROOT, BRAKERRAK_DEV_ROOT, BRAKERRAK_DT_ROOT overrides for unit testing.
+_brak_has_live_native_npu() {
+    local sysfs="${BRAKERRAK_SYSFS_ROOT:-/sys}"
+    local dev_root="${BRAKERRAK_DEV_ROOT:-/dev}"
+    local dt_root="${BRAKERRAK_DT_ROOT:-/proc/device-tree}"
+    sysfs="${sysfs%/}"
+    dev_root="${dev_root%/}"
+    dt_root="${dt_root%/}"
+
+    local _p
+    for _p in \
+        "${dev_root}"/eswin_npu* \
+        "${dev_root}"/npu* \
+        "${dev_root}"/rknpu* \
+        "${dev_root}"/galcore* \
+        "${sysfs}"/class/npu* \
+        "${sysfs}"/class/misc/*npu* \
+        "${sysfs}"/devices/platform/*npu* \
+        "${dt_root}"/*npu*; do
+        if [[ -e "$_p" || -L "$_p" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Deterministic AI accelerator presence detector (`blackhole` | `hailo` | `gpu` | `native`).
+# Respects BRAKERRAK_SYSFS_ROOT, BRAKERRAK_DEV_ROOT, BRAKERRAK_DT_ROOT overrides.
+# Usage: brak_detect_ai_accelerator <blackhole|hailo|gpu|native> [target_board]
+brak_detect_ai_accelerator() {
+    local kind="${1:-}"
+    local board="${2:-${TARGET_BOARD:-}}"
+    kind="$(tr '[:upper:]' '[:lower:]' <<< "$kind")"
+
+    local sysfs="${BRAKERRAK_SYSFS_ROOT:-/sys}"
+    sysfs="${sysfs%/}"
+
+    local _dev _v _d _cls _ccss
+    case "$kind" in
+        blackhole)
+            for _dev in "${sysfs}"/bus/pci/devices/*; do
+                [[ -r "${_dev}/vendor" ]] || continue
+                _v="$(tr -d '[:space:]' < "${_dev}/vendor" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+                [[ "$_v" == "0x1e52" ]] || continue
+                if [[ -r "${_dev}/device" ]]; then
+                    _d="$(tr -d '[:space:]' < "${_dev}/device" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+                    # Reject legacy non-Blackhole Tenstorrent silicon (0xfaca Grayskull, 0x401e Wormhole)
+                    if [[ "$_d" == "0xfaca" || "$_d" == "0x401e" ]]; then
+                        continue
+                    fi
+                fi
+                return 0
+            done
+            return 1
+            ;;
+        hailo)
+            for _dev in "${sysfs}"/bus/pci/devices/*; do
+                [[ -r "${_dev}/vendor" ]] || continue
+                _v="$(tr -d '[:space:]' < "${_dev}/vendor" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+                [[ "$_v" == "0x1e60" ]] && return 0
+            done
+            return 1
+            ;;
+        gpu)
+            for _dev in "${sysfs}"/bus/pci/devices/*; do
+                [[ -r "${_dev}/vendor" && -r "${_dev}/class" ]] || continue
+                _v="$(tr -d '[:space:]' < "${_dev}/vendor" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+                case "$_v" in
+                    0x1002|0x10de|0x8086) ;;
+                    *) continue ;;
+                esac
+                _cls="$(tr -d '[:space:]' < "${_dev}/class" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+                _cls="${_cls#0x}"
+                (( ${#_cls} >= 4 )) || continue
+                _ccss="${_cls:0:4}"
+                case "$_ccss" in
+                    0300|0302|0380|0b40|1200) return 0 ;;
+                esac
+            done
+            return 1
+            ;;
+        native)
+            if brak_soc_has_native_npu "$board"; then
+                return 0
+            fi
+            if _brak_has_live_native_npu; then
+                return 0
+            fi
+            return 1
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+# Probe all AI accelerator classes in priority order (`blackhole` -> `hailo` -> `gpu`,
+# falling back to `native` when no discrete PCIe accelerator is present).
+# Outputs each detected target name on its own line.
+brak_detect_all_ai_accelerators() {
+    local board="${1:-${TARGET_BOARD:-}}"
+    local found_pcie="false"
+    local kind
+    for kind in blackhole hailo gpu; do
+        if brak_detect_ai_accelerator "$kind" "$board"; then
+            printf '%s\n' "$kind"
+            found_pcie="true"
+        fi
+    done
+    if [[ "$found_pcie" != "true" ]] && brak_detect_ai_accelerator "native" "$board"; then
+        printf 'native\n'
+    fi
+    return 0
+}
+
+# Format a concrete fail-fast diagnostic naming the missing hardware, expected PCI vendor ID
+# or SoC capability, and valid alternatives.
+brak_describe_missing_ai_accelerator() {
+    local kind="${1:-}"
+    local board="${2:-${TARGET_BOARD:-unknown}}"
+    case "$kind" in
+        blackhole)
+            printf "Pre-flight hardware check FAILED for '--tune ai:blackhole': no Tenstorrent Blackhole PCIe accelerator (vendor 0x1e52, excluding legacy 0xfaca/0x401e) detected on %s. Verify PCIe seating/power or use '--tune ai' (lazy auto-detect) / '--tune base'." "$board"
+            ;;
+        hailo)
+            printf "Pre-flight hardware check FAILED for '--tune ai:hailo': no Hailo-8/10H PCIe NPU (vendor 0x1e60) detected on %s. Verify M.2/PCIe seating or use '--tune ai' (lazy auto-detect) / '--tune base'." "$board"
+            ;;
+        gpu)
+            printf "Pre-flight hardware check FAILED for '--tune ai:gpu': no discrete PCIe GPU (vendor 0x1002 AMD, 0x10de NVIDIA, or 0x8086 Intel with display/3D/accel PCI class 0300/0302/0380/0b40/1200) detected on %s. Verify PCIe seating or use '--tune ai' / '--tune base'." "$board"
+            ;;
+        native)
+            printf "Pre-flight hardware check FAILED for '--tune ai:native': target SoC '%s' has no verified onboard NPU/AI engine and no live NPU device node was found under /dev, /sys, or /proc/device-tree (supported native NPU SoCs: eswin-eic7700x, spacemit-k1, spacemit-k3, espressif-esp32p4). Use '--tune ai' / '--tune ai:<pcie-accel>' / '--tune base'." "$board"
+            ;;
+        *)
+            printf "Pre-flight hardware check FAILED for unknown AI accelerator target '%s' on %s." "$kind" "$board"
+            ;;
     esac
 }
 

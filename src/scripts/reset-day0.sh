@@ -907,7 +907,9 @@ _reset_is_mcu_target() {
     if brak_is_riscv32_mcu_target "$target_board" "$target_arch" "$stage_dir"; then
         return 0
     fi
-    if [[ "$node_role" == "thingbench" || "$node_role" == "thingbox" ]]; then
+    local norm_role=""
+    norm_role="$(brak_normalize_role "$node_role")"
+    if [[ "$norm_role" == "thingbox" || "$node_role" == "thingbench" ]]; then
         return 0
     fi
     local dt_lc=""

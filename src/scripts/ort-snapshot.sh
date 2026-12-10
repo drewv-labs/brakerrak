@@ -4,9 +4,9 @@
 # Path: brakerrak/src/scripts/ort-snapshot.sh
 #
 # Usage:
-#   ./src/scripts/ort-snapshot.sh [--target <soc>] [--role <persona>] [--tune data|ai|iot] [--stage day0-pre-forge|day1-post-forge] [--out-dir ~/.brakerrak/snapshots]
-#   sudo brakerrak ort [--role <persona>] [--tune data|ai|iot] [--stage day0-pre-forge|day1-post-forge] [--no-public] [--no-fail-exit]
-#   brakerrak ort --target espressif-esp32p4 --role devbench --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json
+#   ./src/scripts/ort-snapshot.sh [--target <soc>] [--role <persona>] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native] [--stage day0-pre-forge|day1-post-forge] [--out-dir ~/.brakerrak/snapshots]
+#   sudo brakerrak ort [--role <persona>] [--tune <profile>] [--stage day0-pre-forge|day1-post-forge] [--no-public] [--no-fail-exit]
+#   brakerrak ort --target espressif-esp32p4 --role devbox --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -23,9 +23,9 @@ Usage: brakerrak ort [options]
 
 Options:
   --target, --soc <slug>   Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, generic-riscv64)
-  --role <persona>         Override node role (brakerbox | brakerbench | babbagebox | babbagebench |
-                           billybox | billybench | thingbox | thingbench | devbench)
-  --tune <data|ai|iot>     Override RVDK DeepTune profile for accelerator ORT gating
+  --role <persona>         Override node role (brakerbox | babbagebox | billybox | thingbox | devbox)
+  --tune <profile>         Override tune profile for ORT gating:
+                           base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
   --stage <tag>            ORT stage tag (default: day0-pre-forge | day1-post-forge)
   --out-dir <dir>          Snapshot output directory (default: ~/.brakerrak/snapshots)
   --config <path>          Explicit node.env config path (default: /etc/brakerrak/node.env)
@@ -38,8 +38,8 @@ Options:
   -h, --help               Show this help message and exit
 
 Examples:
-  brakerrak ort --target espressif-esp32p4 --role devbench --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json
-  brakerrak ort --target p4 --role thingbench --serial-port /dev/ttyACM0 --stage day1-post-forge
+  brakerrak ort --target espressif-esp32p4 --role devbox --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json
+  brakerrak ort --target p4 --role thingbox --serial-port /dev/ttyACM0 --stage day1-post-forge
 EOF
 }
 
@@ -108,18 +108,23 @@ done
 
 if [[ -n "$ROLE_OVERRIDE" ]]; then
     _raw_role="$ROLE_OVERRIDE"
-    ROLE_OVERRIDE="$(brak_normalize_role "$_raw_role")"
-    if [[ -z "$ROLE_OVERRIDE" ]]; then
-        log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
+    _norm_role="$(brak_normalize_role "$_raw_role")"
+    if [[ -z "$_norm_role" ]]; then
+        log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
     fi
-    FORWARD_ARGS+=("--role" "$ROLE_OVERRIDE")
+    _legacy_tune="$(brak_legacy_role_default_tune "$_raw_role")"
+    if [[ -n "$_legacy_tune" && -z "$TUNE_OVERRIDE" ]]; then
+        FORWARD_ARGS+=("--role" "$_raw_role")
+    else
+        FORWARD_ARGS+=("--role" "$_norm_role")
+    fi
 fi
 
 if [[ -n "$TUNE_OVERRIDE" ]]; then
     _raw_tune="$TUNE_OVERRIDE"
     TUNE_OVERRIDE="$(brak_normalize_tune "$_raw_tune")"
     if [[ -z "$TUNE_OVERRIDE" ]]; then
-        log_fatal "Unknown tune '${_raw_tune}' (expected: data | ai | iot)"
+        log_fatal "Unknown tune '${_raw_tune}' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native)"
     fi
     FORWARD_ARGS+=("--tune" "$TUNE_OVERRIDE")
 fi

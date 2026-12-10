@@ -46,7 +46,7 @@ All external USB 3.2 Gen 1 ports on the HF106 carrier board sit behind a single 
 Factory `WD_BLACK SN850X` drives ship in emulated `512e` (`512`-byte logical sector) mode. During Stage 1/2 of `forge.sh`, `nvme-cli` inspects the namespace capabilities (`lbads:12` -> `4096B`) and executes a low-level `nvme format` to native **`4Kn` (`4096`-byte)** sectors prior to LVM physical volume alignment (`--dataalignment 4m`) and XFS creation (`-s size=4096 -b size=4096`). This eliminates internal SSD controller Read-Modify-Write (RMW) translation penalties on PostgreSQL 8KB page flushes.
 
 ### B. Dual-LVM Elastic Pool & Snapshot Reserve
-* **Single-LV / RAID-Backed Builds (`brakerbench` or `WITH_RAID="true"`):** `forge.sh` allocates `85%VG` to `/dev/vg_braker/lv_pgdata` (`/mnt/nvme_pgdata`), reserving `15%VG` (~270GB) of unallocated extents for instant, zero-downtime LVM copy-on-write (CoW) snapshots between deterministic benchmark runs.
+* **Single-LV / RAID-Backed Builds (`devbox --tune data` or `WITH_RAID="true"`):** `forge.sh` allocates `85%VG` to `/dev/vg_braker/lv_pgdata` (`/mnt/nvme_pgdata`), reserving `15%VG` (~270GB) of unallocated extents for instant, zero-downtime LVM copy-on-write (CoW) snapshots between deterministic benchmark runs.
 * **Single-NVMe NFS Builds (`ENABLE_NFS_SERVER="true"` & `WITH_RAID="false"`):** `forge.sh` provisions a **Dual-LVM** layout inside `vg_braker` (`rvdk mods/nvme-4kn --with-nfs-lv`), carving `/dev/vg_braker/lv_pgdata` (`/mnt/nvme_pgdata`, XFS) alongside `/dev/vg_braker/lv_nfsvault` (`/mnt/nfs_vault`, Btrfs) while retaining unallocated VG reserve extents for CoW snapshots and online elastic rebalancing (`brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune]`).
 
 ### C. PostgreSQL 18 Drop-In Configuration (`99-rvdk-sifive-p550.conf`)
@@ -93,10 +93,10 @@ sudo brakerrak bench showdown --with-direct-io
 
 Cheatsheet
 ~~~bash
-# For BrakerBench-P550 Test Bench (NVMe-only)
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench
+# Isolated DevBox-P550 PostgreSQL 18 benchmark node (NVMe-only; MQTT & NFS disabled)
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox --tune data
 
-# Full BrakerBox-P550 build (PG18 + Mosquitto MQTT + NFSv4)
+# Full BrakerBox-P550 production build (PG18 + Mosquitto MQTT + NFSv4)
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox
 ~~~
 

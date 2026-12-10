@@ -11,7 +11,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from brakerrak_ort.profiles import get_role_defaults, normalize_tune
+from brakerrak_ort.profiles import (
+    default_tune_for_role,
+    get_role_defaults,
+    normalize_role,
+    normalize_tune,
+    split_tune_profile,
+)
 from brakerrak_ort.types import UserIdentity
 
 SYSTEM_NODE_ENV_PATH = "/etc/brakerrak/node.env"
@@ -180,8 +186,10 @@ def resolve_feature_flag(
     node_env: Mapping[str, str],
     node_role: str,
     env: Mapping[str, str] | None = None,
+    *,
+    effective_tune: str | None = None,
 ) -> bool:
-    """Resolve boolean service flag via process env -> node.env -> role defaults."""
+    """Resolve boolean service flag via process env -> node.env -> role/tune defaults."""
     active_env = os.environ if env is None else env
     raw = active_env.get(key)
     if raw is None:
@@ -191,6 +199,13 @@ def resolve_feature_flag(
 
     defaults = get_role_defaults(node_role)
     if key == "ENABLE_POSTGRES":
+        if normalize_role(node_role) == "devbox":
+            eff_tune = (
+                effective_tune
+                if effective_tune is not None
+                else resolve_tune_profile(node_role, node_env, env=active_env)
+            )
+            return split_tune_profile(eff_tune)[0] == "data"
         return defaults.enable_postgres
     if key == "ENABLE_MQTT_BROKER":
         return defaults.enable_mqtt_broker
@@ -207,7 +222,7 @@ def resolve_tune_profile(
     deeptune_env: Mapping[str, str] | None = None,
     tune_override: str | None = None,
 ) -> str:
-    """Resolve effective DeepTune profile: CLI -> env -> node.env -> deeptune.env -> role."""
+    """Resolve effective tune profile: CLI -> env -> node.env -> deeptune.env -> role."""
     active_env = os.environ if env is None else env
     dt_env = deeptune_env or {}
 
@@ -221,4 +236,6 @@ def resolve_tune_profile(
         if norm is not None:
             return norm
 
+    if normalize_role(node_role) is not None:
+        return default_tune_for_role(node_role)
     return get_role_defaults(node_role).default_tune

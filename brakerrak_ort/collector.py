@@ -26,14 +26,17 @@ from brakerrak_ort.env import (
     resolve_tune_profile,
 )
 from brakerrak_ort.probes import (
+    NON_BLACKHOLE_TT_DEVICES,
     HostProxiedTelemetryProbe,
     LocalSystemProbe,
+    _hart_has_rvv,
     detect_pcie_accelerators,
     detect_primary_nic,
     inspect_accelerator_runtime,
     inspect_btrfs_device_stats,
     inspect_databroker_services,
     inspect_mount_fstype,
+    inspect_native_npu,
     inspect_postgres_state,
     parse_cpuinfo_harts,
     parse_gt_per_sec,
@@ -44,12 +47,15 @@ from brakerrak_ort.probes import (
 )
 from brakerrak_ort.profiles import (
     ACCELERATOR_PERSONAS,
+    GPU_ACCELERATOR_VENDORS,
     ROLE_STEM_MAP,
     SocProfile,
+    default_tune_for_role,
     get_accelerator_link_floor,
     normalize_role,
     resolve_profile,
     should_ignore_accelerators,
+    split_tune_profile,
 )
 from brakerrak_ort.redact import build_public_snapshot, sign_snapshot
 from brakerrak_ort.types import (
@@ -59,6 +65,7 @@ from brakerrak_ort.types import (
     AssertionStatus,
     BtrfsDeviceStatsInfo,
     MountInfo,
+    NativeNpuInfo,
     PrimaryNicStatus,
     SdStorageInfo,
     SnapshotOutputs,
@@ -388,6 +395,10 @@ def _build_accelerator_link_assertion(
     assertion_id: str,
     pcie_accelerators: Sequence[AcceleratorInfo],
     profile: SocProfile,
+    *,
+    expected_override: str | None = None,
+    missing_status: AssertionStatus = "FAIL",
+    missing_actual: str | None = None,
 ) -> AssertionResult:
     """Build an independent PCIe accelerator link assertion for ORT-03 or ORT-03B."""
     if not pcie_accelerators:
@@ -396,9 +407,9 @@ def _build_accelerator_link_assertion(
             "description": (
                 "PCIe Accelerator Seated (NPU/GPU occupying M.2/PCIe slot; NVMe optional)"
             ),
-            "expected": "PCIe accelerator present (e.g., 1e60:* / 1e52:*)",
-            "actual": "missing (no PCIe accelerator detected)",
-            "status": "FAIL",
+            "expected": expected_override or "PCIe accelerator present (e.g., 1e60:* / 1e52:*)",
+            "actual": missing_actual or "missing (no PCIe accelerator detected)",
+            "status": missing_status,
         }
 
     parts: list[str] = []
@@ -444,6 +455,243 @@ def _build_accelerator_link_assertion(
     }
 
 
+def _resolve_effective_native_npu(
+    native_npu: NativeNpuInfo | Mapping[str, Any] | None,
+    profile: SocProfile,
+    harts: Sequence[Mapping[str, str]],
+) -> NativeNpuInfo:
+    if native_npu is not None:
+        return NativeNpuInfo(
+            soc_slug=str(native_npu.get("soc_slug") or profile.slug),
+            name=str(native_npu.get("name") or profile.native_npu_desc or "none"),
+            present=bool(native_npu.get("present")),
+            mechanism=str(native_npu.get("mechanism") or "none"),
+            device_nodes=[str(p) for p in (native_npu.get("device_nodes") or [])],
+            sysfs_nodes=[str(p) for p in (native_npu.get("sysfs_nodes") or [])],
+            kmod_name=(
+                str(native_npu["kmod_name"])
+                if native_npu.get("kmod_name") is not None
+                else None
+            ),
+            kmod_loaded=bool(native_npu.get("kmod_loaded")),
+            runtime_ok=bool(native_npu.get("runtime_ok")),
+        )
+
+    if profile.slug == "espressif-esp32p4":
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or "Espressif ESP32-P4 PIE AI SIMD Engine",
+            present=True,
+            mechanism="isa_vector",
+            device_nodes=[],
+            sysfs_nodes=[],
+            kmod_name=None,
+            kmod_loaded=False,
+            runtime_ok=True,
+        )
+
+    if profile.slug in ("spacemit-k1", "spacemit-k3"):
+        has_rvv = _hart_has_rvv(harts)
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or f"{profile.slug} Integrated AI Engine",
+            present=True,
+            mechanism="isa_vector" if has_rvv else "soc_profile",
+            device_nodes=[],
+            sysfs_nodes=[],
+            kmod_name=None,
+            kmod_loaded=False,
+            runtime_ok=has_rvv,
+        )
+
+    if profile.has_native_npu:
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or f"{profile.slug} Integrated NPU",
+            present=True,
+            mechanism="soc_profile",
+            device_nodes=[],
+            sysfs_nodes=[],
+            kmod_name="eswin_npu" if profile.slug == "eswin-eic7700x" else None,
+            kmod_loaded=False,
+            runtime_ok=False,
+        )
+
+    return NativeNpuInfo(
+        soc_slug=profile.slug,
+        name="none",
+        present=False,
+        mechanism="none",
+        device_nodes=[],
+        sysfs_nodes=[],
+        kmod_name=None,
+        kmod_loaded=False,
+        runtime_ok=False,
+    )
+
+
+def _build_native_npu_assertion(
+    assertion_id: str,
+    native_npu: NativeNpuInfo,
+    profile: SocProfile,
+) -> AssertionResult:
+    npu_present = native_npu["present"]
+    npu_name = native_npu["name"]
+    mech = native_npu["mechanism"]
+    devs = native_npu["device_nodes"]
+    if npu_present:
+        detail = ",".join(devs) if devs else mech
+        actual = f"{npu_name} ({detail})"
+        status: AssertionStatus = "PASS"
+    else:
+        actual = f"missing (no onboard NPU on {profile.slug})"
+        status = "FAIL"
+    return {
+        "id": assertion_id,
+        "description": "Onboard SoC Native NPU / AI SIMD Engine Present",
+        "expected": profile.native_npu_desc or "Onboard SoC NPU / AI SIMD engine present",
+        "actual": actual,
+        "status": status,
+    }
+
+
+def _build_sdmmc_storage_assertion(
+    eff_sd: SdStorageInfo,
+    description: str,
+) -> AssertionResult:
+    sd_dev = eff_sd["device"]
+    sd_size = eff_sd["size_bytes"]
+    sd_ok = bool(sd_dev) and sd_size >= _MIN_SDMMC_BYTES
+    sd_actual = (
+        f"{sd_dev} ({sd_size / (1024**3):.2f} GiB)"
+        if sd_dev and sd_size > 0
+        else (f"{sd_dev} (0 B)" if sd_dev else "missing")
+    )
+    return {
+        "id": "ORT-03_SDMMC_STORAGE",
+        "description": description,
+        "expected": "SDMMC media >= 4 GiB (mmcblk*)",
+        "actual": sd_actual,
+        "status": "PASS" if sd_ok else "FAIL",
+    }
+
+
+def _build_hailo_runtime_assertion(
+    rt_map: Mapping[str, AcceleratorRuntimeInfo],
+    *,
+    hw_present: bool = True,
+) -> AssertionResult:
+    hailo_rt = rt_map.get("hailo")
+    devs = list(hailo_rt.get("device_nodes", [])) if hailo_rt else []
+    kmod = bool(hailo_rt.get("kmod_loaded")) if hailo_rt else False
+    kmod_label = (
+        str(hailo_rt.get("kmod_name") or "hailo_pci/hailo1x_pci")
+        if hailo_rt
+        else "hailo_pci/hailo1x_pci"
+    )
+    cli_ok = bool(hailo_rt.get("cli_ok")) if hailo_rt else False
+    hailo_ok = hw_present and bool(devs) and kmod and cli_ok
+    return {
+        "id": "ORT-D1_HAILO_RUNTIME",
+        "description": (
+            "Hailo NPU Runtime (/dev/hailo*|/dev/h1x-*, "
+            "hailo_pci|hailo1x_pci kmod, hailortcli) Operational"
+        ),
+        "expected": "/dev/hailo*|/dev/h1x-* + hailo_pci|hailo1x_pci + hailortcli ok",
+        "actual": (
+            f"devs={','.join(devs) if devs else 'none'} | "
+            f"kmod={f'{kmod_label} (loaded)' if kmod else 'missing'} | "
+            f"hailortcli={'ok' if cli_ok else 'failed'}"
+        ),
+        "status": "PASS" if hailo_ok else "FAIL",
+    }
+
+
+def _build_tenstorrent_runtime_assertion(
+    rt_map: Mapping[str, AcceleratorRuntimeInfo],
+    *,
+    hw_present: bool = True,
+) -> AssertionResult:
+    tt_rt = rt_map.get("tenstorrent")
+    devs = list(tt_rt.get("device_nodes", [])) if tt_rt else []
+    kmod = bool(tt_rt.get("kmod_loaded")) if tt_rt else False
+    cli_ok = bool(tt_rt.get("cli_ok")) if tt_rt else False
+    tt_ok = hw_present and bool(devs) and kmod and cli_ok
+    return {
+        "id": "ORT-D1_TENSTORRENT_RUNTIME",
+        "description": (
+            "Tenstorrent AI Runtime (/dev/tenstorrent*, tenstorrent kmod, tt-smi) Operational"
+        ),
+        "expected": "/dev/tenstorrent* + tenstorrent + tt-smi ok",
+        "actual": (
+            f"devs={','.join(devs) if devs else 'none'} | "
+            f"kmod={'loaded' if kmod else 'missing'} | "
+            f"tt-smi={'ok' if cli_ok else 'failed'}"
+        ),
+        "status": "PASS" if tt_ok else "FAIL",
+    }
+
+
+def _build_gpu_runtime_assertion(
+    rt_map: Mapping[str, AcceleratorRuntimeInfo],
+    *,
+    hw_present: bool = True,
+) -> AssertionResult:
+    gpu_rt = rt_map.get("gpu")
+    devs = list(gpu_rt.get("device_nodes", [])) if gpu_rt else []
+    kmod = bool(gpu_rt.get("kmod_loaded")) if gpu_rt else False
+    kmod_label = (
+        str(gpu_rt.get("kmod_name") or "amdgpu/nvidia/nouveau/xe/i915")
+        if gpu_rt
+        else "amdgpu/nvidia/nouveau/xe/i915"
+    )
+    gpu_ok = hw_present and bool(devs) and kmod
+    return {
+        "id": "ORT-D1_GPU_RUNTIME",
+        "description": (
+            "Discrete PCIe GPU DRM Render Runtime (/dev/dri/renderD*, GPU kmod) Operational"
+        ),
+        "expected": "/dev/dri/renderD* + GPU kernel module loaded",
+        "actual": (
+            f"devs={','.join(devs) if devs else 'none'} | "
+            f"kmod={f'{kmod_label} (loaded)' if kmod else 'missing'}"
+        ),
+        "status": "PASS" if gpu_ok else "FAIL",
+    }
+
+
+def _build_native_npu_runtime_assertion(
+    native_npu: NativeNpuInfo,
+    profile: SocProfile,
+) -> AssertionResult:
+    npu_present = native_npu["present"]
+    rt_ok = native_npu["runtime_ok"]
+    passed = npu_present and rt_ok
+    if not npu_present:
+        actual = f"missing (no onboard NPU on {profile.slug})"
+    else:
+        devs = native_npu["device_nodes"]
+        kmod_loaded = native_npu["kmod_loaded"]
+        kmod_name = native_npu["kmod_name"]
+        kmod_disp = (
+            f"{kmod_name} (loaded)"
+            if (kmod_loaded and kmod_name)
+            else ("loaded" if kmod_loaded else "n/a")
+        )
+        actual = (
+            f"{native_npu['name']} | mechanism={native_npu['mechanism']} | "
+            f"devs={','.join(devs) if devs else 'none'} | kmod={kmod_disp} | "
+            f"runtime={'ok' if rt_ok else 'missing_driver_or_device'}"
+        )
+    return {
+        "id": "ORT-D1_NATIVE_NPU_RUNTIME",
+        "description": "Onboard SoC Native NPU / AI SIMD Runtime Operational",
+        "expected": "native_npu present + kernel driver / device node or RVV/SIMD active",
+        "actual": actual,
+        "status": "PASS" if passed else "FAIL",
+    }
+
+
 def evaluate_assertions(
     *,
     profile: SocProfile,
@@ -474,6 +722,7 @@ def evaluate_assertions(
     c6_sdio_disabled: bool = False,
     xfs_supported: bool = True,
     tune_profile: str | None = None,
+    native_npu: NativeNpuInfo | Mapping[str, Any] | None = None,
 ) -> list[AssertionResult]:
     """Evaluate hardware, bus, network, thermal, and stage-aware Day-1 ORT assertions."""
     active_env = os.environ if env is None else env
@@ -481,27 +730,48 @@ def evaluate_assertions(
     normalized_role = normalize_role(role_lower) or role_lower
     is_accel_persona = normalized_role in ACCELERATOR_PERSONAS
     effective_tune = resolve_tune_profile(
-        normalized_role,
+        role_lower,
         node_env,
         env=active_env,
         tune_override=tune_profile,
     )
+    base_tune, accel_target = split_tune_profile(effective_tune)
     ignore_accelerators = should_ignore_accelerators(normalized_role, effective_tune)
+    eff_native_npu = _resolve_effective_native_npu(native_npu, profile, harts)
+
     pg_explicit = _is_explicit_flag("ENABLE_POSTGRES", node_env, active_env)
     mqtt_explicit = _is_explicit_flag("ENABLE_MQTT_BROKER", node_env, active_env)
     nfs_explicit = _is_explicit_flag("ENABLE_NFS_SERVER", node_env, active_env)
 
     if profile.has_mmu:
-        enable_pg = resolve_feature_flag("ENABLE_POSTGRES", node_env, normalized_role, active_env)
+        enable_pg = resolve_feature_flag(
+            "ENABLE_POSTGRES",
+            node_env,
+            normalized_role,
+            active_env,
+            effective_tune=effective_tune,
+        )
         enable_mqtt = resolve_feature_flag(
-            "ENABLE_MQTT_BROKER", node_env, normalized_role, active_env
+            "ENABLE_MQTT_BROKER",
+            node_env,
+            normalized_role,
+            active_env,
+            effective_tune=effective_tune,
         )
         enable_nfs = resolve_feature_flag(
-            "ENABLE_NFS_SERVER", node_env, normalized_role, active_env
+            "ENABLE_NFS_SERVER",
+            node_env,
+            normalized_role,
+            active_env,
+            effective_tune=effective_tune,
         )
     else:
         enable_pg = (pg_explicit is True) or (
-            pg_explicit is None and normalized_role in ("brakerbox", "brakerbench")
+            pg_explicit is None
+            and (
+                normalized_role == "brakerbox"
+                or (normalized_role == "devbox" and base_tune == "data")
+            )
         )
         enable_mqtt = mqtt_explicit is True
         enable_nfs = nfs_explicit is True
@@ -549,26 +819,69 @@ def evaluate_assertions(
             label=None,
         )
 
+    matched_blackhole = [
+        acc
+        for acc in pcie_accelerators
+        if acc["vendor_id"].lower() == "1e52"
+        and acc["device_id"].lower() not in NON_BLACKHOLE_TT_DEVICES
+    ]
+    matched_hailo = [acc for acc in pcie_accelerators if acc["vendor_id"].lower() == "1e60"]
+    matched_gpu = [
+        acc for acc in pcie_accelerators if acc["vendor_id"].lower() in GPU_ACCELERATOR_VENDORS
+    ]
+
+    def _build_ai_hw_assertion(pcie_slot_id: str) -> AssertionResult:
+        native_slot_id = (
+            "ORT-03_NATIVE_NPU" if pcie_slot_id.startswith("ORT-03_") else "ORT-03B_NATIVE_NPU"
+        )
+        if accel_target == "blackhole":
+            return _build_accelerator_link_assertion(
+                pcie_slot_id,
+                matched_blackhole,
+                profile,
+                expected_override="Tenstorrent Blackhole PCIe accelerator (1e52:*)",
+            )
+        if accel_target == "hailo":
+            return _build_accelerator_link_assertion(
+                pcie_slot_id,
+                matched_hailo,
+                profile,
+                expected_override="Hailo PCIe NPU (1e60:*)",
+            )
+        if accel_target == "gpu":
+            return _build_accelerator_link_assertion(
+                pcie_slot_id,
+                matched_gpu,
+                profile,
+                expected_override="Discrete PCIe GPU (1002:* / 10de:* / 8086:*)",
+            )
+        if accel_target == "native":
+            return _build_native_npu_assertion(native_slot_id, eff_native_npu, profile)
+
+        # accel_target is None (lazy --tune ai)
+        if pcie_accelerators:
+            return _build_accelerator_link_assertion(pcie_slot_id, pcie_accelerators, profile)
+        if eff_native_npu["present"]:
+            return _build_native_npu_assertion(native_slot_id, eff_native_npu, profile)
+        if is_accel_persona:
+            return _build_accelerator_link_assertion(
+                pcie_slot_id,
+                (),
+                profile,
+                missing_status="FAIL",
+            )
+        return _build_accelerator_link_assertion(
+            pcie_slot_id,
+            (),
+            profile,
+            missing_status="WARN",
+            missing_actual="none detected (lazy --tune ai; no PCIe or onboard accelerator)",
+        )
+
     # ORT-03 & ORT-03B: Primary Storage (PCIe NVMe/Accel vs SDMMC/Wireless Coprocessor)
     ort_03_checks: list[AssertionResult] = []
     if not profile.has_pcie:
-        sd_dev = eff_sd["device"]
-        sd_size = eff_sd["size_bytes"]
-        sd_ok = bool(sd_dev) and sd_size >= _MIN_SDMMC_BYTES
-        sd_actual = (
-            f"{sd_dev} ({sd_size / (1024**3):.2f} GiB)"
-            if sd_dev and sd_size > 0
-            else (f"{sd_dev} (0 B)" if sd_dev else "missing")
-        )
-        ort_03_checks.append(
-            {
-                "id": "ORT-03_SDMMC_STORAGE",
-                "description": profile.pcie_desc,
-                "expected": "SDMMC media >= 4 GiB (mmcblk*)",
-                "actual": sd_actual,
-                "status": "PASS" if sd_ok else "FAIL",
-            }
-        )
+        ort_03_checks.append(_build_sdmmc_storage_assertion(eff_sd, profile.pcie_desc))
 
         if profile.slug == "espressif-esp32p4":
             c6_disabled_eff = (
@@ -623,6 +936,8 @@ def evaluate_assertions(
                     "status": c6_status,
                 }
             )
+        if not ignore_accelerators:
+            ort_03_checks.append(_build_ai_hw_assertion("ORT-03B_PCIE_ACCELERATOR_LINK"))
     elif nvme_present:
         link_speed_raw = nvme_info.get("pcie_link_speed")
         link_width_raw = nvme_info.get("pcie_link_width")
@@ -655,22 +970,42 @@ def evaluate_assertions(
                 "status": pcie_status,
             }
         )
-        if not ignore_accelerators and (pcie_accelerators or is_accel_persona):
+        if not ignore_accelerators:
+            ort_03_checks.append(_build_ai_hw_assertion("ORT-03B_PCIE_ACCELERATOR_LINK"))
+    elif not enable_pg and not enable_nfs and normalized_role == "devbox":
+        if eff_sd["device"]:
             ort_03_checks.append(
-                _build_accelerator_link_assertion(
-                    "ORT-03B_PCIE_ACCELERATOR_LINK",
-                    pcie_accelerators,
-                    profile,
+                _build_sdmmc_storage_assertion(
+                    eff_sd,
+                    "Primary SDMMC Boot/Root Media Present (NVMe optional for devbox)",
                 )
             )
-    elif is_accel_persona and not ignore_accelerators and not enable_pg and not enable_nfs:
-        ort_03_checks.append(
-            _build_accelerator_link_assertion(
-                "ORT-03_PCIE_ACCELERATOR_LINK",
-                pcie_accelerators,
-                profile,
+            if not ignore_accelerators:
+                ort_03_checks.append(_build_ai_hw_assertion("ORT-03B_PCIE_ACCELERATOR_LINK"))
+        elif not ignore_accelerators:
+            ort_03_checks.append(_build_ai_hw_assertion("ORT-03_PCIE_ACCELERATOR_LINK"))
+        elif base_tune == "base":
+            ort_03_checks.append(
+                {
+                    "id": "ORT-03_STORAGE_OPTIONAL",
+                    "description": "Primary NVMe Optional for DevBox Base Tune",
+                    "expected": "optional (NVMe not required for devbox base tune)",
+                    "actual": "NVMe optional for devbox base tune",
+                    "status": "PASS",
+                }
             )
-        )
+        else:
+            ort_03_checks.append(
+                {
+                    "id": "ORT-03_PCIE_NVME_LINK",
+                    "description": profile.pcie_desc,
+                    "expected": f">= {profile.min_gt_s:.1f} GT/s PCIe | >= x{profile.min_width}",
+                    "actual": "missing",
+                    "status": "FAIL",
+                }
+            )
+    elif is_accel_persona and not ignore_accelerators and not enable_pg and not enable_nfs:
+        ort_03_checks.append(_build_ai_hw_assertion("ORT-03_PCIE_ACCELERATOR_LINK"))
     else:
         ort_03_checks.append(
             {
@@ -681,14 +1016,8 @@ def evaluate_assertions(
                 "status": "FAIL",
             }
         )
-        if not ignore_accelerators and pcie_accelerators:
-            ort_03_checks.append(
-                _build_accelerator_link_assertion(
-                    "ORT-03B_PCIE_ACCELERATOR_LINK",
-                    pcie_accelerators,
-                    profile,
-                )
-            )
+        if not ignore_accelerators:
+            ort_03_checks.append(_build_ai_hw_assertion("ORT-03B_PCIE_ACCELERATOR_LINK"))
 
     next_idx = 4 + len(raid_ort_checks)
     nic_tag = re.sub(r"[^A-Z0-9]", "_", primary_nic.name.upper())
@@ -766,16 +1095,15 @@ def evaluate_assertions(
                     }
                 )
 
-            skip_accel_data_mount = (
-                is_accel_persona
-                and not ignore_accelerators
+            skip_optional_nvme_mount = (
+                (is_accel_persona or normalized_role == "devbox")
                 and not nvme_present
                 and not enable_pg
                 and not enable_nfs
             )
             if (
                 (nvme_present or enable_pg or enable_nfs)
-                and not skip_accel_data_mount
+                and not skip_optional_nvme_mount
                 and nvme_mount_info is not None
             ):
                 allow_ext4 = profile.slug == "starfive-jh7110" or not xfs_supported
@@ -962,61 +1290,42 @@ def evaluate_assertions(
                 }
             )
 
-        detected_vendors = (
-            set()
-            if ignore_accelerators
-            else {acc["vendor_id"].lower() for acc in pcie_accelerators}
-        )
-        rt_map = accelerator_runtime or {}
-        if "1e60" in detected_vendors:
-            hailo_rt = rt_map.get("hailo")
-            devs = list(hailo_rt.get("device_nodes", [])) if hailo_rt else []
-            kmod = bool(hailo_rt.get("kmod_loaded")) if hailo_rt else False
-            kmod_label = (
-                str(hailo_rt.get("kmod_name") or "hailo_pci/hailo1x_pci")
-                if hailo_rt
-                else "hailo_pci/hailo1x_pci"
-            )
-            cli_ok = bool(hailo_rt.get("cli_ok")) if hailo_rt else False
-            hailo_ok = bool(devs) and kmod and cli_ok
-            checks.append(
-                {
-                    "id": "ORT-D1_HAILO_RUNTIME",
-                    "description": (
-                        "Hailo NPU Runtime (/dev/hailo*|/dev/h1x-*, "
-                        "hailo_pci|hailo1x_pci kmod, hailortcli) Operational"
-                    ),
-                    "expected": "/dev/hailo*|/dev/h1x-* + hailo_pci|hailo1x_pci + hailortcli ok",
-                    "actual": (
-                        f"devs={','.join(devs) if devs else 'none'} | "
-                        f"kmod={f'{kmod_label} (loaded)' if kmod else 'missing'} | "
-                        f"hailortcli={'ok' if cli_ok else 'failed'}"
-                    ),
-                    "status": "PASS" if hailo_ok else "FAIL",
-                }
-            )
-        if "1e52" in detected_vendors:
-            tt_rt = rt_map.get("tenstorrent")
-            devs = list(tt_rt.get("device_nodes", [])) if tt_rt else []
-            kmod = bool(tt_rt.get("kmod_loaded")) if tt_rt else False
-            cli_ok = bool(tt_rt.get("cli_ok")) if tt_rt else False
-            tt_ok = bool(devs) and kmod and cli_ok
-            checks.append(
-                {
-                    "id": "ORT-D1_TENSTORRENT_RUNTIME",
-                    "description": (
-                        "Tenstorrent AI Runtime (/dev/tenstorrent*, tenstorrent kmod, tt-smi) "
-                        "Operational"
-                    ),
-                    "expected": "/dev/tenstorrent* + tenstorrent + tt-smi ok",
-                    "actual": (
-                        f"devs={','.join(devs) if devs else 'none'} | "
-                        f"kmod={'loaded' if kmod else 'missing'} | "
-                        f"tt-smi={'ok' if cli_ok else 'failed'}"
-                    ),
-                    "status": "PASS" if tt_ok else "FAIL",
-                }
-            )
+        if not ignore_accelerators:
+            rt_map = accelerator_runtime or {}
+            if accel_target == "blackhole":
+                checks.append(
+                    _build_tenstorrent_runtime_assertion(
+                        rt_map,
+                        hw_present=bool(matched_blackhole),
+                    )
+                )
+            elif accel_target == "hailo":
+                checks.append(
+                    _build_hailo_runtime_assertion(
+                        rt_map,
+                        hw_present=bool(matched_hailo),
+                    )
+                )
+            elif accel_target == "gpu":
+                checks.append(
+                    _build_gpu_runtime_assertion(
+                        rt_map,
+                        hw_present=bool(matched_gpu),
+                    )
+                )
+            elif accel_target == "native":
+                checks.append(_build_native_npu_runtime_assertion(eff_native_npu, profile))
+            else:
+                detected_vendors = {acc["vendor_id"].lower() for acc in pcie_accelerators}
+                if pcie_accelerators:
+                    if "1e60" in detected_vendors:
+                        checks.append(_build_hailo_runtime_assertion(rt_map))
+                    if "1e52" in detected_vendors:
+                        checks.append(_build_tenstorrent_runtime_assertion(rt_map))
+                    if any(v in GPU_ACCELERATOR_VENDORS for v in detected_vendors):
+                        checks.append(_build_gpu_runtime_assertion(rt_map))
+                elif eff_native_npu["present"]:
+                    checks.append(_build_native_npu_runtime_assertion(eff_native_npu, profile))
 
     return checks
 
@@ -1088,13 +1397,13 @@ def collect_snapshot(
         or active_env.get("NODE_ROLE")
         or resolved_node_env.get("NODE_ROLE")
         or proxied_role
-        or "devbench"
+        or "devbox"
     )
     node_role = normalize_role(raw_role) or raw_role.strip().lower()
     deeptune_raw = None if is_proxied else probe.read_text(SYSTEM_DEEPTUNE_ENV_PATH)
     deeptune_env = parse_kv_content(deeptune_raw) if deeptune_raw else {}
     effective_tune = resolve_tune_profile(
-        node_role,
+        raw_role,
         resolved_node_env,
         env=active_env,
         deeptune_env=deeptune_env,
@@ -1120,6 +1429,7 @@ def collect_snapshot(
 
     quiescent = sample_quiescent_metrics(probe, window_sec, interval_sec)
     harts = parse_cpuinfo_harts(probe.read_text("/proc/cpuinfo") or "")
+    native_npu_info = inspect_native_npu(profile, probe, harts)
 
     caches: list[dict[str, Any]] = []
     for cdir in probe.glob_paths("/sys/devices/system/cpu/cpu0/cache/index*"):
@@ -1446,6 +1756,8 @@ def collect_snapshot(
             active_env,
             config_path=config_path,
         )
+    elif node_role == "devbox" and not nvme_present:
+        sd_storage_info = _collect_sd_storage(block_devices, probe)
 
     total_ram_kb = probe.get_total_ram_kb()
     soc_peak_c = resolve_soc_peak_temp(quiescent["thermal_zones_celsius"])
@@ -1462,7 +1774,7 @@ def collect_snapshot(
     ort_checks = evaluate_assertions(
         profile=profile,
         stage=stage,
-        node_role=node_role,
+        node_role=raw_role,
         node_env=resolved_node_env,
         harts=harts,
         total_ram_kb=total_ram_kb,
@@ -1488,6 +1800,7 @@ def collect_snapshot(
         c6_sdio_disabled=c6_disabled,
         xfs_supported=xfs_supported,
         tune_profile=effective_tune,
+        native_npu=native_npu_info,
     )
     overall_status = compute_overall_status(ort_checks)
 
@@ -1529,6 +1842,7 @@ def collect_snapshot(
         "nvme_primary": nvme_info,
         "pcie_accelerators": pcie_accelerators,
         "accelerator_runtime": accelerator_runtime,
+        "native_npu": native_npu_info,
         "usb_raid_arrays": usb_raid_arrays,
         "storage_mounts": storage_mounts,
         "usb_topology_tree": lsusb_tree.splitlines(),
@@ -1547,6 +1861,7 @@ def collect_snapshot(
             "id": hostname,
             "node_group": "brakerrak-nodes",
             "target_designation": f"{soc_slug} ({node_role})",
+            "tune_profile": effective_tune,
             "kind": "hardware_node_baseline_snapshot",
             "stage": stage,
             "captured_at_utc": iso_full,
@@ -1743,10 +2058,11 @@ def print_summary(
     ort = payload.get("operational_readiness_test", {})
     quiescent = payload.get("quiescent_profile", {})
     hw = payload.get("hardware_inventory", {})
+    effective_tune = str(artifact.get("tune_profile") or default_tune_for_role(node_role))
 
     print(f"{C_CYAN}======================================================================{C_RESET}")
     print(f"{C_CYAN} DREW-V Labs // Operational Readiness Test (ORT) & CTD Snapshot{C_RESET}")
-    print(f" Silicon   : {soc_slug} (Role: {node_role})")
+    print(f" Silicon   : {soc_slug} (Role: {node_role} | Tune: {effective_tune})")
     print(f" Stage     : {stage}")
     print(
         f" Timestamp : {artifact.get('captured_at_utc')} "
@@ -1800,7 +2116,7 @@ def run_ort_collection(
     soc: str | None = None,
     stage: str = "day0-pre-forge",
     out_dir: str | Path | None = None,
-    config_path: str | None = None,
+    config_path: str | Path | None = None,
     window_sec: float = 5.0,
     interval_sec: float = 0.5,
     write_public: bool = True,
@@ -1819,7 +2135,11 @@ def run_ort_collection(
     )
     active_probe: SystemProbe = LocalSystemProbe() if probe is None else probe
     is_proxied = isinstance(active_probe, HostProxiedTelemetryProbe)
-    eff_config_path = config_path or (active_env.get("BRAKERRAK_NODE_ENV") or "").strip() or None
+    eff_config_path = (
+        str(config_path)
+        if config_path is not None
+        else ((active_env.get("BRAKERRAK_NODE_ENV") or "").strip() or None)
+    )
     has_explicit_node_env = eff_config_path is not None
     node_env = (
         load_node_env(eff_config_path, real_home=owner.home, env=active_env)

@@ -51,18 +51,23 @@ from brakerrak_ort import (
     verify_snapshot_signature,
     write_snapshot_pair,
 )
+from brakerrak_ort.collector import print_summary
 from brakerrak_ort.probes import (
     MAX_SERIAL_BUFFER_BYTES,
     format_sd_partition_name,
     inspect_accelerator_runtime,
+    inspect_native_npu,
 )
 from brakerrak_ort.profiles import (
     ACCELERATOR_PERSONAS,
+    CANONICAL_TUNES,
     ROLE_ALIASES,
     ROLE_DEFAULTS,
     SOC_ALIASES,
     get_accelerator_link_floor,
+    normalize_tune,
     resolve_profile,
+    split_tune_profile,
 )
 
 
@@ -489,8 +494,9 @@ def test_jh7110_4gb_and_8gb_variants(ram_kb: int, expected_status: str) -> None:
         env={},
     )
     assert soc_slug == "starfive-jh7110"
-    assert node_role == "brakerbench"
-    assert payload["artifact"]["target_designation"] == "starfive-jh7110 (brakerbench)"
+    assert node_role == "devbox"
+    assert payload["artifact"]["target_designation"] == "starfive-jh7110 (devbox)"
+    assert payload["artifact"]["tune_profile"] == "data"
     checks = _assertions_by_id(payload)
     assert checks["ORT-01_CPU_HARTS"]["status"] == "PASS"
     assert checks["ORT-02_LPDDR4_CAPACITY"]["status"] == expected_status
@@ -499,9 +505,10 @@ def test_jh7110_4gb_and_8gb_variants(ram_kb: int, expected_status: str) -> None:
     ts = datetime.datetime(2026, 11, 24, 0, 0, 0, tzinfo=datetime.UTC)
     bench_stem = build_snapshot_stem("brakerbench", "day0-pre-forge", ts)
     broker_stem = build_snapshot_stem("brakerbox", "day0-pre-forge", ts)
-    assert bench_stem.startswith("brakerbench-snapshot-")
+    assert bench_stem.startswith("devbox-snapshot-")
     assert broker_stem.startswith("brakerbox-snapshot-")
-    # Legacy aliases normalize cleanly to brakerbench/brakerbox stems
+    # Legacy aliases normalize cleanly to devbox/brakerbox stems
+    assert build_snapshot_stem("devbox", "day0-pre-forge", ts) == bench_stem
     assert build_snapshot_stem("databench", "day0-pre-forge", ts) == bench_stem
     assert build_snapshot_stem("databroker", "day0-pre-forge", ts) == broker_stem
 
@@ -549,7 +556,7 @@ def test_eic7700x_16gb_and_32gb_variants(ram_kb: int, expected_status: str) -> N
             "1e60",
         ),
         (
-            "0000:02:00.0 Processing accelerators [1200]: Tenstorrent Inc Blackhole [1e52:401e]",
+            "0000:02:00.0 Processing accelerators [1200]: Tenstorrent Inc Blackhole [1e52:b140]",
             "0000:02:00.0",
             "1e52",
         ),
@@ -583,7 +590,8 @@ def test_npu_only_billybench_passes_without_nvme(
         window_sec=0.0,
         env={},
     )
-    assert node_role == "billybench"
+    assert node_role == "devbox"
+    assert payload["artifact"]["tune_profile"] == "ai"
     checks = _assertions_by_id(payload)
     assert "ORT-03_PCIE_ACCELERATOR_LINK" in checks
     assert "ORT-03_PCIE_NVME_LINK" not in checks
@@ -591,7 +599,10 @@ def test_npu_only_billybench_passes_without_nvme(
     assert expected_vendor in str(checks["ORT-03_PCIE_ACCELERATOR_LINK"]["actual"])
     assert payload["operational_readiness_test"]["overall_status"] == "PASS"
 
-    # When NEITHER NVMe nor PCIe accelerator is present, billybench must FAIL ORT-03
+    # When NEITHER NVMe nor PCIe/onboard accelerator is present on JH7110:
+    # - dedicated AI persona `billybox` MUST FAIL ORT-03
+    # - `devbox` with lazy `ai` (including brownfield `billybench`) WARNs ORT-03
+    # - `devbox` with explicit `ai:hailo` MUST FAIL ORT-03
     empty_probe = _make_probe(
         dt_model="StarFive VisionFive 2 v1.3B",
         harts=4,
@@ -599,7 +610,19 @@ def test_npu_only_billybench_passes_without_nvme(
         nvme_present=False,
         lspci_output="",
     )
-    empty_payload, _, _, _ = collect_snapshot(
+    billybox_empty, _, _, _ = collect_snapshot(
+        empty_probe,
+        soc="starfive-jh7110",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "billybox", "ENABLE_POSTGRES": "false"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(billybox_empty)["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+    assert billybox_empty["operational_readiness_test"]["overall_status"] == "FAIL"
+
+    lazy_dev_empty, _, _, _ = collect_snapshot(
         empty_probe,
         soc="starfive-jh7110",
         stage="day0-pre-forge",
@@ -608,9 +631,22 @@ def test_npu_only_billybench_passes_without_nvme(
         window_sec=0.0,
         env={},
     )
-    empty_checks = _assertions_by_id(empty_payload)
-    assert empty_checks["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
-    assert empty_payload["operational_readiness_test"]["overall_status"] == "FAIL"
+    assert _assertions_by_id(lazy_dev_empty)["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "WARN"
+    assert lazy_dev_empty["operational_readiness_test"]["overall_status"] == "WARN"
+
+    explicit_dev_empty, _, _, _ = collect_snapshot(
+        empty_probe,
+        soc="starfive-jh7110",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:hailo"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert (
+        _assertions_by_id(explicit_dev_empty)["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+    )
+    assert explicit_dev_empty["operational_readiness_test"]["overall_status"] == "FAIL"
 
 
 def test_generic_riscv64_profile_passes_with_flexible_harts() -> None:
@@ -999,7 +1035,7 @@ def test_brakerrak_ort_is_strictly_stdlib_only() -> None:
 def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None:
     lspci_both = (
         "0000:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. Hailo-10H [1e60:2864]\n"
-        "0000:02:00.0 Processing accelerators [1200]: Tenstorrent Inc Blackhole p150a [1e52:401e]\n"
+        "0000:02:00.0 Processing accelerators [1200]: Tenstorrent Inc Blackhole p150a [1e52:b140]\n"
     )
     probe_ok = _make_probe(
         dt_model="SiFive HiFive Premier P550",
@@ -1020,7 +1056,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         probe_ok,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "devbench"},
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1029,7 +1065,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
     assert checks_ok["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
     assert checks_ok["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "PASS"
     assert "1e60:2864" in str(checks_ok["ORT-03B_PCIE_ACCELERATOR_LINK"]["actual"])
-    assert "1e52:401e" in str(checks_ok["ORT-03B_PCIE_ACCELERATOR_LINK"]["actual"])
+    assert "1e52:b140" in str(checks_ok["ORT-03B_PCIE_ACCELERATOR_LINK"]["actual"])
     assert checks_ok["ORT-D1_HAILO_RUNTIME"]["status"] == "PASS"
     assert checks_ok["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "PASS"
     assert payload_ok["operational_readiness_test"]["overall_status"] == "PASS"
@@ -1052,7 +1088,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         probe_missing_rt,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "devbench"},
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1066,7 +1102,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         probe_missing_rt,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "devbench"},
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1076,7 +1112,8 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
     assert day1_fail_checks["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "FAIL"
     assert day1_fail_payload["operational_readiness_test"]["overall_status"] == "FAIL"
 
-    # Multi-slot billybox with NVMe seated but accelerator missing must FAIL ORT-03B
+    # On EIC7700X (has_native_npu=True), lazy `ai` billybox without PCIe cards falls back
+    # to onboard ORT-03B_NATIVE_NPU on Day-0, while explicit `ai:hailo` or a non-NPU SoC FAILs!
     probe_missing_acc = _make_probe(
         nvme_present=True,
         lspci_output="",
@@ -1084,7 +1121,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         mqtt_active=False,
         nfs_ganesha_active=False,
     )
-    missing_acc_payload, _, _, _ = collect_snapshot(
+    native_fallback_payload, _, _, _ = collect_snapshot(
         probe_missing_acc,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
@@ -1093,9 +1130,39 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         window_sec=0.0,
         env={},
     )
-    missing_acc_checks = _assertions_by_id(missing_acc_payload)
-    assert missing_acc_checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
-    assert missing_acc_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+    native_fallback_checks = _assertions_by_id(native_fallback_payload)
+    assert native_fallback_checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
+    assert native_fallback_checks["ORT-03B_NATIVE_NPU"]["status"] == "PASS"
+
+    explicit_missing_payload, _, _, _ = collect_snapshot(
+        probe_missing_acc,
+        soc="eswin-eic7700x",
+        stage="day0-pre-forge",
+        node_env={
+            "NODE_ROLE": "billybox",
+            "RVDK_TUNE_PROFILE": "ai:hailo",
+            "ENABLE_POSTGRES": "false",
+        },
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    explicit_missing_checks = _assertions_by_id(explicit_missing_payload)
+    assert explicit_missing_checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
+    assert explicit_missing_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+
+    non_npu_missing_payload, _, _, _ = collect_snapshot(
+        probe_missing_acc,
+        soc="sifive-fu740",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "billybox", "ENABLE_POSTGRES": "false"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    non_npu_missing_checks = _assertions_by_id(non_npu_missing_payload)
+    assert non_npu_missing_checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
+    assert non_npu_missing_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
 
 
 def test_hugepages_requires_both_sysctl_and_pg_huge_pages_status() -> None:
@@ -1242,7 +1309,7 @@ def test_mqtt_demoted_to_warn_when_optional_and_fail_when_required() -> None:
     probe_no_mqtt = _make_probe(mqtt_active=False, nfs_ganesha_active=True)
 
     # All roles (including devbench and brakerbox) treat MQTT as optional/supplemental -> WARN
-    for role in ("devbench", "brakerbox"):
+    for role in ("devbox", "brakerbox"):
         role_payload, _, _, _ = collect_snapshot(
             probe_no_mqtt,
             soc="eswin-eic7700x",
@@ -1303,7 +1370,7 @@ def test_mqtt_demoted_to_warn_when_optional_and_fail_when_required() -> None:
 
     # Role env headers document MQTT as optional supplemental telemetry transport
     repo_root = Path(__file__).resolve().parent.parent
-    for role_file in ("brakerbox.env", "devbench.env"):
+    for role_file in ("brakerbox.env", "devbox.env"):
         text = (repo_root / "src" / "roles" / role_file).read_text(encoding="utf-8")
         assert "optional supplemental" in text.lower()
         assert "REQUIRE_MQTT_BROKER=true" in text
@@ -1655,7 +1722,7 @@ def test_all_cli_aliases_dt_substrings_resolve_profile_and_min_widths() -> None:
     assert p4_profile.has_mmu is False
     assert p4_profile.has_pcie is False
     assert p4_profile.storage_bus == "sdmmc"
-    assert p4_profile.supported_tunes == ("ai", "iot")
+    assert p4_profile.supported_tunes == ("base", "ai", "ai:native", "iot")
     assert p4_profile.expected_harts == 2
     assert p4_profile.ram_floor_kb == 28_000
     assert p4_profile.thermal_ceiling_c == 65.0
@@ -1757,7 +1824,8 @@ def test_esp32p4_day0_and_day1_ort_matrices() -> None:
         env={},
     )
     assert soc_slug == "espressif-esp32p4"
-    assert node_role == "thingbench"
+    assert node_role == "devbox"
+    assert day0_payload["artifact"]["tune_profile"] == "iot"
     assert primary_nic.name == "wlan0"
     assert primary_nic.healthy
     hw = day0_payload["hardware_inventory"]
@@ -2051,14 +2119,18 @@ def test_capture_serial_telemetry_json_stream_and_error_handling(
 
 def test_thingbench_and_thingbox_role_defaults_and_snapshot_stems() -> None:
     ts = datetime.datetime(2026, 11, 25, 12, 0, 0, tzinfo=datetime.UTC)
-    for role in ("thingbench", "thingbox"):
+    for role, expected_stem in (
+        ("thingbox", "thingbox"),
+        ("devbox", "devbox"),
+        ("thingbench", "devbox"),
+    ):
         defaults = get_role_defaults(role)
-        assert defaults.stem == role
+        assert defaults.stem == expected_stem
         assert defaults.enable_postgres is False
         assert defaults.enable_mqtt_broker is False
         assert defaults.enable_nfs_server is False
         stem = build_snapshot_stem(role, "day0-pre-forge", ts)
-        assert stem.startswith(f"{role}-snapshot-day0-pre-forge-")
+        assert stem.startswith(f"{expected_stem}-snapshot-day0-pre-forge-")
 
     # Direct evaluate_assertions check for RMII wired NIC + PrimaryNicStatus wireless detection
     ifaces = [
@@ -2253,15 +2325,16 @@ def test_rvdk_c6_sdio_env_keys_and_sibling_config_dir_quirk_warn(tmp_path: Path)
 
 
 def test_cli_role_override_and_normalization_on_host_proxied_runs(tmp_path: Path) -> None:
-    assert normalize_role("devbench") == "devbench"
-    assert normalize_role("DEV") == "devbench"
+    assert normalize_role("devbox") == "devbox"
+    assert normalize_role("devbench") == "devbox"
+    assert normalize_role("DEV") == "devbox"
     assert normalize_role("brakerbox") == "brakerbox"
     assert normalize_role("databroker") == "brakerbox"
-    assert normalize_role("brakerbench") == "brakerbench"
-    assert normalize_role("databench") == "brakerbench"
-    assert normalize_role("thingbench") == "thingbench"
-    assert normalize_role("thgbnch") == "thingbench"
-    assert normalize_role("tbh") == "thingbench"
+    assert normalize_role("brakerbench") == "devbox"
+    assert normalize_role("databench") == "devbox"
+    assert normalize_role("thingbench") == "devbox"
+    assert normalize_role("thgbnch") == "devbox"
+    assert normalize_role("tbh") == "devbox"
     assert normalize_role("thingbox") == "thingbox"
     assert normalize_role("thgbox") == "thingbox"
     assert normalize_role("tbx") == "thingbox"
@@ -2270,11 +2343,12 @@ def test_cli_role_override_and_normalization_on_host_proxied_runs(tmp_path: Path
     tel_path = tmp_path / "p4-tel.json"
     tel_path.write_text(json.dumps(_make_esp32p4_telemetry()), encoding="utf-8")
 
-    for requested_role, expected_canon, expected_stem in (
-        ("devbench", "devbench", "devbench"),
-        ("thingbench", "thingbench", "thingbench"),
-        ("tbh", "thingbench", "thingbench"),
-        ("tbx", "thingbox", "thingbox"),
+    for requested_role, expected_canon, expected_stem, expected_tune in (
+        ("devbox", "devbox", "devbox", "base"),
+        ("devbench", "devbox", "devbox", "base"),
+        ("thingbench", "devbox", "devbox", "iot"),
+        ("tbh", "devbox", "devbox", "iot"),
+        ("tbx", "thingbox", "thingbox", "iot"),
     ):
         out_dir = tmp_path / f"out-{requested_role}"
         rc = main(
@@ -2298,6 +2372,7 @@ def test_cli_role_override_and_normalization_on_host_proxied_runs(tmp_path: Path
         assert priv_files[0].name.startswith(f"{expected_stem}-snapshot-")
         doc = json.loads(priv_files[0].read_text(encoding="utf-8"))
         assert doc["artifact"]["target_designation"] == f"espressif-esp32p4 ({expected_canon})"
+        assert doc["artifact"]["tune_profile"] == expected_tune
 
     with pytest.raises(SystemExit) as exc_info:
         main(["--role", "invalid-persona", "--telemetry-json", str(tel_path), "--quiet"])
@@ -2375,9 +2450,7 @@ def test_jh7110_ext4_fallback_and_non_jh7110_xfs_enforcement() -> None:
 
 
 def test_accelerator_personas_skip_nvme_xfs_mount_unless_pg_nfs_or_nvme() -> None:
-    assert ACCELERATOR_PERSONAS == frozenset(
-        {"billybox", "billybench", "babbagebox", "babbagebench"}
-    )
+    assert ACCELERATOR_PERSONAS == frozenset({"billybox", "babbagebox"})
     lspci_acc = (
         "0000:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. Hailo-10H [1e60:2864]\n"
     )
@@ -2475,7 +2548,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
 
     lspci_p150a = (
         "0000:02:00.0 Processing accelerators [1200]: "
-        "Tenstorrent Inc Blackhole p150a [1e52:401e]\n"
+        "Tenstorrent Inc Blackhole p150a [1e52:b140]\n"
     )
     # Degraded Blackhole p150a at Gen3 x1 -> WARN (both standalone and multi-slot)
     for nvme_present, assertion_id in (
@@ -2641,15 +2714,19 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
 def test_role_alias_normalization_in_defaults_assertions_and_stems() -> None:
     ts = datetime.datetime(2026, 11, 26, 12, 0, 0, tzinfo=datetime.UTC)
     byh_defaults = get_role_defaults("byh")
-    assert byh_defaults.stem == "billybench"
+    assert byh_defaults.stem == "devbox"
     assert byh_defaults.enable_postgres is False
+    byx_defaults = get_role_defaults("byx")
+    assert byx_defaults.stem == "billybox"
+    assert byx_defaults.enable_postgres is False
     bab_defaults = get_role_defaults("bab")
     assert bab_defaults.stem == "babbagebox"
     assert bab_defaults.enable_postgres is False
-    assert build_snapshot_stem("byh", "day1-post-forge", ts).startswith("billybench-snapshot-")
+    assert build_snapshot_stem("byh", "day1-post-forge", ts).startswith("devbox-snapshot-")
+    assert build_snapshot_stem("byx", "day1-post-forge", ts).startswith("billybox-snapshot-")
     assert build_snapshot_stem("bab", "day1-post-forge", ts).startswith("babbagebox-snapshot-")
 
-    for alias in ("byh", "bab"):
+    for alias in ("byh", "byx", "bab"):
         checks = evaluate_assertions(
             profile=get_soc_profile("eswin-eic7700x"),
             stage="day1-post-forge",
@@ -2948,7 +3025,7 @@ def test_blackhole_p150a_slot_floor_on_titan_atlantis_and_board_caps() -> None:
 
     lspci_p150a = (
         "0000:02:00.0 Processing accelerators [1200]: "
-        "Tenstorrent Inc Blackhole p150a [1e52:401e]\n"
+        "Tenstorrent Inc Blackhole p150a [1e52:b140]\n"
     )
 
     # Down-trained to 8.0 GT/s x4 on ultrarisc-dp1000 -> WARN (not PASS)
@@ -3016,27 +3093,53 @@ def test_blackhole_p150a_slot_floor_on_titan_atlantis_and_board_caps() -> None:
 
 
 def test_devbench_defaults_mqtt_broker_disabled() -> None:
-    defaults = get_role_defaults("devbench")
-    assert defaults.enable_postgres is True
+    defaults = get_role_defaults("devbox")
+    assert defaults.default_tune == "base"
+    assert defaults.enable_postgres is False
     assert defaults.enable_mqtt_broker is False
     assert defaults.enable_nfs_server is False
+    assert get_role_defaults("devbench").enable_postgres is False
     assert get_role_defaults("dev").enable_mqtt_broker is False
 
     probe = _make_probe(mqtt_active=False, nfs_ganesha_active=False)
-    payload, _, _, node_role = collect_snapshot(
+
+    # Default `devbox` (`base` tune): neither MQTT nor PostgreSQL is enabled by default
+    base_payload, _, _, node_role = collect_snapshot(
         probe,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "devbench"},
+        node_env={"NODE_ROLE": "devbox"},
         kit_env={},
         window_sec=0.0,
         env={},
     )
-    assert node_role == "devbench"
-    checks = _assertions_by_id(payload)
-    assert "ORT-D1_MQTT_ACTIVE" not in checks
-    assert checks["ORT-D1_POSTGRES_ACTIVE"]["status"] == "PASS"
-    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+    assert node_role == "devbox"
+    assert base_payload["artifact"]["tune_profile"] == "base"
+    base_checks = _assertions_by_id(base_payload)
+    assert "ORT-D1_MQTT_ACTIVE" not in base_checks
+    assert "ORT-D1_POSTGRES_ACTIVE" not in base_checks
+    assert base_payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # `devbox` with `--tune data` (and brownfield `brakerbench`): PostgreSQL auto-enabled, MQTT off
+    for env_cfg in (
+        {"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "data"},
+        {"NODE_ROLE": "brakerbench"},
+    ):
+        data_payload, _, _, data_role = collect_snapshot(
+            probe,
+            soc="eswin-eic7700x",
+            stage="day1-post-forge",
+            node_env=env_cfg,
+            kit_env={},
+            window_sec=0.0,
+            env={},
+        )
+        assert data_role == "devbox"
+        assert data_payload["artifact"]["tune_profile"] == "data"
+        data_checks = _assertions_by_id(data_payload)
+        assert "ORT-D1_MQTT_ACTIVE" not in data_checks
+        assert data_checks["ORT-D1_POSTGRES_ACTIVE"]["status"] == "PASS"
+        assert data_payload["operational_readiness_test"]["overall_status"] == "PASS"
 
 
 def test_nvme_dev_process_env_overrides_node_env() -> None:
@@ -3085,14 +3188,10 @@ def test_nvme_dev_process_env_overrides_node_env() -> None:
 def test_role_taxonomy_and_shell_normalization_parity() -> None:
     expected_roles = {
         "brakerbox",
-        "brakerbench",
         "babbagebox",
-        "babbagebench",
         "billybox",
-        "billybench",
         "thingbox",
-        "thingbench",
-        "devbench",
+        "devbox",
     }
     assert set(ROLE_DEFAULTS.keys()) == expected_roles
 
@@ -3133,21 +3232,48 @@ def test_accelerator_ignore_policy_matrix_and_cli_tune_override(tmp_path: Path) 
     from brakerrak_ort.cli import main as ort_cli_main
     from brakerrak_ort.profiles import should_ignore_accelerators
 
-    # Pure data / IoT personas ALWAYS ignore accelerators regardless of --tune
-    for always_ignored in ("brakerbox", "brakerbench", "thingbox", "thingbench"):
+    # Pure data / IoT production personas ALWAYS ignore accelerators regardless of --tune
+    for always_ignored in ("brakerbox", "thingbox"):
         assert should_ignore_accelerators(always_ignored) is True
         assert should_ignore_accelerators(always_ignored, "ai") is True
+        assert should_ignore_accelerators(always_ignored, "ai:hailo") is True
+        assert should_ignore_accelerators(always_ignored, "ai:blackhole") is True
+        assert should_ignore_accelerators(always_ignored, "ai:gpu") is True
+        assert should_ignore_accelerators(always_ignored, "ai:native") is True
         assert should_ignore_accelerators(always_ignored, "data") is True
         assert should_ignore_accelerators(always_ignored, "iot") is True
+        assert should_ignore_accelerators(always_ignored, "base") is True
 
-    # AI / bench personas respect --tune (ai -> check; data/iot -> ignore)
-    for tune_aware in ("devbench", "billybox", "billybench", "babbagebox", "babbagebench"):
-        assert should_ignore_accelerators(tune_aware) is False
-        assert should_ignore_accelerators(tune_aware, "ai") is False
-        assert should_ignore_accelerators(tune_aware, "aituned") is False
-        assert should_ignore_accelerators(tune_aware, "data") is True
-        assert should_ignore_accelerators(tune_aware, "datatuned") is True
-        assert should_ignore_accelerators(tune_aware, "iot") is True
+    # AI personas default to `ai` (evaluate accelerators) and respect non-AI tune overrides
+    for ai_persona in ("billybox", "billybench", "babbagebox", "babbagebench"):
+        assert should_ignore_accelerators(ai_persona) is False
+        assert should_ignore_accelerators(ai_persona, "ai") is False
+        assert should_ignore_accelerators(ai_persona, "aituned") is False
+        assert should_ignore_accelerators(ai_persona, "ai:hailo") is False
+        assert should_ignore_accelerators(ai_persona, "ai:blackhole") is False
+        assert should_ignore_accelerators(ai_persona, "base") is True
+        assert should_ignore_accelerators(ai_persona, "data") is True
+        assert should_ignore_accelerators(ai_persona, "datatuned") is True
+        assert should_ignore_accelerators(ai_persona, "iot") is True
+
+    # `devbox` / `devbench` default to `base` (ignore accelerators unless `ai` / `ai:*`)
+    for dev_persona in ("devbox", "devbench"):
+        assert should_ignore_accelerators(dev_persona) is True
+        assert should_ignore_accelerators(dev_persona, "base") is True
+        assert should_ignore_accelerators(dev_persona, "data") is True
+        assert should_ignore_accelerators(dev_persona, "iot") is True
+        assert should_ignore_accelerators(dev_persona, "ai") is False
+        assert should_ignore_accelerators(dev_persona, "ai:hailo") is False
+        assert should_ignore_accelerators(dev_persona, "ai:blackhole") is False
+        assert should_ignore_accelerators(dev_persona, "ai:gpu") is False
+        assert should_ignore_accelerators(dev_persona, "ai:native") is False
+
+    # Brownfield `brakerbench` / `thingbench` preserve legacy default tune (`data` / `iot`),
+    # but normalize to `devbox` and evaluate accelerators when explicitly overridden with `ai`
+    assert should_ignore_accelerators("brakerbench") is True
+    assert should_ignore_accelerators("brakerbench", "ai") is False
+    assert should_ignore_accelerators("thingbench") is True
+    assert should_ignore_accelerators("thingbench", "ai:native") is False
 
     hailo_lspci = (
         "0002:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. "
@@ -3228,17 +3354,22 @@ def test_accelerator_ignore_policy_matrix_and_cli_tune_override(tmp_path: Path) 
     assert "ORT-D1_HAILO_RUNTIME" not in checks
     assert payload["operational_readiness_test"]["overall_status"] == "PASS"
 
-    # 4. brakerbench-vf2 ALWAYS ignores accelerators (even if --tune ai is explicitly passed)
-    p_brakerbench = _make_hailo_probe()
+    # 4. brakerbox ALWAYS ignores accelerators (even if --tune ai:hailo is explicitly passed)
+    p_brakerbox = _make_hailo_probe()
     payload, _, _, _ = collect_snapshot(
-        p_brakerbench,
+        p_brakerbox,
         soc="spacemit-k1",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "brakerbench", "RVDK_TUNE_PROFILE": "ai"},
+        node_env={
+            "NODE_ROLE": "brakerbox",
+            "RVDK_TUNE_PROFILE": "ai:hailo",
+            "ENABLE_MQTT_BROKER": "false",
+            "ENABLE_NFS_SERVER": "false",
+        },
         kit_env={},
         window_sec=0.0,
         env={},
-        tune_override="ai",
+        tune_override="ai:hailo",
     )
     checks = _assertions_by_id(payload)
     assert "ORT-03B_PCIE_ACCELERATOR_LINK" not in checks
@@ -3329,3 +3460,474 @@ def test_accelerator_ignore_policy_matrix_and_cli_tune_override(tmp_path: Path) 
         probe=_make_hailo_probe(),
     )
     assert rc == 0
+
+
+def test_hierarchical_ai_subtargets_blackhole_hailo_gpu_ort_assertions() -> None:
+    """Validate explicit ai:blackhole, ai:hailo, and ai:gpu ORT link & Day-1 runtime gates."""
+    assert split_tune_profile("ai:blackhole") == ("ai", "blackhole")
+    assert split_tune_profile("ai:tenstorrent") == ("ai", "blackhole")
+    assert split_tune_profile("ai:hailo10h") == ("ai", "hailo")
+    assert split_tune_profile("ai:dgpu") == ("ai", "gpu")
+    assert split_tune_profile("ai:onboard") == ("ai", "native")
+    assert split_tune_profile("ai") == ("ai", None)
+    assert split_tune_profile("base") == ("base", None)
+    assert normalize_tune("ai:wormhole") is None
+
+    # 1. ai:blackhole accepts 1e52:b140 and rejects Wormhole (401e) / Grayskull (faca) / Hailo
+    p_bh_ok = _make_probe(
+        dt_model="Milk-V Titan UltraRISC DP1000",
+        harts=8,
+        nvme_speed="16.0 GT/s PCIe",
+        nvme_width="4",
+        lspci_output=(
+            "0000:01:00.0 Processing accelerators [1200]: "
+            "Tenstorrent Inc Blackhole p150a [1e52:b140]"
+        ),
+        pci_sysfs={
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_speed": "16.0 GT/s PCIe",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_width": "8",
+        },
+        tenstorrent_runtime_ok=True,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    bh_ok_payload, _, _, _ = collect_snapshot(
+        p_bh_ok,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "ai:blackhole"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    bh_ok_checks = _assertions_by_id(bh_ok_payload)
+    assert bh_ok_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "PASS"
+    assert bh_ok_checks["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "PASS"
+    assert bh_ok_payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    for wrong_lspci in (
+        "0000:01:00.0 Processing accelerators [1200]: Tenstorrent Wormhole [1e52:401e]",
+        "0000:01:00.0 Processing accelerators [1200]: Tenstorrent Grayskull [1e52:faca]",
+        "0000:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. Hailo-8 [1e60:2864]",
+    ):
+        p_bh_wrong = _make_probe(
+            dt_model="Milk-V Titan UltraRISC DP1000",
+            harts=8,
+            nvme_speed="16.0 GT/s PCIe",
+            nvme_width="4",
+            lspci_output=wrong_lspci,
+            pci_sysfs={
+                "/sys/bus/pci/devices/0000:01:00.0/current_link_speed": "16.0 GT/s PCIe",
+                "/sys/bus/pci/devices/0000:01:00.0/current_link_width": "8",
+            },
+            hailo_runtime_ok=True,
+            tenstorrent_runtime_ok=True,
+            pg_active=False,
+            mqtt_active=False,
+            nfs_ganesha_active=False,
+        )
+        bh_wrong_payload, _, _, _ = collect_snapshot(
+            p_bh_wrong,
+            soc="ultrarisc-dp1000",
+            stage="day1-post-forge",
+            node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:blackhole"},
+            kit_env={},
+            window_sec=0.0,
+            env={},
+        )
+        bh_wrong_checks = _assertions_by_id(bh_wrong_payload)
+        assert bh_wrong_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+        assert (
+            bh_wrong_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["expected"]
+            == "Tenstorrent Blackhole PCIe accelerator (1e52:*)"
+        )
+        assert bh_wrong_checks["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "FAIL"
+        assert "ORT-D1_HAILO_RUNTIME" not in bh_wrong_checks
+
+    # 2. ai:hailo fails even when Blackhole is seated if Hailo 1e60:* is absent
+    hailo_miss_payload, _, _, _ = collect_snapshot(
+        p_bh_ok,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:hailo"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    hailo_miss_checks = _assertions_by_id(hailo_miss_payload)
+    assert hailo_miss_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+    assert (
+        hailo_miss_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["expected"]
+        == "Hailo PCIe NPU (1e60:*)"
+    )
+    assert hailo_miss_checks["ORT-D1_HAILO_RUNTIME"]["status"] == "FAIL"
+    assert "ORT-D1_TENSTORRENT_RUNTIME" not in hailo_miss_checks
+
+    # 3. ai:gpu requires GPU vendor {1002, 10de, 8086} + display/3D PCI class + DRM renderD* + kmod
+    p_intel_nic = _make_probe(
+        dt_model="Milk-V Titan UltraRISC DP1000",
+        harts=8,
+        nvme_speed="16.0 GT/s PCIe",
+        nvme_width="4",
+        lspci_output=(
+            "0000:01:00.0 Ethernet controller [0200]: Intel Corporation I225-V [8086:15f3]"
+        ),
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    nic_gpu_payload, _, _, _ = collect_snapshot(
+        p_intel_nic,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:gpu"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    nic_gpu_checks = _assertions_by_id(nic_gpu_payload)
+    assert nic_gpu_checks["ORT-03B_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+    assert nic_gpu_checks["ORT-D1_GPU_RUNTIME"]["status"] == "FAIL"
+
+    p_amd_gpu = _make_probe(
+        dt_model="Milk-V Titan UltraRISC DP1000",
+        harts=8,
+        nvme_present=False,
+        lspci_output=(
+            "0000:01:00.0 VGA compatible controller [0300]: "
+            "Advanced Micro Devices, Inc. Radeon RX 7900 XTX [1002:744c]"
+        ),
+        pci_sysfs={
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_speed": "16.0 GT/s PCIe",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_width": "8",
+        },
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    # Without /dev/dri/renderD* and amdgpu kmod -> Day-1 ORT-D1_GPU_RUNTIME FAIL
+    gpu_no_rt, _, _, _ = collect_snapshot(
+        p_amd_gpu,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "ai:gpu"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    gpu_no_rt_checks = _assertions_by_id(gpu_no_rt)
+    assert gpu_no_rt_checks["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "PASS"
+    assert gpu_no_rt_checks["ORT-D1_GPU_RUNTIME"]["status"] == "FAIL"
+
+    # Add /dev/dri/renderD128 + /sys/module/amdgpu -> PASS
+    p_amd_gpu.existing_paths.update({"/dev/dri/renderD128", "/sys/module/amdgpu"})
+    gpu_ok, _, _, _ = collect_snapshot(
+        p_amd_gpu,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "ai:gpu"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    gpu_ok_checks = _assertions_by_id(gpu_ok)
+    assert gpu_ok_checks["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "PASS"
+    assert gpu_ok_checks["ORT-D1_GPU_RUNTIME"]["status"] == "PASS"
+    assert "amdgpu (loaded)" in str(gpu_ok_checks["ORT-D1_GPU_RUNTIME"]["actual"])
+    assert gpu_ok["operational_readiness_test"]["overall_status"] == "PASS"
+
+
+def test_ai_native_npu_inspection_and_ort_assertions_across_socs() -> None:
+    """Validate inspect_native_npu() and ai:native Day-0/Day-1 assertions across SoC profiles."""
+    # 1. EIC7700X: present via SoC profile on Day-0; Day-1 requires driver/device node
+    p_p550 = _make_probe(
+        dt_model="SiFive HiFive Premier P550",
+        nvme_present=False,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    npu_d0 = inspect_native_npu(get_soc_profile("eswin-eic7700x"), p_p550)
+    assert npu_d0["present"] is True
+    assert npu_d0["runtime_ok"] is False
+
+    p550_d0, _, _, _ = collect_snapshot(
+        p_p550,
+        soc="eswin-eic7700x",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "billybox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(p550_d0)["ORT-03_NATIVE_NPU"]["status"] == "PASS"
+    assert p550_d0["operational_readiness_test"]["overall_status"] == "PASS"
+
+    p550_d1_miss, _, _, _ = collect_snapshot(
+        p_p550,
+        soc="eswin-eic7700x",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "billybox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(p550_d1_miss)["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "FAIL"
+
+    p_p550.existing_paths.update({"/dev/eswin_npu0", "/sys/module/eswin_npu"})
+    p550_d1_ok, _, _, _ = collect_snapshot(
+        p_p550,
+        soc="eswin-eic7700x",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "billybox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(p550_d1_ok)["ORT-03_NATIVE_NPU"]["status"] == "PASS"
+    assert _assertions_by_id(p550_d1_ok)["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "PASS"
+    assert p550_d1_ok["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 2. SpacemiT K1/K3: RVV 1.0 ('v' extension in /proc/cpuinfo ISA) unlocks Day-1 runtime_ok
+    p_k1 = _make_probe(
+        dt_model="ky x1 orangepi-rv2 board",
+        harts=8,
+        total_ram_kb=8_000_000,
+        nvme_present=False,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    # Default _make_cpuinfo uses rv64imafdc_zba_zbb (no 'v') -> Day-1 runtime FAIL
+    k1_no_v, _, _, _ = collect_snapshot(
+        p_k1,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(k1_no_v)["ORT-03_NATIVE_NPU"]["status"] == "PASS"
+    assert _assertions_by_id(k1_no_v)["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "FAIL"
+
+    p_k1.files["/proc/cpuinfo"] = p_k1.files["/proc/cpuinfo"].replace(
+        "rv64imafdc_zba_zbb",
+        "rv64imafdcv_zba_zbb_zvl256b",
+    )
+    k1_rvv_ok, _, _, _ = collect_snapshot(
+        p_k1,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert k1_rvv_ok["hardware_inventory"]["native_npu"]["mechanism"] == "isa_vector"
+    assert _assertions_by_id(k1_rvv_ok)["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "PASS"
+    assert k1_rvv_ok["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 3. ESP32-P4: PIE SIMD ai:native PASSes Day-0 & Day-1
+    p_p4 = HostProxiedTelemetryProbe(_make_esp32p4_telemetry())
+    p4_ai_native, _, _, _ = collect_snapshot(
+        p_p4,
+        soc="espressif-esp32p4",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    p4_checks = _assertions_by_id(p4_ai_native)
+    assert p4_checks["ORT-03B_NATIVE_NPU"]["status"] == "PASS"
+    assert p4_checks["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "PASS"
+    assert p4_ai_native["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 4. Non-NPU SoCs (starfive-jh7110, ultrarisc-dp1000) FAIL ai:native cleanly
+    for non_npu_soc, harts_cnt in (("starfive-jh7110", 4), ("ultrarisc-dp1000", 8)):
+        p_no_npu = _make_probe(
+            harts=harts_cnt,
+            nvme_present=False,
+            pg_active=False,
+            mqtt_active=False,
+            nfs_ganesha_active=False,
+        )
+        fail_native, _, _, _ = collect_snapshot(
+            p_no_npu,
+            soc=non_npu_soc,
+            stage="day1-post-forge",
+            node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:native"},
+            kit_env={},
+            window_sec=0.0,
+            env={},
+        )
+        fail_checks = _assertions_by_id(fail_native)
+        assert fail_checks["ORT-03_NATIVE_NPU"]["status"] == "FAIL"
+        assert fail_checks["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "FAIL"
+        assert fail_native["operational_readiness_test"]["overall_status"] == "FAIL"
+
+
+def test_devbox_base_tune_nvmeless_ort_and_ctd_v11_additive_fields(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Validate NVMe-less devbox base ORT, CTD v1.1 fields, print_summary, and CLI tunes."""
+    # 1. NVMe-less devbox base WITH SDMMC block device -> ORT-03_SDMMC_STORAGE PASS
+    sd_blocks = [
+        {
+            "name": "mmcblk1",
+            "path": "/dev/mmcblk1",
+            "size": 64 * 1024**3,
+            "type": "disk",
+            "tran": "mmc",
+            "rota": False,
+            "children": [
+                {
+                    "name": "mmcblk1p4",
+                    "path": "/dev/mmcblk1p4",
+                    "size": 60 * 1024**3,
+                    "type": "part",
+                    "fstype": "ext4",
+                    "mountpoint": "/",
+                }
+            ],
+        }
+    ]
+    probe_sd = _make_probe(
+        dt_model="StarFive VisionFive 2 v1.3B",
+        harts=4,
+        total_ram_kb=7_900_000,
+        nvme_present=False,
+        nvme_mount_fstype=None,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+        lsblk_devices=sd_blocks,
+    )
+    sd_payload, primary_nic, _, _ = collect_snapshot(
+        probe_sd,
+        soc="starfive-jh7110",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    sd_checks = _assertions_by_id(sd_payload)
+    assert sd_checks["ORT-03_SDMMC_STORAGE"]["status"] == "PASS"
+    assert "ORT-D1_NVME_XFS_MOUNT" not in sd_checks
+    assert "ORT-D1_POSTGRES_ACTIVE" not in sd_checks
+    assert sd_payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 2. NVMe-less devbox base WITHOUT SDMMC block device -> ORT-03_STORAGE_OPTIONAL PASS
+    probe_no_blk = _make_probe(
+        dt_model="StarFive VisionFive 2 v1.3B",
+        harts=4,
+        total_ram_kb=7_900_000,
+        nvme_present=False,
+        nvme_mount_fstype=None,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+        lsblk_devices=[],
+    )
+    opt_payload, _, _, _ = collect_snapshot(
+        probe_no_blk,
+        soc="starfive-jh7110",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    opt_checks = _assertions_by_id(opt_payload)
+    assert opt_checks["ORT-03_STORAGE_OPTIONAL"]["status"] == "PASS"
+    assert "NVMe optional for devbox base tune" in str(
+        opt_checks["ORT-03_STORAGE_OPTIONAL"]["actual"]
+    )
+    assert opt_payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 3. NVMe-less devbox `--tune data` -> ORT-03_PCIE_NVME_LINK FAIL
+    data_fail_payload, _, _, _ = collect_snapshot(
+        probe_sd,
+        soc="starfive-jh7110",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "data"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(data_fail_payload)["ORT-03_PCIE_NVME_LINK"]["status"] == "FAIL"
+
+    # 4. CTD v1.1 schema invariants + public redaction of native_npu + print_summary Tune banner
+    assert sd_payload["schema_version"] == "drewv-ctd-manifest/v1.1"
+    assert sd_payload["artifact"]["tune_profile"] == "base"
+    assert "native_npu" in sd_payload["hardware_inventory"]
+
+    outputs = write_snapshot_pair(
+        sd_payload,
+        out_dir=tmp_path / "ctd-pair",
+        base_stem="devbox-snapshot-day1-base",
+        primary_nic=primary_nic,
+        write_public=True,
+    )
+    assert outputs.public_payload is not None
+    assert outputs.public_payload["schema_version"] == "drewv-ctd-manifest/v1.1"
+    assert outputs.public_payload["artifact"]["tune_profile"] == "base"
+    assert "native_npu" in outputs.public_payload["hardware_inventory"]
+    assert verify_snapshot_signature(outputs.private_payload)
+    assert verify_snapshot_signature(outputs.public_payload)
+
+    capsys.readouterr()
+    print_summary(
+        outputs,
+        soc_slug="starfive-jh7110",
+        node_role="devbox",
+        stage="day1-post-forge",
+        window_sec=0.0,
+    )
+    banner_out = capsys.readouterr().out
+    assert "Silicon   : starfive-jh7110 (Role: devbox | Tune: base)" in banner_out
+
+    # 5. CLI accepts all 8 canonical tunes and rejects invalid --tune with exit code 2
+    assert CANONICAL_TUNES == (
+        "base",
+        "data",
+        "iot",
+        "ai",
+        "ai:blackhole",
+        "ai:hailo",
+        "ai:gpu",
+        "ai:native",
+    )
+    for canon_tune in CANONICAL_TUNES:
+        rc = main(
+            [
+                "--soc",
+                "starfive-jh7110",
+                "--role",
+                "devbox",
+                "--tune",
+                canon_tune,
+                "--stage",
+                "day0-pre-forge",
+                "--window",
+                "0",
+                "--out-dir",
+                str(tmp_path / f"cli-{canon_tune.replace(':', '_')}"),
+                "--no-fail-exit",
+                "--quiet",
+            ],
+            probe=probe_sd,
+        )
+        assert rc == 0
+
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as exc_info:
+        main(["--tune", "ai:wormhole", "--quiet"], probe=probe_sd)
+    assert exc_info.value.code == 2
+    err_out = capsys.readouterr().err
+    for canon_tune in CANONICAL_TUNES:
+        assert canon_tune in err_out

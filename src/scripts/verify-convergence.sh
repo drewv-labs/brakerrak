@@ -4,9 +4,9 @@
 # Path: brakerrak/src/scripts/verify-convergence.sh
 #
 # Usage:
-#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--tune <profile>] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
 #   sudo ./src/scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
-#   brakerrak verify --target p4 --role devbench --tune iot --stage-dir /Volumes/RVDK_P4_SD
+#   brakerrak verify --target p4 --role devbox --tune iot --stage-dir /Volumes/RVDK_P4_SD
 # ==============================================================================
 set -Eeuo pipefail
 
@@ -23,6 +23,8 @@ Usage: sudo brakerrak verify [options] [forge-options...]
 
 Options:
   --target <slug>          Override silicon target for ORT snapshots and forge passes
+  --role <role>            brakerbox | babbagebox | billybox | thingbox | devbox
+  --tune <profile>         base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
   --media <nvme|sd>        Override target storage media (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>        Host-assisted SD staging root (validates staged config digest idempotency)
   --mount-point <path>     Override NVMe/SD mountpoint (forwarded to forge passes)
@@ -54,7 +56,7 @@ done
 
 if [[ $EUID -ne 0 && "$_HAS_STAGE_DIR" != "true" ]]; then
     if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]] && command -v sudo >/dev/null 2>&1; then
-        _sudo_preserve_env="BRAKERRAK_NODE_ENV,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_NO_PROGBAR,BRAKERRAK_TARGET,BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_LEGACY_RVDK_COMPAT,BOARD_SLUG,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_ENV_FILE,RVDK_BASE_URL,RVDK_NO_PROGBAR,NO_PROGBAR,APT_UPDATED,TS_AUTHKEY,RVDK_INSTALL_SHA256,BRAKERRAK_INSTALL_SHA256,TERM,COLORTERM,LINES,COLUMNS,LANG,LC_ALL"
+        _sudo_preserve_env="BRAKERRAK_NODE_ENV,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_NO_PROGBAR,BRAKERRAK_TARGET,BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_LEGACY_RVDK_COMPAT,BRAKERRAK_SYSFS_ROOT,BRAKERRAK_DEV_ROOT,BRAKERRAK_DT_ROOT,BOARD_SLUG,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_ENV_FILE,RVDK_BASE_URL,RVDK_NO_PROGBAR,NO_PROGBAR,APT_UPDATED,TS_AUTHKEY,RVDK_INSTALL_SHA256,BRAKERRAK_INSTALL_SHA256,TERM,COLORTERM,LINES,COLUMNS,LANG,LC_ALL"
         exec sudo --preserve-env="$_sudo_preserve_env" bash "${BASH_SOURCE[0]}" "$@"
     else
         log_fatal "Run as root or via 'sudo brakerrak verify'."
@@ -67,6 +69,8 @@ brak_resolve_node_env --migrate
 SNAP_DIR="${REAL_HOME}/.brakerrak/snapshots"
 CLI_TARGET="${BRAKERRAK_TARGET:-}"
 CLI_ROLE=""
+CLI_RAW_ROLE=""
+CLI_TUNE=""
 CLI_MEDIA=""
 CLI_STAGE_DIR=""
 CLI_MOUNT_POINT=""
@@ -102,6 +106,7 @@ while [[ $# -gt 0 ]]; do
             ;;
         --role)
             brak_require_arg "$1" "${2:-}"
+            CLI_RAW_ROLE="$2"
             CLI_ROLE="$(brak_normalize_role "$2")"
             [[ -z "$CLI_ROLE" ]] && CLI_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$2")"
             PASS1_ARGS+=("--role" "$2")
@@ -112,6 +117,7 @@ while [[ $# -gt 0 ]]; do
         --role=*)
             _rval="${1#*=}"
             brak_require_arg "--role" "$_rval"
+            CLI_RAW_ROLE="$_rval"
             CLI_ROLE="$(brak_normalize_role "$_rval")"
             [[ -z "$CLI_ROLE" ]] && CLI_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$_rval")"
             PASS1_ARGS+=("--role" "$_rval")
@@ -119,10 +125,11 @@ while [[ $# -gt 0 ]]; do
             ORT_ARGS+=("--role" "$_rval")
             shift
             ;;
-        --tune)
+        --tune|-t)
             brak_require_arg "$1" "${2:-}"
             _tune_norm="$(brak_normalize_tune "$2")"
-            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${2}'; expected data, ai, or iot."
+            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${2}'; expected base, data, iot, ai, ai:blackhole, ai:hailo, ai:gpu, or ai:native."
+            CLI_TUNE="$_tune_norm"
             PASS1_ARGS+=("--tune" "$_tune_norm")
             PASS2_ARGS+=("--tune" "$_tune_norm")
             ORT_ARGS+=("--tune" "$_tune_norm")
@@ -132,7 +139,8 @@ while [[ $# -gt 0 ]]; do
             _tune_raw="${1#*=}"
             brak_require_arg "--tune" "$_tune_raw"
             _tune_norm="$(brak_normalize_tune "$_tune_raw")"
-            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${_tune_raw}'; expected data, ai, or iot."
+            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${_tune_raw}'; expected base, data, iot, ai, ai:blackhole, ai:hailo, ai:gpu, or ai:native."
+            CLI_TUNE="$_tune_norm"
             PASS1_ARGS+=("--tune" "$_tune_norm")
             PASS2_ARGS+=("--tune" "$_tune_norm")
             ORT_ARGS+=("--tune" "$_tune_norm")
@@ -304,6 +312,26 @@ if [[ -n "$CLI_STAGE_DIR" ]]; then
     fi
 fi
 
+_verify_is_optional_nvme_persona() {
+    local role="${1:-}"
+    if declare -F brak_normalize_role >/dev/null 2>&1; then
+        local norm=""
+        norm="$(brak_normalize_role "$role")"
+        [[ -n "$norm" ]] && role="$norm"
+    else
+        role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
+    fi
+    case "$role" in
+        billybox|babbagebox|devbox) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+_verify_is_optional_nvme_skip() {
+    _verify_is_optional_nvme_persona "${NODE_ROLE:-}" || return 1
+    [[ "${ENABLE_POSTGRES:-true}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" && ! -b "${NVME_DEV:-/dev/nvme0n1}" ]]
+}
+
 _verify_is_accel_persona() {
     local role="${1:-}"
     if declare -F brak_normalize_role >/dev/null 2>&1; then
@@ -314,7 +342,7 @@ _verify_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|billybench|babbagebox|babbagebench) return 0 ;;
+        billybox|babbagebox|devbox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -338,58 +366,95 @@ _verify_allows_ext4_data_fs() {
 _verify_refresh_node_vars() {
     MOUNT_POINT="/mnt/nvme_pgdata"
     NVME_DEV="/dev/nvme0n1"
-    ENABLE_POSTGRES="true"
+    ENABLE_POSTGRES=""
     ENABLE_NFS_SERVER="false"
     ENABLE_MQTT_BROKER="false"
     WITH_RAID="false"
     STORAGE_MEDIA="nvme"
     TARGET_ARCH="riscv64"
-    NODE_ROLE="${CLI_ROLE:-}"
+    RVDK_TUNE_PROFILE=""
+    NODE_ROLE=""
     TARGET_BOARD=""
-    if [[ -n "$NODE_ROLE" ]]; then
-        local _cli_norm=""
-        _cli_norm="$(brak_normalize_role "$NODE_ROLE")"
-        if [[ -n "$_cli_norm" ]]; then
-            NODE_ROLE="$_cli_norm"
-        else
-            NODE_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$NODE_ROLE")"
-        fi
+
+    local _raw_cli_role="${CLI_RAW_ROLE:-${CLI_ROLE:-}}"
+    local _raw_env_role=""
+
+    if brak_resolve_silicon "${CLI_TARGET:-}" >/dev/null 2>&1; then
+        :
+    fi
+
+    if [[ -r "$NODE_ENV" ]]; then
+        brak_load_kv_env "$NODE_ENV" MOUNT_POINT NVME_DEV ENABLE_POSTGRES ENABLE_NFS_SERVER ENABLE_MQTT_BROKER WITH_RAID STORAGE_MEDIA TARGET_ARCH RVDK_TUNE_PROFILE NODE_ROLE || log_fatal "Failed to parse node config: ${NODE_ENV}"
+        _raw_env_role="${NODE_ROLE:-}"
+    fi
+
+    local _raw_effective_role="${_raw_cli_role:-${_raw_env_role:-brakerbox}}"
+    local _norm_role=""
+    _norm_role="$(brak_normalize_role "$_raw_effective_role")"
+    if [[ -n "$_norm_role" ]]; then
+        NODE_ROLE="$_norm_role"
+    else
+        NODE_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$_raw_effective_role")"
+    fi
+
+    local _eff_tune="${CLI_TUNE:-}"
+    if [[ -z "$_eff_tune" && -n "${RVDK_TUNE_PROFILE:-}" ]]; then
+        _eff_tune="$(brak_normalize_tune "$RVDK_TUNE_PROFILE")"
+    fi
+    if [[ -z "$_eff_tune" ]]; then
+        _eff_tune="$(brak_role_to_rvdk_tune "$_raw_effective_role")"
+    fi
+    RVDK_TUNE_PROFILE="$_eff_tune"
+
+    # Apply role service defaults when node.env has not yet persisted explicit values
+    # (or when CLI --role overrides an uncreated/different persona before Pass 1).
+    local _env_norm_role=""
+    [[ -n "$_raw_env_role" ]] && _env_norm_role="$(brak_normalize_role "$_raw_env_role")"
+    if [[ -z "${ENABLE_POSTGRES:-}" || ( -n "$_raw_cli_role" && -n "$_env_norm_role" && "$_env_norm_role" != "$NODE_ROLE" ) ]]; then
         case "$NODE_ROLE" in
             brakerbox)
                 ENABLE_POSTGRES="true"
                 ENABLE_MQTT_BROKER="true"
                 ENABLE_NFS_SERVER="true"
                 ;;
-            brakerbench)
-                ENABLE_POSTGRES="true"
-                ;;
-            devbench)
-                ENABLE_POSTGRES="true"
+            devbox)
+                if [[ "$RVDK_TUNE_PROFILE" == "data" ]]; then
+                    ENABLE_POSTGRES="true"
+                else
+                    ENABLE_POSTGRES="false"
+                fi
                 ENABLE_MQTT_BROKER="false"
+                ENABLE_NFS_SERVER="false"
                 ;;
-            babbagebox|babbagebench|billybox|billybench|thingbox|thingbench)
+            thingbox)
                 ENABLE_POSTGRES="false"
+                ENABLE_MQTT_BROKER="false"
+                ENABLE_NFS_SERVER="false"
+                STORAGE_MEDIA="sd"
+                ;;
+            babbagebox|billybox|*)
+                ENABLE_POSTGRES="false"
+                ENABLE_MQTT_BROKER="false"
+                ENABLE_NFS_SERVER="false"
                 ;;
         esac
-    fi
-    if brak_resolve_silicon "${CLI_TARGET:-}" >/dev/null 2>&1; then
-        :
-    fi
-    if [[ -r "$NODE_ENV" ]]; then
-        brak_load_kv_env "$NODE_ENV" MOUNT_POINT NVME_DEV ENABLE_POSTGRES ENABLE_NFS_SERVER ENABLE_MQTT_BROKER WITH_RAID STORAGE_MEDIA TARGET_ARCH NODE_ROLE || log_fatal "Failed to parse node config: ${NODE_ENV}"
-    fi
-    if [[ -n "$CLI_ROLE" ]]; then
-        NODE_ROLE="$CLI_ROLE"
-    fi
-    if [[ -n "${NODE_ROLE:-}" ]]; then
-        local _norm_role=""
-        _norm_role="$(brak_normalize_role "$NODE_ROLE")"
-        if [[ -n "$_norm_role" ]]; then
-            NODE_ROLE="$_norm_role"
-        else
-            NODE_ROLE="$(tr '[:upper:]' '[:lower:]' <<< "$NODE_ROLE")"
+    elif [[ "$NODE_ROLE" == "devbox" && -n "${CLI_TUNE:-}" && -z "${CLI_ENABLE_PG:-}" ]]; then
+        local _saved_norm_tune=""
+        [[ -r "$NODE_ENV" ]] && _saved_norm_tune="$(awk -F= '/^RVDK_TUNE_PROFILE=/ {gsub(/^["'\'']|["'\'']$/, "", $2); print $2; exit}' "$NODE_ENV" 2>/dev/null || true)"
+        _saved_norm_tune="$(brak_normalize_tune "$_saved_norm_tune")"
+        if [[ -n "$_saved_norm_tune" && "$_saved_norm_tune" != "$CLI_TUNE" ]]; then
+            if [[ "$CLI_TUNE" == "data" ]]; then
+                ENABLE_POSTGRES="true"
+            else
+                ENABLE_POSTGRES="false"
+            fi
         fi
     fi
+
+    if [[ "$NODE_ROLE" == "thingbox" && ! -r "$NODE_ENV" && -z "$CLI_MEDIA" ]]; then
+        STORAGE_MEDIA="sd"
+    fi
+
     if [[ -n "$CLI_MOUNT_POINT" ]]; then
         MOUNT_POINT="$CLI_MOUNT_POINT"
     fi
@@ -421,7 +486,7 @@ _verify_refresh_node_vars() {
     fi
     IS_MCU_STAGED_TARGET="false"
     if brak_is_riscv32_mcu_target "${TARGET_BOARD:-}" "${TARGET_ARCH:-}" "${CLI_STAGE_DIR:-}" \
-       || [[ "${NODE_ROLE:-}" == "thingbench" || "${NODE_ROLE:-}" == "thingbox" ]]; then
+       || [[ "${NODE_ROLE:-}" == "thingbox" || "$_raw_effective_role" == "thingbench" ]]; then
         IS_MCU_STAGED_TARGET="true"
     fi
     IS_SD_MEDIA="false"
@@ -666,9 +731,9 @@ _verify_capture_pass1_invariants() {
         if [[ -z "$CLI_STAGE_DIR" ]] && command -v mountpoint >/dev/null 2>&1 && mountpoint -q "$MOUNT_POINT" 2>/dev/null; then
             PASS1_SD_MOUNT_INFO="$(_verify_get_sd_mount_info "$MOUNT_POINT")"
         fi
-    elif _verify_is_accel_nvme_skip; then
+    elif _verify_is_optional_nvme_skip; then
         ACCEL_NVME_SKIP="true"
-        log_skip "Accelerator-only persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipped NVMe data filesystem UUID assertion"
+        log_skip "Optional-NVMe persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipped NVMe data filesystem UUID assertion"
     else
         if mountpoint -q "$MOUNT_POINT" 2>/dev/null; then
             PASS1_DATA_FS_UUID="$(_verify_get_data_fs_uuid "$MOUNT_POINT")"
@@ -873,7 +938,7 @@ _verify_assert_pass2_invariants() {
                 log_fatal "Stage 2 idempotency assertion FAILED: SD mountpoint changed on ${MOUNT_POINT} (Pass 1='${PASS1_SD_MOUNT_INFO}', Pass 2='${PASS2_SD_MOUNT_INFO:-missing}')."
             fi
         fi
-        log_ok "Stage 2 idempotency assertion passed (MCU/riscv32): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged staged config digest (${PASS2_CONFIG_DIGEST:0:16}...)."
+        log_ok "Stage 2 idempotency assertion passed (MCU/riscv32): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged staged config digest (${PASS2_CONFIG_DIGEST:0:16}...). "
     elif [[ "$IS_SD_MEDIA" == "true" ]]; then
         PASS2_CONFIG_DIGEST="$(_verify_staged_config_digest)"
         if [[ -z "$PASS2_CONFIG_DIGEST" || "$PASS2_CONFIG_DIGEST" != "$PASS1_CONFIG_DIGEST" ]]; then
@@ -893,11 +958,11 @@ _verify_assert_pass2_invariants() {
             log_ok "Stage 2 idempotency assertion passed (SD media): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged config digest (${PASS2_CONFIG_DIGEST:0:16}...), unchanged PG system_identifier (${PASS2_PG_SYSID})."
         else
             log_skip "PostgreSQL disabled (ENABLE_POSTGRES=${ENABLE_POSTGRES}); skipped system_identifier comparison."
-            log_ok "Stage 2 idempotency assertion passed (SD media): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged config digest (${PASS2_CONFIG_DIGEST:0:16}...)."
+            log_ok "Stage 2 idempotency assertion passed (SD media): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged config digest (${PASS2_CONFIG_DIGEST:0:16}...). "
         fi
     elif [[ "$ACCEL_NVME_SKIP" == "true" ]]; then
-        log_skip "Accelerator-only persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipped Pass-2 NVMe data filesystem UUID comparison."
-        log_ok "Stage 2 idempotency assertion passed (accelerator-only, no NVMe): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY})."
+        log_skip "Optional-NVMe persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipped Pass-2 NVMe data filesystem UUID comparison."
+        log_ok "Stage 2 idempotency assertion passed (optional-NVMe absent): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY})."
     else
         PASS2_DATA_FS_UUID=""
         if mountpoint -q "$MOUNT_POINT" 2>/dev/null; then

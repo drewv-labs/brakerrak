@@ -81,6 +81,20 @@ class AcceleratorRuntimeInfo(TypedDict):
     cli_ok: bool
 
 
+class NativeNpuInfo(TypedDict):
+    """Detected onboard/SoC-integrated NPU or AI engine inventory and runtime state."""
+
+    soc_slug: str
+    name: str
+    present: bool
+    mechanism: str  # "device_node" | "isa_vector" | "soc_profile" | "none"
+    device_nodes: list[str]
+    sysfs_nodes: list[str]
+    kmod_name: str | None
+    kmod_loaded: bool
+    runtime_ok: bool
+
+
 class MountInfo(TypedDict):
     """Filesystem mount status and detected fstype for a target mountpoint."""
 

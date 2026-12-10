@@ -14,6 +14,7 @@ from brakerrak_ort.probes import (
     load_esp32p4_telemetry_probe,
 )
 from brakerrak_ort.profiles import (
+    CANONICAL_TUNES,
     ROLE_DEFAULTS,
     SOC_PROFILES,
     normalize_role,
@@ -26,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     """Construct the CLI argument parser for brakerrak_ort."""
     soc_list = ", ".join(sorted(SOC_PROFILES.keys()))
     role_list = ", ".join(sorted(ROLE_DEFAULTS.keys()))
+    tune_list = " | ".join(CANONICAL_TUNES)
     parser = argparse.ArgumentParser(
         prog="brakerrak-ort",
         description="DREW-V Labs Read-Only ORT & CTD Provenance Snapshot Collector",
@@ -47,7 +49,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--tune",
         dest="tune",
         default=None,
-        help="Override RVDK DeepTune profile (data | ai | iot)",
+        help=f"Override RVDK DeepTune / accelerator profile ({tune_list})",
     )
     parser.add_argument(
         "--stage",
@@ -110,16 +112,17 @@ def main(
 
     role_override: str | None = None
     if args.role is not None:
-        role_override = normalize_role(args.role)
-        if role_override is None:
+        if normalize_role(args.role) is None:
             allowed = ", ".join(sorted(ROLE_DEFAULTS.keys()))
             parser.error(f"Unsupported --role {args.role!r}; expected one of: {allowed}")
+        role_override = args.role.strip().lower()
 
     tune_override: str | None = None
     if args.tune is not None:
         tune_override = normalize_tune(args.tune)
         if tune_override is None:
-            parser.error(f"Unsupported --tune {args.tune!r}; expected one of: data, ai, iot")
+            allowed_tunes = ", ".join(CANONICAL_TUNES)
+            parser.error(f"Unsupported --tune {args.tune!r}; expected one of: {allowed_tunes}")
 
     active_probe: SystemProbe | None = probe
     if active_probe is None:

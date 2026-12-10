@@ -4,6 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+CANONICAL_TUNES: tuple[str, ...] = (
+    "base",
+    "data",
+    "iot",
+    "ai",
+    "ai:blackhole",
+    "ai:hailo",
+    "ai:gpu",
+    "ai:native",
+)
+
 
 @dataclass(frozen=True)
 class SocProfile:
@@ -25,9 +36,20 @@ class SocProfile:
     has_mmu: bool = True
     has_pcie: bool = True
     storage_bus: str = "nvme"
-    supported_tunes: tuple[str, ...] = ("data", "ai", "iot")
+    supported_tunes: tuple[str, ...] = (
+        "base",
+        "data",
+        "ai",
+        "ai:blackhole",
+        "ai:hailo",
+        "ai:gpu",
+        "ai:native",
+        "iot",
+    )
     accel_max_gt_s: float | None = None
     accel_max_width: int | None = None
+    has_native_npu: bool = False
+    native_npu_desc: str | None = None
 
 
 @dataclass(frozen=True)
@@ -38,7 +60,7 @@ class RoleDefaults:
     enable_postgres: bool
     enable_mqtt_broker: bool
     enable_nfs_server: bool
-    default_tune: str = "ai"
+    default_tune: str = "base"
 
 
 @dataclass(frozen=True)
@@ -49,27 +71,47 @@ class AcceleratorLinkSpec:
     min_width: int
 
 
-ACCELERATOR_PERSONAS: frozenset[str] = frozenset(
-    {"billybox", "billybench", "babbagebox", "babbagebench"}
-)
+ACCELERATOR_PERSONAS: frozenset[str] = frozenset({"billybox", "babbagebox"})
 
-ACCELERATOR_IGNORED_PERSONAS: frozenset[str] = frozenset(
-    {"brakerbox", "brakerbench", "thingbox", "thingbench"}
-)
+ACCELERATOR_IGNORED_PERSONAS: frozenset[str] = frozenset({"brakerbox", "thingbox"})
 
 TUNE_ALIASES: dict[str, str] = {
+    "base": "base",
+    "neutral": "base",
+    "none": "base",
+    "stock": "base",
+    "clean": "base",
+    "agnostic": "base",
     "data": "data",
     "datatuned": "data",
-    "ai": "ai",
-    "ml": "ai",
-    "edge-ai": "ai",
-    "edge-ml": "ai",
-    "aituned": "ai",
     "iot": "iot",
+    "iottuned": "iot",
     "edge-iot": "iot",
     "sensor": "iot",
     "mcu": "iot",
-    "iottuned": "iot",
+    "ai": "ai",
+    "aituned": "ai",
+    "ml": "ai",
+    "edge-ai": "ai",
+    "edge-ml": "ai",
+    "ai:auto": "ai",
+    "ai:blackhole": "ai:blackhole",
+    "ai:tenstorrent": "ai:blackhole",
+    "ai:tt": "ai:blackhole",
+    "ai:p150": "ai:blackhole",
+    "ai:p150a": "ai:blackhole",
+    "ai:hailo": "ai:hailo",
+    "ai:hailo8": "ai:hailo",
+    "ai:hailo10": "ai:hailo",
+    "ai:hailo10h": "ai:hailo",
+    "ai:gpu": "ai:gpu",
+    "ai:amd": "ai:gpu",
+    "ai:nvidia": "ai:gpu",
+    "ai:dgpu": "ai:gpu",
+    "ai:native": "ai:native",
+    "ai:onboard": "ai:native",
+    "ai:soc": "ai:native",
+    "ai:npu": "ai:native",
 }
 
 
@@ -87,6 +129,8 @@ SOC_PROFILES: dict[str, SocProfile] = {
         min_width=4,
         thermal_ceiling_c=55.0,
         usb_desc="Rear Teal USB 3.2 Gen1 Ports Negotiated at 5000M SuperSpeed",
+        has_native_npu=True,
+        native_npu_desc="ESWIN EIC7700X Integrated NPU (19.95 TOPS)",
     ),
     "starfive-jh7110": SocProfile(
         slug="starfive-jh7110",
@@ -113,6 +157,8 @@ SOC_PROFILES: dict[str, SocProfile] = {
         min_gt_s=5.0,
         min_width=1,
         thermal_ceiling_c=60.0,
+        has_native_npu=True,
+        native_npu_desc="SpacemiT K1/M1 Integrated AI IME + 256-bit RVV 1.0",
     ),
     "spacemit-k3": SocProfile(
         slug="spacemit-k3",
@@ -126,6 +172,8 @@ SOC_PROFILES: dict[str, SocProfile] = {
         min_gt_s=8.0,
         min_width=2,
         thermal_ceiling_c=60.0,
+        has_native_npu=True,
+        native_npu_desc="SpacemiT K3 Integrated NPU (60 TOPS) + 1024-bit RVV 1.0",
     ),
     "ultrarisc-dp1000": SocProfile(
         slug="ultrarisc-dp1000",
@@ -190,7 +238,9 @@ SOC_PROFILES: dict[str, SocProfile] = {
         has_mmu=False,
         has_pcie=False,
         storage_bus="sdmmc",
-        supported_tunes=("ai", "iot"),
+        supported_tunes=("base", "ai", "ai:native", "iot"),
+        has_native_npu=True,
+        native_npu_desc="Espressif ESP32-P4 PIE AI SIMD Engine",
     ),
     "generic-riscv64": SocProfile(
         slug="generic-riscv64",
@@ -322,22 +372,8 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_nfs_server=True,
         default_tune="data",
     ),
-    "brakerbench": RoleDefaults(
-        stem="brakerbench",
-        enable_postgres=True,
-        enable_mqtt_broker=False,
-        enable_nfs_server=False,
-        default_tune="data",
-    ),
     "babbagebox": RoleDefaults(
         stem="babbagebox",
-        enable_postgres=False,
-        enable_mqtt_broker=False,
-        enable_nfs_server=False,
-        default_tune="ai",
-    ),
-    "babbagebench": RoleDefaults(
-        stem="babbagebench",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
@@ -350,13 +386,6 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_nfs_server=False,
         default_tune="ai",
     ),
-    "billybench": RoleDefaults(
-        stem="billybench",
-        enable_postgres=False,
-        enable_mqtt_broker=False,
-        enable_nfs_server=False,
-        default_tune="ai",
-    ),
     "thingbox": RoleDefaults(
         stem="thingbox",
         enable_postgres=False,
@@ -364,19 +393,12 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_nfs_server=False,
         default_tune="iot",
     ),
-    "thingbench": RoleDefaults(
-        stem="thingbench",
+    "devbox": RoleDefaults(
+        stem="devbox",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
-        default_tune="iot",
-    ),
-    "devbench": RoleDefaults(
-        stem="devbench",
-        enable_postgres=True,
-        enable_mqtt_broker=False,
-        enable_nfs_server=False,
-        default_tune="ai",
+        default_tune="base",
     ),
 }
 
@@ -389,41 +411,67 @@ ROLE_ALIASES: dict[str, str] = {
     "brakerbox": "brakerbox",
     "brakbox": "brakerbox",
     "brx": "brakerbox",
-    "bench": "brakerbench",
-    "databench": "brakerbench",
-    "brakerbench": "brakerbench",
-    "brakbnch": "brakerbench",
-    "brh": "brakerbench",
     "babbagebox": "babbagebox",
     "babbox": "babbagebox",
     "bab": "babbagebox",
     "gpuprod": "babbagebox",
-    "babbagebench": "babbagebench",
-    "babbnch": "babbagebench",
-    "bah": "babbagebench",
-    "gpubench": "babbagebench",
     "billybox": "billybox",
     "blybox": "billybox",
     "byx": "billybox",
     "npuprod": "billybox",
-    "billybench": "billybench",
-    "blybnch": "billybench",
-    "byh": "billybench",
-    "npubench": "billybench",
-    "mlbench": "billybench",
     "thingbox": "thingbox",
     "thgbox": "thingbox",
     "tbx": "thingbox",
     "tbox": "thingbox",
     "iotprod": "thingbox",
-    "thingbench": "thingbench",
-    "thgbnch": "thingbench",
-    "tbh": "thingbench",
-    "tbench": "thingbench",
-    "iotbench": "thingbench",
-    "devbench": "devbench",
-    "devbnch": "devbench",
-    "dev": "devbench",
+    "devbox": "devbox",
+    "dev": "devbox",
+    # Deprecated legacy *bench aliases -> devbox (brownfield upgrade safety)
+    "devbench": "devbox",
+    "devbnch": "devbox",
+    "bench": "devbox",
+    "databench": "devbox",
+    "brakerbench": "devbox",
+    "brakbnch": "devbox",
+    "brh": "devbox",
+    "babbagebench": "devbox",
+    "babbnch": "devbox",
+    "bah": "devbox",
+    "gpubench": "devbox",
+    "billybench": "devbox",
+    "blybnch": "devbox",
+    "byh": "devbox",
+    "npubench": "devbox",
+    "mlbench": "devbox",
+    "thingbench": "devbox",
+    "thgbnch": "devbox",
+    "tbh": "devbox",
+    "tbench": "devbox",
+    "iotbench": "devbox",
+}
+
+LEGACY_ROLE_DEFAULT_TUNES: dict[str, str] = {
+    "bench": "data",
+    "databench": "data",
+    "brakerbench": "data",
+    "brakbnch": "data",
+    "brh": "data",
+    "babbagebench": "ai",
+    "babbnch": "ai",
+    "bah": "ai",
+    "gpubench": "ai",
+    "billybench": "ai",
+    "blybnch": "ai",
+    "byh": "ai",
+    "npubench": "ai",
+    "mlbench": "ai",
+    "thingbench": "iot",
+    "thgbnch": "iot",
+    "tbh": "iot",
+    "tbench": "iot",
+    "iotbench": "iot",
+    "devbench": "base",
+    "devbnch": "base",
 }
 
 # Dedicated AI/NPU PCI vendor IDs always treated as PCIe accelerators.
@@ -437,6 +485,7 @@ DEDICATED_ACCELERATOR_VENDORS: dict[str, str] = {
 GPU_ACCELERATOR_VENDORS: dict[str, str] = {
     "1002": "AMD GPU",
     "10de": "NVIDIA GPU",
+    "8086": "Intel GPU",
 }
 
 ACCELERATOR_PCI_CLASSES: frozenset[str] = frozenset({"0300", "0302", "0380", "0b40", "1200"})
@@ -448,6 +497,7 @@ ACCELERATOR_LINK_SPECS: dict[str, AcceleratorLinkSpec] = {
     "1ac1": AcceleratorLinkSpec(min_gt_s=5.0, min_width=1),
     "1002": AcceleratorLinkSpec(min_gt_s=8.0, min_width=4),
     "10de": AcceleratorLinkSpec(min_gt_s=8.0, min_width=4),
+    "8086": AcceleratorLinkSpec(min_gt_s=8.0, min_width=4),
 }
 
 
@@ -592,7 +642,7 @@ def get_soc_profile(soc_slug: str) -> SocProfile:
 
 
 def normalize_role(raw_role: str | None) -> str | None:
-    """Normalize a BrakerRak role or alias to a canonical role slug, or None if unrecognized."""
+    """Normalize a BrakerRak role or alias to a canonical 5-role slug, or None if unrecognized."""
     if not raw_role:
         return None
     cleaned = raw_role.strip().lower()
@@ -603,33 +653,65 @@ def normalize_role(raw_role: str | None) -> str | None:
     return None
 
 
+def legacy_role_default_tune(raw_role: str | None) -> str | None:
+    """Return implied default tune ONLY for retired legacy *bench aliases, else None."""
+    if not raw_role:
+        return None
+    cleaned = raw_role.strip().lower()
+    return LEGACY_ROLE_DEFAULT_TUNES.get(cleaned)
+
+
+def default_tune_for_role(raw_role: str | None) -> str:
+    """Map canonical or legacy role to default tune (1:1 with brak_role_to_rvdk_tune)."""
+    if not raw_role or not raw_role.strip():
+        return "data"
+    legacy_hint = legacy_role_default_tune(raw_role)
+    if legacy_hint is not None:
+        return legacy_hint
+    canon = normalize_role(raw_role)
+    if canon is not None and canon in ROLE_DEFAULTS:
+        return ROLE_DEFAULTS[canon].default_tune
+    return "data"
+
+
 def normalize_tune(raw_tune: str | None) -> str | None:
-    """Normalize an RVDK DeepTune profile or alias to data | ai | iot, or None if unrecognized."""
+    """Normalize a hierarchical tune profile or alias to one of the 8 canonical tunes, or None."""
     if not raw_tune:
         return None
     cleaned = raw_tune.strip().lower()
     return TUNE_ALIASES.get(cleaned)
 
 
+def split_tune_profile(raw_tune: str | None) -> tuple[str | None, str | None]:
+    """Split a tune token into (base_tune, accel_subtarget), normalizing aliases first."""
+    canon = normalize_tune(raw_tune)
+    if canon is None:
+        return (None, None)
+    if ":" in canon:
+        base, sub = canon.split(":", 1)
+        return (base, sub)
+    return (canon, None)
+
+
 def get_role_defaults(node_role: str) -> RoleDefaults:
-    """Return service enablement, stem, and DeepTune defaults for a node role."""
+    """Return service enablement, stem, and default tune for a canonical or aliased node role."""
     cleaned = normalize_role(node_role) or node_role.strip().lower()
     if cleaned in ROLE_DEFAULTS:
         return ROLE_DEFAULTS[cleaned]
     return RoleDefaults(
         stem="brakerrak",
-        enable_postgres=True,
+        enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
-        default_tune="ai",
+        default_tune="base",
     )
 
 
 def should_ignore_accelerators(node_role: str, tune_profile: str | None = None) -> bool:
-    """Return True when ORT must ignore PCIe accelerators for this role/tune combination.
+    """Return True when ORT must ignore AI accelerators for this role/tune combination.
 
-    Accelerators are always ignored on pure data/IoT personas (brakerbox, brakerbench,
-    thingbox, thingbench) and whenever the effective DeepTune profile is not ``ai``.
+    Accelerators are always ignored on pure data/IoT personas (brakerbox, thingbox)
+    and whenever the effective base tune profile is not ``ai``.
     """
     normalized_role = normalize_role(node_role) or node_role.strip().lower()
     if normalized_role in ACCELERATOR_IGNORED_PERSONAS:
@@ -640,5 +722,6 @@ def should_ignore_accelerators(node_role: str, tune_profile: str | None = None) 
         else None
     )
     if effective_tune is None:
-        effective_tune = get_role_defaults(normalized_role).default_tune
-    return effective_tune != "ai"
+        effective_tune = default_tune_for_role(node_role)
+    base_tune, _ = split_tune_profile(effective_tune)
+    return base_tune != "ai"

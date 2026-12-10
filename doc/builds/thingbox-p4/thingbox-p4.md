@@ -1,6 +1,6 @@
 <div align="center">
 
-# DREW-V Labs ThingBox-P4 / ThingBench-P4
+# DREW-V Labs ThingBox-P4 / DevBox-P4
 
 *Waveshare ESP32-P4-WIFI6-DEV-KIT (`riscv32`) Edge IoT, Telemetry & AI Build*
 
@@ -10,10 +10,10 @@
 
 ## 1. Architectural Overview
 
-[DREW-V Labs](https://github.com/drewv-labs) presents `ThingBox-P4` (`thingbox-p4`) and `ThingBench-P4` (`thingbench-p4`) as the first **`riscv32` (`nommu`)** edge silicon targets integrated into `BrakerRak` and `riscv-data-kit` (`RVDK`). Built around the **Waveshare `ESP32-P4-WIFI6-DEV-KIT`** (`espressif-esp32p4`, target tag `p4`), this build anchors two operational classes on a shared microSD-backed microcontroller topology (`TARGET_ARCH="riscv32"`, `STORAGE_MEDIA="sd"`):
+[DREW-V Labs](https://github.com/drewv-labs) presents `ThingBox-P4` (`thingbox-p4`) and `DevBox-P4` (`devbox-p4`) as the first **`riscv32` (`nommu`)** edge silicon targets integrated into `BrakerRak` and `riscv-data-kit` (`RVDK`). Built around the **Waveshare `ESP32-P4-WIFI6-DEV-KIT`** (`espressif-esp32p4`, target tag `p4`), this build anchors two operational classes on a shared microSD-backed microcontroller topology (`TARGET_ARCH="riscv32"`, `STORAGE_MEDIA="sd"`):
 
-1. **Dedicated IoT / Sensor Personas (`--role thingbox` / `--role thingbench`):** Purpose-built `--tune iot` personas (`thingbox-p4` for production per-unit environmental telemetry and sensor fusion, `thingbench-p4` for isolated dev shelf bring-up) with all heavy server daemons disabled by design.
-2. **Hybrid Development Bench (`--role devbench --target p4`):** Supports both `--tune iot` (low-power tickless telemetry) and `--tune ai` (400 MHz PIE SIMD + PSRAM XIP edge inference). Because `espressif-esp32p4` lacks an MMU and PCIe bus, `forge.sh` automatically clamps `ENABLE_POSTGRES`, `ENABLE_MQTT_BROKER`, `ENABLE_NFS_SERVER`, and `WITH_RAID` to `"false"` with `[SKIP]` diagnostics when defaulted by `--role devbench` (while failing fast if `--with-pg`, `--with-nfs`, `--with-raid`, `--with-mqtt`, or `--with-tailscale` are requested explicitly).
+1. **Dedicated IoT / Sensor Persona (`--role thingbox`):** Purpose-built `--tune iot` persona (`thingbox-p4` for production per-unit environmental telemetry and sensor fusion) with all heavy server daemons disabled by design.
+2. **Unified Development Node (`--role devbox --target p4`):** Supports `--tune base` (clean OS/RTOS baseline), `--tune iot` (low-power tickless telemetry), and `--tune ai` / `--tune ai:native` (400 MHz PIE SIMD + PSRAM XIP edge inference). Because `espressif-esp32p4` lacks an MMU and PCIe bus, `forge.sh` automatically clamps `ENABLE_POSTGRES`, `ENABLE_MQTT_BROKER`, `ENABLE_NFS_SERVER`, and `WITH_RAID` to `"false"` with `[SKIP]` diagnostics when defaulted by `--role devbox` (while failing fast if `--tune data`, PCIe `ai:<blackhole|hailo|gpu>`, `--with-pg`, `--with-nfs`, `--with-raid`, `--with-mqtt`, or `--with-tailscale` are requested explicitly).
 
 Because an RTOS/ESP-IDF `riscv32` target cannot run CPython 3.12 or local Linux `psql`/`nvme` tooling on-device, `BrakerRak` converges `espressif-esp32p4` via **host-staged SD provisioning (`--stage-dir`)** and captures SHA-256 signed ORT/CTD provenance manifests via **host-proxied USB-Serial-JTAG (`303a:1001`)** or staged SD telemetry JSON (`--telemetry-json`).
 
@@ -42,20 +42,20 @@ Format and scaffold a 32 GB microSD card on a Linux or macOS workstation with a 
 
 ```bash
 # Preview partition layout and safety interlocks without writing to disk
-rvdk flash p4 sd /dev/diskX --tune iot --hostname thingbench-p4 --dry-run
+rvdk flash p4 sd /dev/diskX --tune iot --hostname devbox-p4 --dry-run
 
 # Format removable microSD card and stage initial ESP32-P4 RVDK config/Kconfig fragments
-rvdk flash p4 sd /dev/diskX --tune iot --hostname thingbench-p4
+rvdk flash p4 sd /dev/diskX --tune iot --hostname devbox-p4
 
 # CI / offline dry-staging into a local directory (zero block-device writes)
 rvdk flash p4 sd --stage-only /tmp/p4-sd-stage --tune iot --hostname thingbox-p4
 ```
 
-### B. Converging `ThingBox-P4` / `ThingBench-P4`: `--tune iot` vs `--tune ai`
+### B. Converging `ThingBox-P4` / `DevBox-P4`: `--tune iot` vs `--tune ai:native`
 
-Mount the provisioned `RVDK_P4_SD` volume on the host (e.g., `/Volumes/RVDK_P4_SD` on macOS or `/mnt/rvdk_p4_sd` on Linux) and run `brakerrak` in host-staged mode (`--stage-dir`). `forge.sh` atomically writes `<stage-dir>/config/node.env`, skips NVMe `4Kn`/LVM/PG18/MQTT/NFS stages cleanly with `[SKIP]`, and dispatches `rvdk bsp/espressif/esp32p4/forge.sh`, `rvdk bsp/espressif/esp32p4/deeptune.sh`, and `rvdk boards/waveshare/esp32-p4-wifi6/deeptune.sh`:
+Mount the provisioned `RVDK_P4_SD` volume on the host (e.g., `/Volumes/RVDK_P4_SD` on macOS or `/mnt/rvdk_p4_sd` on Linux) and run `brakerrak` in host-staged mode (`--stage-dir`). `forge.sh` atomically writes `<stage-dir>/config/node.env`, skips NVMe `4Kn`/LVM/PG18/MQTT/NFS stages cleanly with `[SKIP]`, and dispatches `rvdk bsp/espressif/esp32p4/forge.sh`, `rvdk bsp/espressif/esp32p4/deeptune.sh`, and `rvdk boards/waveshare/esp32-p4-wifi6/deeptune.sh` automatically on non-`base` tunes:
 
-| Setting / Behavior | `--tune iot` (Default for `thingbox`/`thingbench`) | `--tune ai` (Hybrid `devbench-p4` AI/PIE Mode) |
+| Setting / Behavior | `--tune iot` (Default for `thingbox`) | `--tune ai` / `--tune ai:native` (`devbox-p4` AI/PIE Mode) |
 | :--- | :--- | :--- |
 | **HP Core Clock & PM** | `360 MHz`, `CONFIG_PM_ENABLE=y`, FreeRTOS tickless idle (`1000 Hz`) | `400 MHz` sustained, `CONFIG_PM_ENABLE=n`, `-O2` perf optimization |
 | **PSRAM & L2 Cache** | `200 MHz` PSRAM, BSS in external memory (`CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y`) | `200 MHz` PSRAM + `XIP_FROM_PSRAM`, `256 KB` L2 cache (`128B` line), RTC fast heap |
@@ -63,16 +63,16 @@ Mount the provisioned `RVDK_P4_SD` volume on the host (e.g., `/Volumes/RVDK_P4_S
 | **Peripherals** | `ESP32-C6` Wi-Fi 6 SDIO active; MIPI-CSI/DSI power-gated for minimal thermal floor | `ESP32-C6` SDIO active; MIPI-CSI/DSI enabled for camera/PIE vision pipelines |
 
 ```bash
-# Converge dedicated IoT prod kit / dev bench personas (--tune iot)
-sudo brakerrak --role thingbox --target p4 --deeptune --stage-dir /Volumes/RVDK_P4_SD
-sudo brakerrak --role thingbench --target p4 --deeptune --stage-dir /Volumes/RVDK_P4_SD
+# Converge dedicated IoT prod kit (--tune iot)
+brakerrak --role thingbox --target p4 --stage-dir /Volumes/RVDK_P4_SD
 
-# Converge hybrid DevBench-P4 in low-power telemetry mode (--tune iot) or 400 MHz PIE SIMD mode (--tune ai)
-sudo brakerrak --role devbench --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
-sudo brakerrak --role devbench --target p4 --tune ai --stage-dir /Volumes/RVDK_P4_SD
+# Converge DevBox-P4 in clean baseline (--tune base), telemetry (--tune iot), or 400 MHz PIE SIMD mode (--tune ai:native)
+brakerrak --role devbox --target p4 --stage-dir /Volumes/RVDK_P4_SD
+brakerrak --role devbox --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
+brakerrak --role devbox --target p4 --tune ai:native --stage-dir /Volumes/RVDK_P4_SD
 
 # Verify Pass-2 idempotency ([SKIP] convergence + unchanged staged config digest)
-brakerrak verify --target p4 --role thingbench --tune iot --stage-dir /Volumes/RVDK_P4_SD
+brakerrak verify --target p4 --role devbox --tune iot --stage-dir /Volumes/RVDK_P4_SD
 ```
 
 ---
@@ -83,7 +83,7 @@ Connect the Waveshare `ESP32-P4-WIFI6-DEV-KIT` to a `BrakerRak` host or workstat
 
 ```bash
 # Live host-proxied ORT capture over USB-Serial-JTAG (303a:1001)
-brakerrak ort --target espressif-esp32p4 --role thingbench --serial-port /dev/ttyACM0 --stage day1-post-forge
+brakerrak ort --target espressif-esp32p4 --role devbox --tune iot --serial-port /dev/ttyACM0 --stage day1-post-forge
 
 # Host-proxied ORT capture from a staged SD telemetry payload (macOS / Linux)
 brakerrak ort --target p4 --role thingbox --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json --stage day0-pre-forge

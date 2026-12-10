@@ -402,11 +402,13 @@ if [[ "$QUIET_MODE" == "false" ]]; then
  Usage:
    sudo brakerrak                           # Converge node using /etc/brakerrak/node.env
    sudo brakerrak --role brakerbox          # Converge as BrakerBox Data Broker (PG18 + MQTT + NFSv4)
-   sudo brakerrak --role brakerbench        # Converge as BrakerBench (Isolated PG18)
-   sudo brakerrak --role devbench --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
+   sudo brakerrak --role devbox             # Converge clean base DevBox (hot-swap via --tune)
+   sudo brakerrak --role devbox --tune data # Converge DevBox with PG18 io_uring + data DeepTune
+   sudo brakerrak --role devbox --tune ai   # Converge DevBox with AI DeepTune + lazy accelerator detect
+   sudo brakerrak --role devbox --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
                                             # Stage ESP32-P4 (riscv32/sd) SD convergence on host
-   sudo brakerrak --role thingbench --target p4 --deeptune
-                                            # Converge ESP32-P4 IoT sensor bench (--tune iot)
+   sudo brakerrak --role thingbox --target p4
+                                            # Converge ESP32-P4 ThingBox IoT sensor node (--tune iot)
    sudo brakerrak deeptune                  # Apply role-mapped Kit DeepTune (data | ai | iot)
    sudo brakerrak storage [status|autotune] # Manage Dual-LVM elastic pool (grow-psql, grow-nfs, shrink-nfs)
    sudo brakerrak ort [--stage <tag>]       # Capture read-only ORT & CTD snapshot (incl. --telemetry-json / --serial-port)

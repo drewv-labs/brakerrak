@@ -38,34 +38,46 @@ Powered by 120 Tensix RISC-V compute tiles (600 RV32 baby harts driving 120 AI c
 
 ---
 
-## Dual-Axis Architecture: Roles x Targets
+## Dual-Axis Architecture: Roles x Tunes x Targets
 
-### 1. Role Personas (`src/roles/` & `/etc/brakerrak/node.env`)
+### 1. Canonical Role Personas (`src/roles/` & `/etc/brakerrak/node.env`)
 
-Flip any supported RISC-V node statelessly between production data brokering, discrete GPU/Blackhole AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, isolated microarchitectural benchmarking, or hybrid development via `brakerrak --role <persona> --tune <data|ai|iot>`:
+Flip any supported RISC-V node statelessly between production data brokering, discrete GPU/Blackhole AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, or hot-swappable development & isolated benchmarking via `brakerrak --role <persona> [--tune <profile>]`:
 
-| Role (--role) | RVDK DeepTune | PostgreSQL 18.7 (io_uring) | Mosquitto MQTT (:1883) | NFSv4 Vault Server (ganesha / kernel) | Desc |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **brakerbox** | --tune data | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated lv_nfsvault Btrfs LV when WITH_RAID=false) | Prod Data Broker & NFS Host |
-| **brakerbench** | --tune data | Active (Isolated Benchmark Target) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev BrakerBox Data Bench |
-| **babbagebox** | --tune ai | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | Prod GPU / Blackhole Workhorse + PigeonCannon (synthetic swarm engine) |
-| **babbagebench** | --tune ai | Disabled by Default (--with-pg opt-in; pure GPU/Blackhole isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated GPU / Blackhole Bench |
-| **billybox** | --tune ai | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | Prod Edge NPU Inference Node |
-| **billybench** | --tune ai | Disabled by Default (--with-pg opt-in; pure Edge NPU isolation) | Disabled for Benchmark Isolation | Disabled for Benchmark Isolation | Dev Isolated Edge NPU Bench |
-| **thingbox** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Prod Per-Unit Edge IoT/Sensor Kit |
-| **thingbench** | --tune iot | Disabled (riscv32/sd target) | Disabled | Disabled | Dev Isolated Edge IoT/Sensor Bench |
-| **devbench** | --tune ai / --tune data / --tune iot | Active on riscv64 (Clamped false on riscv32/sd) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default | Dev Hybrid Bench (Hot-Swappable Roles & Tunes) |
+| Role (`--role`) | Default `--tune` | PostgreSQL 18.7 (`io_uring`) | Mosquitto MQTT (`:1883`) | NFSv4 Vault Server (`ganesha` / `kernel`) | CarrierPigeons Role | Purpose |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **brakerbox** | `data` | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated `lv_nfsvault` Btrfs LV when `WITH_RAID=false`) | `pigeoncoop+pigeoneer` | Prod Data Broker & CTD Vault |
+| **babbagebox** | `ai` *(or `ai:<accel>`)* | Disabled by Default (`--with-pg` opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | `pigcan+pigeoneer` | Prod Heavy AI / Discrete Accelerator Workhorse + PigeonCannon |
+| **billybox** | `ai` *(or `ai:<accel>`)* | Disabled by Default (`--with-pg` opt-in; full Edge NPU memory headroom) | Disabled | Disabled | `pigeoneer` | Prod Edge AI / NPU Inference Node |
+| **thingbox** | `iot` | Disabled (`riscv32`/`sd` target) | Disabled | Disabled | `pigeoneer` | Prod Per-Unit Edge IoT/Sensor Kit |
+| **devbox** | `base` *(hot-swappable across all 8 tunes)* | Disabled on `base`/`ai*`/`iot`; **Auto-Enabled under `--tune data`** on `riscv64` (`--with-pg` opt-in elsewhere) | Disabled by Default (`--with-mqtt` opt-in) | Disabled by Default (`--with-nfs` opt-in) | `pigeoneer` | Unified Hot-Swappable Dev, Image-Building & Isolated Benchmark Node |
 
+> **Brownfield Alias Compatibility:** Retired `*bench` role names (`brakerbench`, `babbagebench`, `billybench`, `thingbench`, `devbench`) continue to work transparently as deprecated aliases that map to `--role devbox` paired with their corresponding `--tune` profile (`data`, `ai`, `iot`, or `base`) and atomically upgrade `/etc/brakerrak/node.env` on Pass 2.
 
-### 2. Silicon Targets (`src/soc-drawer/`)
+### 2. Hierarchical `--tune` Profiles (`RVDK_TUNE_PROFILE`)
+
+Workload-specific tuning (`rvdk deeptune`) runs automatically for all non-`base` profiles (pass `--no-deeptune` to suppress during forge). Qualified `ai:<accel>` profiles enforce a strict **pre-flight fail-fast hardware gate** before mutating `/etc/brakerrak/node.env`:
+
+| `--tune` Profile | `rvdk deeptune` Base | Accelerator Sub-Target | Role Compatibility | Behavior |
+| :--- | :--- | :--- | :--- | :--- |
+| **`base`** | *(skipped — agnostic OS)* | *(none)* | `devbox` | Clean, workload-agnostic OS baseline (`devbox` default). Skips DeepTune, accelerator runtimes, and optional NVMe gating when PG/NFS are off. |
+| **`data`** | `--tune data` | *(none)* | `brakerbox`, `devbox` *(riscv64)* | PostgreSQL 18.7 `io_uring` + 4Kn storage-focused DeepTune. Auto-enables PostgreSQL on `devbox` (`riscv64`); ignores AI accelerators. |
+| **`iot`** | `--tune iot` | *(none)* | `thingbox`, `devbox` | Flash/sensor-friendly tickless DeepTune; ignores AI accelerators. |
+| **`ai`** | `--tune ai` | *(lazy auto-detect)* | `babbagebox`, `billybox`, `devbox` | AI OS DeepTune + lazy accelerator detection (`blackhole` -> `hailo` -> `gpu` -> `native`). Warns without aborting forge if no accelerator is seated. |
+| **`ai:blackhole`** | `--tune ai` | `blackhole` | `babbagebox`, `billybox`, `devbox` *(riscv64)* | Explicit Tenstorrent Blackhole (`0x1e52`) tuning + ORT (`ORT-D1_TENSTORRENT_RUNTIME`). **Fails fast** pre-flight if Blackhole PCIe silicon is absent. |
+| **`ai:hailo`** | `--tune ai` | `hailo` | `babbagebox`, `billybox`, `devbox` *(riscv64)* | Explicit Hailo-8/8L/10H (`0x1e60`) tuning (`rvdk mods/hailo`) + ORT (`ORT-D1_HAILO_RUNTIME`). **Fails fast** pre-flight if Hailo PCIe NPU is absent. |
+| **`ai:gpu`** | `--tune ai` | `gpu` | `babbagebox`, `billybox`, `devbox` *(riscv64)* | Explicit discrete PCIe GPU (`0x1002` / `0x10de` / `0x8086` display/3D class) tuning + ORT (`ORT-D1_GPU_RUNTIME`). **Fails fast** pre-flight if no discrete GPU is seated. |
+| **`ai:native`** | `--tune ai` | `native` | `babbagebox`, `billybox`, `devbox` | Explicit onboard/SoC-integrated NPU or vector engine tuning + ORT (`ORT-03_NATIVE_NPU`, `ORT-D1_NATIVE_NPU_RUNTIME`). **Fails fast** pre-flight on SoCs without native AI acceleration. |
+
+### 3. Silicon Targets (`src/soc-drawer/`)
 
 | SoC / Board | Core Complex & Pipeline | ISA Profile & Compiler Flags | Status |
 | :--- | :--- | :--- | :--- |
-| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** ([BrakerBox-P550](./doc/builds/brakerbox-p550.md)) |
-| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** ([BrakerBox-VF2](./doc/builds/brakerbox-vf2.md)) |
-| SpacemiT K1/M1 (OPi RV2 / OPi R2S / Jupiter / BPI-F3 / CM6) | 8x SpacemiT X60 (2-Wide InO @ 1.6–1.8GHz) | RVA22 + 256-bit RVV 1.0 | **Active / Bring-Up** |
+| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz + 19.95 TOPS NPU) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** ([BrakerBox-P550](./doc/builds/brakerbox-p550/brakerbox-p550.md)) |
+| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** ([BrakerBox-VF2](./doc/builds/brakerbox-vf2/brakerbox-vf2.md)) |
+| SpacemiT K1/M1 (OPi RV2 / OPi R2S / Jupiter / BPI-F3 / CM6) | 8x SpacemiT X60 (2-Wide InO @ 1.6–1.8GHz + 2.0 TOPS) | RVA22 + 256-bit RVV 1.0 | **Active / Bring-Up** |
 | UltraRISC UR-DP1000 (Milk-V Titan) | 8x UR-CP100 (4-Wide OoO @ 2.0GHz + PCIe Gen4 x16) | RVA22 + H-Ext 1.0 | **Active / Bring-Up** |
-| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([ThingBox-P4](./doc/builds/thingbox-p4.md)) |
+| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([ThingBox-P4](./doc/builds/thingbox-p4/thingbox-p4.md)) |
 | SpacemiT K3 (Milk-V Jupiter 2 / Firefly AIBOX-K3) | 8x SpacemiT X100 (4-Wide OoO @ 2.4GHz + 60 TOPS) | RVA23 + 1024-bit RVV 1.0 | Planned |
 | SiFive Freedom U740 (HiFive Unmatched Rev B) | 4x SiFive U74 (2-Wide InO @ 1.2GHz + PCIe Gen3 x8) | RVA20 (RV64GC) | Planned |
 | Tenstorrent Atlantis | 8x Tenstorrent Ascalon-X (Wide OoO + PCIe Gen5) | RVA23 + 256-bit RVV 1.0 | Planned |
@@ -76,7 +88,7 @@ Flip any supported RISC-V node statelessly between production data brokering, di
 
 <img src="./doc/assets/sifive-hifive-premier-p550-sn850x-server-layout.png" alt="BrakerBox-P550" width="500"/>
 
-*HiFive Premier P550 1U [BrakerBox-P550](https://github.com/drewv-labs/brakerrak/blob/main/doc/builds/brakerbox-p550.md) build*
+*HiFive Premier P550 1U [BrakerBox-P550](https://github.com/drewv-labs/brakerrak/blob/main/doc/builds/brakerbox-p550/brakerbox-p550.md) build*
 
 </div>
 
@@ -132,42 +144,50 @@ While BrakerRak provides the complete package, devs may only be interested in sp
 
 ### 1. Remote One-Liner Convergence
 
-**BrakerRak's** root `forge.sh` reads `/etc/rvdk/kit.env` (or probes `/proc/device-tree/model`), installs/updates the shared engine at `/usr/local/share/brakerrak/engine`, links `/usr/local/bin/brakerrak` and `/usr/local/bin/rvdk`, generates `/etc/brakerrak/node.env` on Pass 1, and orchestrates the full **RVDK** convergence pipeline (formatting secondary NVMe to `4Kn` with `vg_braker` LVM, converging role-gated PostgreSQL 18.7 / MQTT / NFSv4 services, and applying workload-matched `rvdk deeptune`):
+**BrakerRak's** root `forge.sh` reads `/etc/rvdk/kit.env` (or probes `/proc/device-tree/model`), installs/updates the shared engine at `/usr/local/share/brakerrak/engine`, links `/usr/local/bin/brakerrak` and `/usr/local/bin/rvdk`, validates explicit `--tune ai:<accel>` silicon pre-flight, generates `/etc/brakerrak/node.env` on Pass 1, and orchestrates the full **RVDK** convergence pipeline (formatting secondary NVMe to `4Kn` with `vg_braker` LVM, converging role/tune-gated PostgreSQL 18.7 / MQTT / NFSv4 services, and automatically applying workload-matched `rvdk deeptune` on non-`base` profiles):
 
 ```bash
 # Install the brakerrak CLI & engine without running the convergence forge
 curl -fsSL https://brakerrak.dev/install-cli.sh | sudo bash
 
-# Converge node as a BrakerBox prod data broker (default Pass 1 role: brakerbox, NVMe-only)
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox --deeptune
+# Converge node as a BrakerBox prod data broker (default Pass 1 role: brakerbox, --tune data)
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox
 
-# Converge node as an isolated BrakerBench testbed, BabbageBox GPU workhorse, or hybrid DevBench
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench --deeptune
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role babbagebox --deeptune
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbench --deeptune
+# Converge a clean, workload-agnostic DevBox baseline (--tune base) or isolated PG18 benchmark node (--tune data)
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox --tune data
+
+# Converge BabbageBox / BillyBox / DevBox AI targets (lazy auto-detect or fail-fast explicit accelerator)
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role babbagebox --tune ai:blackhole
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role billybox --tune ai:native
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox --tune ai:hailo
 ```
 
-### 2. Local `/usr/local/bin/brakerrak` Lifecycle & Stateless Persona Flipping
+### 2. Local `/usr/local/bin/brakerrak` Lifecycle & Stateless Persona/Tune Flipping
 
-Once bootstrapped, use `brakerrak` CLI to flip node personas statelessly (e.g., staging a `DevBench-TitanP150A` / `BabbageBench-TitanP150A` bench and flipping it into `BabbageBox-TitanP150A` production), manage live Dual-LVM storage elasticity, apply role-mapped **RVDK DeepTune** profiles, capture signed ORT/CTD hardware snapshots, verify idempotency, run showdowns, or roll back to factory Day-0 state:
+Once bootstrapped, use `brakerrak` CLI to flip node personas or `devbox` tune profiles statelessly (for example, validating a `DevBox` across `--tune base` -> `--tune data` -> `--tune ai:blackhole` before promoting to `BabbageBox`), manage live Dual-LVM storage elasticity, inspect **RVDK DeepTune** state, capture signed ORT/CTD hardware snapshots, verify idempotency, run showdowns, or roll back to factory Day-0 state:
 
 ```bash
-# Re-converge node from /etc/brakerrak/node.env (Pass 2) or flip node persona on the fly
-brakerrak
-brakerrak --role devbench --deeptune
-brakerrak --role babbagebench --deeptune
-brakerrak --role babbagebox --deeptune
-brakerrak --role billybench --deeptune
-brakerrak --role brakerbench --deeptune
-brakerrak --role brakerbox --with-tailscale --ts-ssh
+# Re-converge node from /etc/brakerrak/node.env (Pass 2) or flip DevBox tunes & production personas on the fly
+sudo brakerrak
+sudo brakerrak --role devbox
+sudo brakerrak --role devbox --tune data
+sudo brakerrak --role devbox --tune ai
+sudo brakerrak --role devbox --tune ai:hailo
+sudo brakerrak --role devbox --tune ai:blackhole
+sudo brakerrak --role devbox --tune ai:gpu
+sudo brakerrak --role devbox --tune ai:native
+sudo brakerrak --role babbagebox --tune ai:blackhole
+sudo brakerrak --role billybox --tune ai:native
+sudo brakerrak --role brakerbox --with-tailscale --ts-ssh
 
 # Stage ESP32-P4 (riscv32 / SD) convergence & DeepTune onto mounted FAT32 SD media (RVDK_P4_SD)
-brakerrak --role devbench --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
-brakerrak --role devbench --target p4 --tune ai --stage-dir /Volumes/RVDK_P4_SD
-brakerrak --role thingbench --target p4 --deeptune --stage-dir /Volumes/RVDK_P4_SD
+brakerrak --role thingbox --target p4 --stage-dir /Volumes/RVDK_P4_SD
+brakerrak --role devbox --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
+brakerrak --role devbox --target p4 --tune ai:native --stage-dir /Volumes/RVDK_P4_SD
 
-# Apply or inspect role-aware RVDK DeepTune (`brakerbox`/`brakerbench` -> data, `babbage*`/`billy*`/`devbench` -> ai, `thingbox`/`thingbench` -> iot)
-brakerrak deeptune
+# Apply or inspect role/tune-aware RVDK DeepTune (skips cleanly on `--tune base`)
+sudo brakerrak deeptune
 brakerrak deeptune status
 
 # Inspect or rebalance live vg_braker Dual-LVM extents online (`lv_pgdata` XFS + `lv_nfsvault` Btrfs)
@@ -182,7 +202,7 @@ brakerrak ort --target espressif-esp32p4 --serial-port /dev/ttyACM0 --stage day1
 brakerrak ort --target p4 --telemetry-json /Volumes/RVDK_P4_SD/telemetry/ort.json --stage day0-pre-forge
 
 # Execute the full 5-stage Day-0 -> Day-1 convergence & idempotency verification harness
-brakerrak verify --use-pkg-cache
+sudo brakerrak verify --use-pkg-cache
 
 # Seed the 50M-row torture table, run the cold-cache PG 18.7 sync vs worker vs io_uring showdown, & aggregate PyArrow CTD outputs
 # (Wraps /usr/local/share/brakerrak/engine/src/benchmarks/seed-io-torture.sh, run-iouring-showdown.sh, & analyze_showdown.py)
@@ -191,10 +211,10 @@ brakerrak bench showdown
 brakerrak bench analyze ~/.brakerrak/snapshots/benchmarks/<run_id>
 
 # Roll back NVMe to factory 512e (512B) LBA sectors and scrub PG18/service state (preserving .deb cache)
-brakerrak reset --confirm-destroy --keep-pg-cache
+sudo brakerrak reset --confirm-destroy --keep-pg-cache
 
 # Pull latest RVDK + BrakerRak engines from GitHub
-brakerrak update
+sudo brakerrak update
 ```
 
 ---
@@ -205,7 +225,7 @@ brakerrak update
 
 </div>
 
-On **Pass 1**, `forge.sh` converges the core OS, `4Kn` NVMe (`vg_braker/lv_pgdata` + `vg_braker/lv_nfsvault` on single-NVMe NFS builds), and role-selected services using safe single-NVMe defaults (`WITH_RAID="false"`) and writes `/etc/brakerrak/node.env` (transparently migrating any legacy `~/.brakerrak/node.env`; override with `BRAKERRAK_NODE_ENV`).
+On **Pass 1**, `forge.sh` converges the core OS, `4Kn` NVMe (`vg_braker/lv_pgdata` + `vg_braker/lv_nfsvault` on single-NVMe NFS builds), and role/tune-selected services using safe single-NVMe defaults (`WITH_RAID="false"`) and writes `/etc/brakerrak/node.env` (transparently migrating any legacy `~/.brakerrak/node.env`; override with `BRAKERRAK_NODE_ENV`).
 
 To attach external USB/SATA Btrfs RAID 10 vaults or customize network exports for **Pass 2**, populate `RAID_ARRAYS_JSON` in `/etc/brakerrak/node.env` and re-run `sudo brakerrak`:
 
@@ -271,13 +291,14 @@ Captures a zero-mutation JSON snapshot of factory PCIe link speeds, `512e` NVMe 
 
 Dispatches 
 * `rvdk day0`
-* `rvdk mods/nvme-4kn` (`vg_braker` Dual-LVM or `85%VG`)
-* role-gated `rvdk postgresql` (prebuilt `.tar.zst` or `--force-rebuild-pg` cold compile under `perf stat`), 
+* `rvdk mods/nvme-4kn` (`vg_braker` Dual-LVM or `85%VG`; optional on `devbox` when NVMe is absent and PG/NFS are disabled)
+* role/tune-gated `rvdk postgresql` (prebuilt `.tar.zst` or `--force-rebuild-pg` cold compile under `perf stat`), 
 * optional `rvdk mods`:
   * `mosquitto`
   * `nfs-vault`
   * `btrfs-raid`
-  * `rvdk deeptune`
+  * `rvdk deeptune` (auto-applied on non-`base` tunes; skipped on `base` or `--no-deeptune`)
+  * `hailo` / `tenstorrent` / `gpu` / `native-npu` accelerator runtime hooks (under `ai` / `ai:<accel>`)
 <br>
 
 3. **Stage 2 — Idempotency Verification Pass (`brakerrak forge`):** 
@@ -287,7 +308,7 @@ Re-executes the full pipeline against the live node, asserting `100% [SKIP]` acr
 
 4. **Stage 3 — Post-Forge CTD Provenance (`brakerrak ort --stage day1-post-forge`):** 
 
-Emits a SHA-256 signed JSON manifest (`.json` + redacted `.public.json`) to `~/.brakerrak/snapshots/` verifying `4Kn` block alignment, active `io_uring` backend configuration, `Sv39` HugePage consumption, and tablespace/NFSv4 routing.
+Emits a SHA-256 signed JSON manifest (`.json` + redacted `.public.json`) to `~/.brakerrak/snapshots/` verifying `4Kn` block alignment, active `io_uring` backend configuration, `Sv39` HugePage consumption, accelerator runtime readiness, and tablespace/NFSv4 routing.
 <br>
 
 5. **Option A Rollback (`brakerrak reset --confirm-destroy`):** 

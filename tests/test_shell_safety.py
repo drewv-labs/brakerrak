@@ -13,7 +13,23 @@ from pathlib import Path
 
 import pytest
 
-from brakerrak_ort.profiles import SOC_ALIASES, detect_soc_from_dt_model, resolve_profile
+from brakerrak_ort.env import parse_kv_content
+from brakerrak_ort.profiles import (
+    CANONICAL_TUNES,
+    LEGACY_ROLE_DEFAULT_TUNES,
+    ROLE_ALIASES,
+    ROLE_DEFAULTS,
+    SOC_ALIASES,
+    SOC_PROFILES,
+    TUNE_ALIASES,
+    default_tune_for_role,
+    detect_soc_from_dt_model,
+    legacy_role_default_tune,
+    normalize_role,
+    normalize_tune,
+    resolve_profile,
+    split_tune_profile,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FORGE_SH = REPO_ROOT / "forge.sh"
@@ -386,11 +402,14 @@ printf '%s\\n%s\\n%s\\n' "$parent_direct" "$parent_sub" "$legacy_tf"
 @pytest.mark.parametrize(
     ("role", "expected_tune"),
     [
+        ("devbox", "base"),
+        ("devbench", "base"),
+        ("dev", "base"),
+        ("bench", "data"),
         ("thingbench", "iot"),
         ("thingbox", "iot"),
         ("tbx", "iot"),
         ("tbh", "iot"),
-        ("devbench", "ai"),
         ("brakerbox", "data"),
         ("brakerbench", "data"),
         ("databroker", "data"),
@@ -419,7 +438,7 @@ def test_brak_resolve_silicon_p4_resolves_espressif_esp32p4_and_tag() -> None:
     script = (
         f"source {shlex.quote(str(LIB_COMMON_SH))}\n"
         "brak_resolve_silicon p4\n"
-        'printf "%s|%s|devbench-%s\\n" "$TARGET_BOARD" "$TARGET_TAG" "$TARGET_TAG"\n'
+        'printf "%s|%s|devbox-%s\\n" "$TARGET_BOARD" "$TARGET_TAG" "$TARGET_TAG"\n'
     )
     proc = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", script],
@@ -428,7 +447,7 @@ def test_brak_resolve_silicon_p4_resolves_espressif_esp32p4_and_tag() -> None:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    assert proc.stdout.strip() == "espressif-esp32p4|p4|devbench-p4"
+    assert proc.stdout.strip() == "espressif-esp32p4|p4|devbox-p4"
 
 
 def _extract_shell_functions(script_path: Path, fn_names: Sequence[str]) -> str:
@@ -904,16 +923,20 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
         ("billybench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebox", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebench", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("devbox", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("devbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("brakerbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("databench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("byh", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("bab", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("BillyBench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("billybox", "true", "false", "/dev/nonexistent-nvme0n1", False),
         ("billybench", "false", "true", "/dev/nonexistent-nvme0n1", False),
-        ("brakerbench", "false", "false", "/dev/nonexistent-nvme0n1", False),
+        ("devbox", "true", "false", "/dev/nonexistent-nvme0n1", False),
+        ("devbox", "false", "true", "/dev/nonexistent-nvme0n1", False),
         ("brakerbox", "false", "false", "/dev/nonexistent-nvme0n1", False),
-        ("databench", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("databroker", "false", "false", "/dev/nonexistent-nvme0n1", False),
-        ("devbench", "false", "false", "/dev/nonexistent-nvme0n1", False),
+        ("thingbox", "false", "false", "/dev/nonexistent-nvme0n1", False),
     ],
 )
 def test_accel_nvme_skip_parity_between_forge_and_verify(
@@ -925,11 +948,19 @@ def test_accel_nvme_skip_parity_between_forge_and_verify(
     expected_skip: bool,
 ) -> None:
     forge_helpers = _extract_shell_functions(
-        FORGE_SH, ("_brak_is_accel_persona", "_brak_should_skip_accel_nvme")
+        FORGE_SH,
+        (
+            "_brak_is_optional_nvme_persona",
+            "_brak_should_skip_optional_nvme",
+            "_brak_is_accel_persona",
+            "_brak_should_skip_accel_nvme",
+        ),
     )
     verify_helpers = _extract_shell_functions(
         VERIFY_CONVERGENCE_SH,
         (
+            "_verify_is_optional_nvme_persona",
+            "_verify_is_optional_nvme_skip",
             "_verify_is_accel_persona",
             "_verify_is_accel_nvme_skip",
             "_verify_refresh_node_vars",
@@ -954,12 +985,13 @@ def test_accel_nvme_skip_parity_between_forge_and_verify(
             forge_helpers,
             verify_helpers,
             f"NODE_ENV={shlex.quote(str(node_env))}",
-            'CLI_ROLE="" CLI_TARGET="" CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
+            'CLI_ROLE="" CLI_RAW_ROLE="" CLI_TUNE="" CLI_TARGET=""',
+            'CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
             'CLI_ENABLE_PG="" CLI_ENABLE_NFS="" CLI_ENABLE_MQTT="" CLI_WITH_RAID=""',
             'CLI_MEDIA="" CLI_STAGE_DIR=""',
             "_verify_refresh_node_vars",
-            'f_skip="false"; _brak_should_skip_accel_nvme "$NODE_ROLE" && f_skip="true"',
-            'v_skip="false"; _verify_is_accel_nvme_skip && v_skip="true"',
+            'f_skip="false"; _brak_should_skip_optional_nvme "$NODE_ROLE" && f_skip="true"',
+            'v_skip="false"; _verify_is_optional_nvme_skip && v_skip="true"',
             'alias_skip="false"; _brak_should_skip_accel_nvme '
             f'{shlex.quote(role)} && alias_skip="true"',
             'printf "%s|%s|%s\\n" "$f_skip" "$v_skip" "$alias_skip"',
@@ -1081,7 +1113,7 @@ def test_forge_deeptune_board_slug_parameterization_and_graceful_skip(tmp_path: 
     assert p4.returncode != 0
     assert "Invalid BOARD_SLUG" in p4.stderr
 
-    # 5. Stage 5D inside forge --stage-dir --deeptune honors BOARD_SLUG and skips gracefully
+    # 5. Stage 5D inside forge --stage-dir honors BOARD_SLUG and skips gracefully
     _write_executable(
         rvdk_engine / "bsp" / "espressif" / "esp32p4" / "forge.sh",
         "#!/usr/bin/env bash\nexit 0\n",
@@ -1160,7 +1192,7 @@ def test_forge_rvdk_delegation_deprecation_and_compat_gating(tmp_path: Path) -> 
             helpers,
             'ACTION="forge"',
             'BRAKERRAK_LEGACY_RVDK_COMPAT="true"',
-            'NODE_ROLE="billybench"',
+            'NODE_ROLE="devbox"',
             f"RVDK_BIN={shlex.quote(str(mock_rvdk_deleg))}",
             "_brak_disable_postgresql",
             "_brak_disable_mosquitto",
@@ -1212,7 +1244,7 @@ def test_forge_rvdk_delegation_deprecation_and_compat_gating(tmp_path: Path) -> 
             helpers,
             'ACTION="forge"',
             'BRAKERRAK_LEGACY_RVDK_COMPAT="true"',
-            'NODE_ROLE="billybench"',
+            'NODE_ROLE="devbox"',
             f"RVDK_BIN={shlex.quote(str(mock_rvdk_legacy))}",
             "_brak_disable_mosquitto",
         ]
@@ -1239,7 +1271,7 @@ def test_forge_rvdk_delegation_deprecation_and_compat_gating(tmp_path: Path) -> 
             helpers,
             'ACTION="forge"',
             'BRAKERRAK_LEGACY_RVDK_COMPAT="false"',
-            'NODE_ROLE="billybench"',
+            'NODE_ROLE="devbox"',
             f"RVDK_BIN={shlex.quote(str(mock_rvdk_legacy))}",
             "_brak_disable_mosquitto",
         ]
@@ -1267,13 +1299,19 @@ def _extract_forge_summary_block() -> str:
 
 def test_forge_riscv64_sd_media_summary_distinct_from_esp32p4(tmp_path: Path) -> None:
     forge_helpers = _extract_shell_functions(
-        FORGE_SH, ("_brak_is_accel_persona", "_brak_should_skip_accel_nvme")
+        FORGE_SH,
+        (
+            "_brak_is_optional_nvme_persona",
+            "_brak_should_skip_optional_nvme",
+            "_brak_is_accel_persona",
+            "_brak_should_skip_accel_nvme",
+        ),
     )
     summary_block = _extract_forge_summary_block()
 
     mock_bin = tmp_path / "bin"
     _write_executable(mock_bin / "nproc", "#!/usr/bin/env bash\nprintf '4\\n'\n")
-    _write_executable(mock_bin / "hostname", "#!/usr/bin/env bash\nprintf 'brakerbench-vf2\\n'\n")
+    _write_executable(mock_bin / "hostname", "#!/usr/bin/env bash\nprintf 'devbox-vf2\\n'\n")
     _write_executable(
         mock_bin / "sudo",
         '#!/usr/bin/env bash\nshift 2\nexec "$@"\n',
@@ -1313,8 +1351,8 @@ def test_forge_riscv64_sd_media_summary_distinct_from_esp32p4(tmp_path: Path) ->
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             forge_helpers,
             'TARGET_BOARD="starfive-jh7110" TARGET_ARCH="riscv64" STORAGE_MEDIA="sd"',
-            'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="brakerbench-vf2"',
-            'NODE_ROLE="brakerbench" RVDK_TUNE_PROFILE="data" PIGEON_ROLE="pigeoneer"',
+            'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="devbox-vf2"',
+            'NODE_ROLE="devbox" RVDK_TUNE_PROFILE="data" PIGEON_ROLE="pigeoneer"',
             'ENABLE_POSTGRES="true" ENABLE_NFS_SERVER="false" CLI_WITH_TAILSCALE="false"',
             'NVME_DEV="/dev/nvme0n1" MOUNT_POINT="/mnt/nvme_pgdata"',
             'NFS_MOUNT_POINT="/mnt/nfs_vault" VG_NAME="vg_braker" MQTT_PORT="1883"',
@@ -1332,6 +1370,7 @@ def test_forge_riscv64_sd_media_summary_distinct_from_esp32p4(tmp_path: Path) ->
     )
     assert rv64_proc.returncode == 0, rv64_proc.stderr
     assert "4 Harts" in rv64_proc.stdout
+    assert "Role: devbox | Tune: data" in rv64_proc.stdout
     assert "NVMe LBA Block Sz  : n/a (sd media)" in rv64_proc.stdout
     assert "PG 18 Async I/O    : io_method = io_uring" in rv64_proc.stdout
     assert "2x ESP32-P4 HP Harts" not in rv64_proc.stdout
@@ -1342,8 +1381,8 @@ def test_forge_riscv64_sd_media_summary_distinct_from_esp32p4(tmp_path: Path) ->
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             forge_helpers,
             'TARGET_BOARD="espressif-esp32p4" TARGET_ARCH="riscv32" STORAGE_MEDIA="sd"',
-            'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="thingbench-p4"',
-            'NODE_ROLE="thingbench" RVDK_TUNE_PROFILE="iot" PIGEON_ROLE="pigeoneer"',
+            'CLI_STAGE_DIR="" FORGE_PASS="1" TARGET_HOSTNAME="thingbox-p4"',
+            'NODE_ROLE="thingbox" RVDK_TUNE_PROFILE="iot" PIGEON_ROLE="pigeoneer"',
             'ENABLE_POSTGRES="false" ENABLE_NFS_SERVER="false" CLI_WITH_TAILSCALE="false"',
             'MOUNT_POINT="/mnt/sd"',
             summary_block,
@@ -1366,6 +1405,8 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
     verify_helpers = _extract_shell_functions(
         VERIFY_CONVERGENCE_SH,
         (
+            "_verify_is_optional_nvme_persona",
+            "_verify_is_optional_nvme_skip",
             "_verify_is_accel_persona",
             "_verify_is_accel_nvme_skip",
             "_verify_kernel_has_xfs",
@@ -1399,7 +1440,7 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
 
     node_env = tmp_path / "node.env"
     node_env.write_text(
-        'NODE_ROLE="devbench"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv64"\n',
+        'NODE_ROLE="devbox"\nRVDK_TUNE_PROFILE="data"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv64"\n',
         encoding="utf-8",
     )
 
@@ -1411,7 +1452,8 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             verify_helpers,
             f"NODE_ENV={shlex.quote(str(node_env))}",
-            'CLI_ROLE="devbench" CLI_TARGET="vf2" CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
+            'CLI_ROLE="devbox" CLI_RAW_ROLE="devbox" CLI_TUNE="data" CLI_TARGET="vf2"',
+            'CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
             'CLI_ENABLE_PG="" CLI_ENABLE_NFS="" CLI_ENABLE_MQTT="" CLI_WITH_RAID=""',
             'CLI_MEDIA="sd" CLI_STAGE_DIR="" CLI_TELEMETRY_JSON="" CLI_SERIAL_PORT=""',
             'SKIP_MARKER_COUNT=5 STAGE_SKIP_SUMMARY="stages=1:1,2:1,3:1,4:1,5A:1,5B:1"',
@@ -1419,7 +1461,7 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
         ]
     )
 
-    # 1. riscv64 + --media sd + devbench: MQTT=false, host ORT runs, PG sysid enforced
+    # 1. riscv64 + --media sd + devbox --tune data: MQTT=false, host ORT runs, PG sysid enforced
     ok_script = "\n".join(
         [
             base_vars,
@@ -1442,7 +1484,40 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
     lines = ok_proc.stdout.strip().splitlines()
     assert lines[-1] == "false|false|true|false|7400000000000000001"
 
-    # 2. Mutated PG system_identifier on Pass 2 must fail on riscv64 --media sd
+    # 1b. devbox base tune skips PG system_identifier check
+    base_node_env = tmp_path / "base-node.env"
+    base_node_env.write_text(
+        'NODE_ROLE="devbox"\nRVDK_TUNE_PROFILE="base"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv64"\n',
+        encoding="utf-8",
+    )
+    base_tune_script = "\n".join(
+        [
+            f"source {shlex.quote(str(LIB_COMMON_SH))}",
+            verify_helpers,
+            f"NODE_ENV={shlex.quote(str(base_node_env))}",
+            'CLI_ROLE="devbox" CLI_RAW_ROLE="devbox" CLI_TUNE="" CLI_TARGET="vf2"',
+            'CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
+            'CLI_ENABLE_PG="" CLI_ENABLE_NFS="" CLI_ENABLE_MQTT="" CLI_WITH_RAID=""',
+            'CLI_MEDIA="sd" CLI_STAGE_DIR="" CLI_TELEMETRY_JSON="" CLI_SERIAL_PORT=""',
+            'SKIP_MARKER_COUNT=5 STAGE_SKIP_SUMMARY="stages=1:1,2:1,3:1,4:1,5A:1,5B:1"',
+            "_verify_refresh_node_vars",
+            "_verify_capture_pass1_invariants",
+            "_verify_assert_pass2_invariants",
+            'printf "%s|%s\\n" "$ENABLE_POSTGRES" "$PASS1_PG_SYSID"',
+        ]
+    )
+    base_tune_proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", base_tune_script],
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert base_tune_proc.returncode == 0, base_tune_proc.stderr
+    assert base_tune_proc.stdout.strip().splitlines()[-1] == "false|"
+
+    # 2. Mutated PG system_identifier on Pass 2 must fail on riscv64 --media sd (--tune data)
     drift_script = "\n".join(
         [
             base_vars,
@@ -1465,7 +1540,7 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
     # 3. espressif-esp32p4 MCU target skips host ORT and PG system_identifier
     p4_node_env = tmp_path / "p4-node.env"
     p4_node_env.write_text(
-        'NODE_ROLE="thingbench"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv32"\n',
+        'NODE_ROLE="thingbox"\nSTORAGE_MEDIA="sd"\nTARGET_ARCH="riscv32"\n',
         encoding="utf-8",
     )
     p4_script = "\n".join(
@@ -1473,7 +1548,8 @@ def test_verify_convergence_riscv64_sd_media_enforces_pg_sysid_and_ort(tmp_path:
             f"source {shlex.quote(str(LIB_COMMON_SH))}",
             verify_helpers,
             f"NODE_ENV={shlex.quote(str(p4_node_env))}",
-            'CLI_ROLE="thingbench" CLI_TARGET="p4" CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
+            'CLI_ROLE="thingbox" CLI_RAW_ROLE="thingbox" CLI_TUNE="" CLI_TARGET="p4"',
+            'CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
             'CLI_ENABLE_PG="" CLI_ENABLE_NFS="" CLI_ENABLE_MQTT="" CLI_WITH_RAID=""',
             'CLI_MEDIA="sd" CLI_STAGE_DIR="" CLI_TELEMETRY_JSON="" CLI_SERIAL_PORT=""',
             'SKIP_MARKER_COUNT=5 STAGE_SKIP_SUMMARY="stages=1:0,2:1,3:1,4:1,5A:1,5B:1"',
@@ -1608,7 +1684,7 @@ print_version() {{ :; }}
 run_rvdk() {{ printf '%s\n' "$*"; }}
 TARGET_BOARD="starfive-jh7110"
 ADMIN_USER="operator"
-TARGET_HOSTNAME="billybench-vf2"
+TARGET_HOSTNAME="devbox-vf2"
 APT_UPDATED="false"
 set -- {args_str}
 {parser_match.group(0)}
@@ -1628,7 +1704,7 @@ set -- {args_str}
         "--user",
         "operator",
         "--hostname",
-        "billybench-vf2",
+        "devbox-vf2",
         "--nopasswd",
         *expected_day0_suffix,
     ]
@@ -1960,6 +2036,8 @@ def test_install_cli_sparse_partial_clone_excludes_doc(tmp_path: Path) -> None:
     forge_src = FORGE_SH.read_text(encoding="utf-8")
     assert "!/doc/" in forge_src
     assert "--filter=blob:none" in forge_src
+
+
 def test_brak_resolve_silicon_keeps_target_arch_shell_local(tmp_path: Path) -> None:
     """TARGET_ARCH must NOT be exported: GNU Make injects $(TARGET_ARCH) into COMPILE.c."""
     script = "\n".join(
@@ -2028,36 +2106,53 @@ def test_forge_run_rvdk_sanitizes_make_target_arch_and_targets_pg187(tmp_path: P
 
 
 def test_forge_stage5e_hailo_provisioning_policy_matrix(tmp_path: Path) -> None:
-    """Stage 5E Hailo provisioning must match ORT accelerator persona + tune policy."""
-    should_fn = _extract_shell_functions(FORGE_SH, ("_brak_should_provision_hailo",))
+    """Stage 5E Hailo provisioning must match ORT accelerator persona + hierarchical tune policy."""
+    should_fn = _extract_shell_functions(
+        FORGE_SH,
+        (
+            "_brak_has_hailo_pci",
+            "_brak_should_provision_ai_accel",
+            "_brak_should_provision_hailo",
+        ),
+    )
+    fake_sysfs = tmp_path / "sysfs"
+    hailo_dev = fake_sysfs / "bus" / "pci" / "devices" / "0000:01:00.0"
+    hailo_dev.mkdir(parents=True)
+    (hailo_dev / "vendor").write_text("0x1e60\n", encoding="utf-8")
+    (hailo_dev / "device").write_text("0x2864\n", encoding="utf-8")
+
     cases = [
+        ("devbox", "ai", "", True),
+        ("devbox", "ai:hailo", "", True),
+        ("devbox", "ai:hailo10h", "", True),
+        ("devbox", "ai:blackhole", "", False),
+        ("devbox", "ai:gpu", "", False),
+        ("devbox", "ai:native", "", False),
+        ("devbox", "base", "", False),
+        ("devbox", "data", "", False),
+        ("devbox", "ai", "datatuned", False),
         ("devbench", "ai", "", True),
-        ("devbench", "aituned", "", True),
-        ("devbench", "data", "", False),
-        ("devbench", "ai", "datatuned", False),
-        ("brakerbench", "ai", "ai", False),
         ("brakerbox", "ai", "ai", False),
+        ("billybox", "ai", "", True),
+        ("billybox", "ai:hailo", "", True),
+        ("billybox", "ai:native", "", False),
         ("billybench", "ai", "", True),
         ("babbagebox", "ai", "", True),
         ("babbagebox", "data", "", False),
         ("thingbox", "ai", "ai", False),
-        ("thingbench", "ai", "ai", False),
     ]
     lines = [
         f"source {shlex.quote(str(LIB_COMMON_SH))}",
+        f"export BRAKERRAK_SYSFS_ROOT={shlex.quote(str(fake_sysfs))}",
         'TARGET_BOARD="spacemit-k1"',
         'CLI_STAGE_DIR=""',
-        "_brak_has_hailo_pci() { return 0; }",
         should_fn,
     ]
     for idx, (role, tune, cli_tune, _) in enumerate(cases):
         lines.append(
-            f'NODE_ROLE={shlex.quote(role)} RVDK_TUNE_PROFILE={shlex.quote(tune)} '
-            f'CLI_DEEPTUNE_TUNE={shlex.quote(cli_tune)} '
-            f'bash_res=0; '
-            f'if NODE_ROLE={shlex.quote(role)} RVDK_TUNE_PROFILE={shlex.quote(tune)} '
-            f'CLI_DEEPTUNE_TUNE={shlex.quote(cli_tune)} _brak_should_provision_hailo; then '
-            f'printf "CASE_{idx}=1\n"; else printf "CASE_{idx}=0\n"; fi'
+            f"if NODE_ROLE={shlex.quote(role)} RVDK_TUNE_PROFILE={shlex.quote(tune)} "
+            f"CLI_DEEPTUNE_TUNE={shlex.quote(cli_tune)} _brak_should_provision_hailo; then "
+            f'printf "CASE_{idx}=1\\n"; else printf "CASE_{idx}=0\\n"; fi'
         )
     proc = subprocess.run(
         ["bash", "-euo", "pipefail", "-c", "\n".join(lines)],
@@ -2071,3 +2166,608 @@ def test_forge_stage5e_hailo_provisioning_policy_matrix(tmp_path: Path) -> None:
     for idx, (role, tune, cli_tune, expected) in enumerate(cases):
         want = f"CASE_{idx}={'1' if expected else '0'}"
         assert want in out_lines, f"Mismatch for ({role}, {tune}, {cli_tune}): got {proc.stdout}"
+
+
+def test_role_tune_and_split_parity_between_lib_common_and_profiles(tmp_path: Path) -> None:
+    """100% Bash/Python parity across role aliases, tune aliases, split helpers, and native NPU."""
+    assert set(ROLE_DEFAULTS.keys()) == {
+        "brakerbox",
+        "babbagebox",
+        "billybox",
+        "thingbox",
+        "devbox",
+    }
+    assert set(CANONICAL_TUNES) == {
+        "base",
+        "data",
+        "iot",
+        "ai",
+        "ai:blackhole",
+        "ai:hailo",
+        "ai:gpu",
+        "ai:native",
+    }
+
+    role_inputs = sorted(set(ROLE_ALIASES.keys()) | {"unknown-role", "DEVBOX", "BillyBench"})
+    tune_inputs = sorted(
+        set(TUNE_ALIASES.keys())
+        | set(CANONICAL_TUNES)
+        | {"AI:BLACKHOLE", "AI:HAILO10H", "ai:wormhole", "invalid-tune"}
+    )
+    soc_slugs = sorted(SOC_PROFILES.keys())
+
+    lines = [f"source {shlex.quote(str(LIB_COMMON_SH))}"]
+    for idx, r_in in enumerate(role_inputs):
+        q = shlex.quote(r_in)
+        lines.append(
+            f'printf "ROLE|{idx}|%s|%s|%s\\n" '
+            f'"$(brak_normalize_role {q})" '
+            f'"$(brak_legacy_role_default_tune {q})" '
+            f'"$(brak_role_to_rvdk_tune {q})"'
+        )
+    for idx, t_in in enumerate(tune_inputs):
+        q = shlex.quote(t_in)
+        lines.append(
+            f'printf "TUNE|{idx}|%s|%s|%s\\n" '
+            f'"$(brak_normalize_tune {q})" '
+            f'"$(brak_tune_base {q})" '
+            f'"$(brak_tune_accel {q})"'
+        )
+    for idx, slug in enumerate(soc_slugs):
+        q = shlex.quote(slug)
+        lines.append(
+            f"if brak_soc_has_native_npu {q}; then "
+            f'printf "SOC|{idx}|true\\n"; else printf "SOC|{idx}|false\\n"; fi'
+        )
+
+    proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", "\n".join(lines)],
+        env=_isolated_shell_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+
+    parsed_rows: dict[tuple[str, int], list[str]] = {}
+    for line in proc.stdout.splitlines():
+        parts = line.split("|")
+        parsed_rows[(parts[0], int(parts[1]))] = parts[2:]
+
+    for idx, r_in in enumerate(role_inputs):
+        norm_sh, leg_sh, def_sh = parsed_rows[("ROLE", idx)]
+        assert (norm_sh or None) == normalize_role(r_in), f"normalize_role mismatch for {r_in!r}"
+        assert (leg_sh or None) == legacy_role_default_tune(r_in), (
+            f"legacy_role_default_tune mismatch for {r_in!r}"
+        )
+        assert def_sh == default_tune_for_role(r_in), (
+            f"default_tune_for_role mismatch for {r_in!r}"
+        )
+
+    assert set(LEGACY_ROLE_DEFAULT_TUNES.values()) <= {"base", "data", "ai", "iot"}
+
+    for idx, t_in in enumerate(tune_inputs):
+        norm_t_sh, base_sh, accel_sh = parsed_rows[("TUNE", idx)]
+        py_norm = normalize_tune(t_in)
+        py_base, py_accel = split_tune_profile(t_in)
+        assert (norm_t_sh or None) == py_norm, f"normalize_tune mismatch for {t_in!r}"
+        assert (base_sh or None) == py_base, f"split_tune_profile base mismatch for {t_in!r}"
+        assert (accel_sh or None) == py_accel, f"split_tune_profile accel mismatch for {t_in!r}"
+
+    for idx, slug in enumerate(soc_slugs):
+        (has_npu_sh,) = parsed_rows[("SOC", idx)]
+        assert (has_npu_sh == "true") is SOC_PROFILES[slug].has_native_npu, (
+            f"has_native_npu mismatch for {slug}"
+        )
+
+
+def _populate_pci_dev(
+    sysfs_root: Path,
+    bdf: str,
+    vendor_hex: str,
+    device_hex: str,
+    class_hex: str = "0x120000",
+) -> None:
+    dev_dir = sysfs_root / "bus" / "pci" / "devices" / bdf
+    dev_dir.mkdir(parents=True, exist_ok=True)
+    (dev_dir / "vendor").write_text(f"{vendor_hex}\n", encoding="utf-8")
+    (dev_dir / "device").write_text(f"{device_hex}\n", encoding="utf-8")
+    (dev_dir / "class").write_text(f"{class_hex}\n", encoding="utf-8")
+
+
+def test_hardware_detection_helpers_injectable_sysfs_dev_dt(tmp_path: Path) -> None:
+    """Verify injectable sysfs/dev/DT detection for blackhole, hailo, gpu, native, and priority."""
+
+    def _run_detect(
+        sysfs_root: Path,
+        dev_root: Path,
+        dt_root: Path,
+        subcmd: str,
+    ) -> subprocess.CompletedProcess[str]:
+        env = _isolated_shell_env(tmp_path)
+        env["BRAKERRAK_SYSFS_ROOT"] = str(sysfs_root)
+        env["BRAKERRAK_DEV_ROOT"] = str(dev_root)
+        env["BRAKERRAK_DT_ROOT"] = str(dt_root)
+        script = f"source {shlex.quote(str(LIB_COMMON_SH))}\n{subcmd}\n"
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    empty_sys = tmp_path / "empty_sys"
+    empty_dev = tmp_path / "empty_dev"
+    empty_dt = tmp_path / "empty_dt"
+    empty_sys.mkdir()
+    empty_dev.mkdir()
+    empty_dt.mkdir()
+
+    # 1. Empty hardware tree: PCIe subtargets fail; native passes ONLY on onboard-NPU SoCs
+    for sub in ("blackhole", "hailo", "gpu"):
+        assert (
+            _run_detect(
+                empty_sys,
+                empty_dev,
+                empty_dt,
+                f"brak_detect_ai_accelerator {sub} eswin-eic7700x",
+            ).returncode
+            != 0
+        )
+    for npu_soc in ("eswin-eic7700x", "spacemit-k1", "spacemit-k3", "espressif-esp32p4"):
+        assert (
+            _run_detect(
+                empty_sys,
+                empty_dev,
+                empty_dt,
+                f"brak_detect_ai_accelerator native {npu_soc}",
+            ).returncode
+            == 0
+        )
+    for non_npu_soc in (
+        "starfive-jh7110",
+        "sifive-fu740",
+        "ultrarisc-dp1000",
+        "tenstorrent-atlantis",
+        "generic-riscv64",
+    ):
+        assert (
+            _run_detect(
+                empty_sys,
+                empty_dev,
+                empty_dt,
+                f"brak_detect_ai_accelerator native {non_npu_soc}",
+            ).returncode
+            != 0
+        )
+
+    # 2. Blackhole accepts 0x1e52:0xb140 and rejects legacy Grayskull (0xfaca) / Wormhole (0x401e)
+    sys_wormhole = tmp_path / "sys_wh"
+    _populate_pci_dev(sys_wormhole, "0000:01:00.0", "0x1e52", "0x401e")
+    _populate_pci_dev(sys_wormhole, "0000:02:00.0", "0x1e52", "0xfaca")
+    assert (
+        _run_detect(
+            sys_wormhole,
+            empty_dev,
+            empty_dt,
+            "brak_detect_ai_accelerator blackhole ultrarisc-dp1000",
+        ).returncode
+        != 0
+    )
+    _populate_pci_dev(sys_wormhole, "0000:03:00.0", "0x1e52", "0xb140")
+    assert (
+        _run_detect(
+            sys_wormhole,
+            empty_dev,
+            empty_dt,
+            "brak_detect_ai_accelerator blackhole ultrarisc-dp1000",
+        ).returncode
+        == 0
+    )
+
+    # 3. Discrete GPU requires vendor in {1002, 10de, 8086} AND display/accel PCI class
+    sys_intel_nic = tmp_path / "sys_nic"
+    _populate_pci_dev(sys_intel_nic, "0000:01:00.0", "0x8086", "0x15f3", class_hex="0x020000")
+    assert (
+        _run_detect(
+            sys_intel_nic,
+            empty_dev,
+            empty_dt,
+            "brak_detect_ai_accelerator gpu ultrarisc-dp1000",
+        ).returncode
+        != 0
+    )
+    _populate_pci_dev(sys_intel_nic, "0000:02:00.0", "0x1002", "0x744c", class_hex="0x030000")
+    assert (
+        _run_detect(
+            sys_intel_nic,
+            empty_dev,
+            empty_dt,
+            "brak_detect_ai_accelerator gpu ultrarisc-dp1000",
+        ).returncode
+        == 0
+    )
+
+    # 4. Live device/DT node unlocks native NPU detection on generic-riscv64
+    live_dev = tmp_path / "live_dev"
+    live_dev.mkdir()
+    (live_dev / "npu0").write_text("", encoding="utf-8")
+    assert (
+        _run_detect(
+            empty_sys,
+            live_dev,
+            empty_dt,
+            "brak_detect_ai_accelerator native generic-riscv64",
+        ).returncode
+        == 0
+    )
+
+    # 5. Lazy priority ordering: blackhole -> hailo -> gpu (fallback to native only if no PCIe)
+    sys_all = tmp_path / "sys_all"
+    _populate_pci_dev(sys_all, "0000:01:00.0", "0x10de", "0x2684", class_hex="0x030200")
+    _populate_pci_dev(sys_all, "0000:02:00.0", "0x1e60", "0x45c4", class_hex="0x0b4000")
+    _populate_pci_dev(sys_all, "0000:03:00.0", "0x1e52", "0xb140", class_hex="0x120000")
+    all_res = _run_detect(
+        sys_all,
+        empty_dev,
+        empty_dt,
+        "brak_detect_all_ai_accelerators eswin-eic7700x",
+    )
+    assert all_res.returncode == 0
+    assert all_res.stdout.splitlines() == ["blackhole", "hailo", "gpu"]
+
+    fallback_native = _run_detect(
+        empty_sys,
+        empty_dev,
+        empty_dt,
+        "brak_detect_all_ai_accelerators eswin-eic7700x",
+    )
+    assert fallback_native.returncode == 0
+    assert fallback_native.stdout.splitlines() == ["native"]
+
+    fallback_none = _run_detect(
+        empty_sys,
+        empty_dev,
+        empty_dt,
+        "brak_detect_all_ai_accelerators starfive-jh7110",
+    )
+    assert fallback_none.returncode == 0
+    assert fallback_none.stdout.splitlines() == []
+
+
+def _setup_forge_sandbox(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, str]]:
+    """Create a rootless forge.sh sandbox wired to a mock RVDK engine and isolated paths."""
+    sandbox_dir = tmp_path / "sandbox"
+    sandbox_dir.mkdir(parents=True, exist_ok=True)
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+
+    forge_src = FORGE_SH.read_text(encoding="utf-8")
+    patched = (
+        forge_src.replace(
+            'if [[ $EUID -ne 0 && "$_HAS_STAGE_DIR" != "true" ]]; then',
+            "if false; then",
+            1,
+        )
+        .replace(
+            'BRAKER_DIR="${REAL_HOME}/.brakerrak"',
+            f'BRAKER_DIR="{fake_home}/.brakerrak"',
+            1,
+        )
+        .replace(
+            'brak_write_node_env "$NODE_ENV" "0:${REAL_GRP}" 0640',
+            'brak_write_node_env "$NODE_ENV" "" 0640',
+            1,
+        )
+    )
+    sandbox_forge = _write_executable(sandbox_dir / "forge.sh", patched)
+
+    rvdk_engine = tmp_path / "rvdk-engine"
+    for rel in (
+        "mods/hailo/forge.sh",
+        "mods/blackhole/forge.sh",
+        "bsp/espressif/esp32p4/forge.sh",
+        "bsp/espressif/esp32p4/deeptune.sh",
+    ):
+        _write_executable(rvdk_engine / rel, "#!/usr/bin/env bash\nexit 0\n")
+
+    rvdk_log = tmp_path / "rvdk.calls"
+    mock_rvdk = _write_executable(
+        rvdk_engine / "rvdk",
+        (
+            "#!/usr/bin/env bash\n"
+            'if [[ "${2:-}" == "--help" ]]; then\n'
+            '  printf "Usage: rvdk %s [--disable] [--reclaim-hugepages]\\n" "$1"\n'
+            "  exit 0\n"
+            "fi\n"
+            'if [[ "${1:-}" == "--help" ]]; then\n'
+            '  printf "Usage: rvdk\\n"\n'
+            "  exit 0\n"
+            "fi\n"
+            f'printf "%s\\n" "$*" >> {shlex.quote(str(rvdk_log))}\n'
+        ),
+    )
+
+    mock_bin = tmp_path / "mock_bin"
+    _write_executable(mock_bin / "nproc", "#!/usr/bin/env bash\nprintf '4\\n'\n")
+    _write_executable(mock_bin / "hostname", "#!/usr/bin/env bash\nprintf 'sandbox-node\\n'\n")
+    _write_executable(mock_bin / "mountpoint", "#!/usr/bin/env bash\nexit 1\n")
+    _write_executable(mock_bin / "findmnt", "#!/usr/bin/env bash\nexit 1\n")
+    _write_executable(mock_bin / "vgs", "#!/usr/bin/env bash\nexit 1\n")
+    _write_executable(mock_bin / "psql", "#!/usr/bin/env bash\nprintf 'io_uring\\n'\n")
+    _write_executable(mock_bin / "sudo", '#!/usr/bin/env bash\nshift 2\nexec "$@"\n')
+    _write_executable(
+        mock_bin / "systemctl",
+        (
+            "#!/usr/bin/env bash\n"
+            'if [[ "$1" == "is-active" && "${2:-}" != "--quiet" ]]; then\n'
+            '  printf "inactive\\n"\n'
+            "fi\n"
+            "exit 3\n"
+        ),
+    )
+
+    node_env = tmp_path / "etc_brakerrak" / "node.env"
+    env = _isolated_shell_env(tmp_path)
+    env["HOME"] = str(fake_home)
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["BRAKERRAK_NODE_ENV"] = str(node_env)
+    env["RVDK_BIN"] = str(mock_rvdk)
+    env["RVDK_ENGINE_DIR"] = str(rvdk_engine)
+    env["PATH"] = f"{mock_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+    return sandbox_forge, node_env, rvdk_log, env
+
+
+def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path: Path) -> None:
+    """End-to-end validation of the 5 canonical roles, 8 tunes, fail-fast gate, and tune flips."""
+    sandbox_forge, node_env, rvdk_log, base_env = _setup_forge_sandbox(tmp_path)
+    sysfs_root = tmp_path / "sysfs"
+    dev_root = tmp_path / "dev"
+    dt_root = tmp_path / "dt"
+    sysfs_root.mkdir()
+    dev_root.mkdir()
+    dt_root.mkdir()
+
+    def _reset_hw() -> None:
+        for d in (sysfs_root, dev_root, dt_root):
+            for child in list(d.iterdir()):
+                if child.is_dir():
+                    import shutil
+
+                    shutil.rmtree(child)
+                else:
+                    child.unlink()
+
+    def _run_forge(*args: str) -> subprocess.CompletedProcess[str]:
+        if rvdk_log.exists():
+            rvdk_log.unlink()
+        env = dict(base_env)
+        env["BRAKERRAK_SYSFS_ROOT"] = str(sysfs_root)
+        env["BRAKERRAK_DEV_ROOT"] = str(dev_root)
+        env["BRAKERRAK_DT_ROOT"] = str(dt_root)
+        return subprocess.run(
+            [
+                "bash",
+                str(sandbox_forge),
+                *args,
+                "--nvme-dev",
+                "/dev/nonexistent-nvme0n1",
+            ],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def _calls() -> list[str]:
+        return rvdk_log.read_text(encoding="utf-8").splitlines() if rvdk_log.exists() else []
+
+    # 1. Pre-flight FAIL-FAST on Pass 1: explicit ai:<accel> when hardware absent MUST NOT write
+    #    node.env and MUST NOT invoke rvdk.
+    _reset_hw()
+    for bad_args in (
+        ("--target", "vf2", "--role", "devbox", "--tune", "ai:blackhole"),
+        ("--target", "vf2", "--role", "devbox", "--tune", "ai:hailo"),
+        ("--target", "vf2", "--role", "devbox", "--tune", "ai:gpu"),
+        ("--target", "vf2", "--role", "devbox", "--tune", "ai:native"),
+        ("--target", "titan", "--role", "babbagebox", "--tune", "ai:blackhole"),
+        ("--target", "vf2", "--role", "billybox", "--tune", "ai:native"),
+        # Role-vs-tune mismatch rejections
+        ("--target", "p550", "--role", "brakerbox", "--tune", "ai:blackhole"),
+        ("--target", "p550", "--role", "brakerbox", "--tune", "base"),
+        ("--target", "titan", "--role", "babbagebox", "--tune", "data"),
+        ("--target", "titan", "--role", "babbagebox", "--tune", "base"),
+        ("--target", "p550", "--role", "billybox", "--tune", "iot"),
+        ("--target", "vf2", "--role", "thingbox", "--tune", "ai:hailo"),
+    ):
+        res = _run_forge(*bad_args)
+        assert res.returncode != 0, f"Expected fail-fast for {bad_args}"
+        assert not node_env.exists(), f"node.env must not be created on failure for {bad_args}"
+        assert _calls() == [], f"rvdk must not be invoked on failure for {bad_args}"
+
+    # 2. Row 1: `brakerrak --role devbox` -> base tune, PG/MQTT/NFS false, skips DeepTune & NVMe
+    res_base = _run_forge("--target", "vf2", "--role", "devbox")
+    assert res_base.returncode == 0, res_base.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "devbox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "base"
+    assert cfg["ENABLE_POSTGRES"] == "false"
+    assert cfg["ENABLE_MQTT_BROKER"] == "false"
+    assert cfg["ENABLE_NFS_SERVER"] == "false"
+    assert not any(c.startswith("deeptune") for c in _calls())
+    assert not any(c.startswith("mods/nvme-4kn") for c in _calls())
+    assert not any(c.startswith("postgresql --data-mount") for c in _calls())
+
+    # 3. Row 2 (hot-swap Pass 2 flip base -> data): `brakerrak --role devbox --tune data`
+    res_data = _run_forge("--target", "vf2", "--role", "devbox", "--tune", "data")
+    assert res_data.returncode == 0, res_data.stderr
+    assert "Stateless DevBox Tune Flip: base -> data" in res_data.stdout
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "devbox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "data"
+    assert cfg["ENABLE_POSTGRES"] == "true"
+    calls_data = _calls()
+    assert any(c.startswith("mods/nvme-4kn") for c in calls_data)
+    assert any(c.startswith("postgresql --data-mount") for c in calls_data)
+    assert "deeptune --tune data" in calls_data
+
+    # 4. Pre-flight FAIL-FAST on Pass 2 leaves existing node.env 100% untouched byte-for-byte!
+    saved_bytes = node_env.read_bytes()
+    res_fail_p2 = _run_forge("--target", "vf2", "--role", "devbox", "--tune", "ai:blackhole")
+    assert res_fail_p2.returncode != 0
+    assert node_env.read_bytes() == saved_bytes
+    assert _calls() == []
+
+    # 5. Row 3 (hot-swap Pass 2 flip data -> ai on VF2 with no accel): disables PG, runs rvdk
+    #    deeptune --tune ai, warns & skips Stage 5E cleanly.
+    res_lazy_ai = _run_forge("--target", "vf2", "--role", "devbox", "--tune", "ai")
+    assert res_lazy_ai.returncode == 0, res_lazy_ai.stderr
+    assert "Stateless DevBox Tune Flip: data -> ai" in res_lazy_ai.stdout
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["RVDK_TUNE_PROFILE"] == "ai"
+    assert cfg["ENABLE_POSTGRES"] == "false"
+    calls_lazy_ai = _calls()
+    assert "postgresql --disable" in calls_lazy_ai
+    assert "deeptune --tune ai" in calls_lazy_ai
+    assert "No AI accelerator hardware detected" in res_lazy_ai.stdout
+
+    # 6. Rows 4, 5, 6, 7, 8, 9, 10, 11, 12 happy paths:
+    # Row 4 & 10: Blackhole present -> passes, invokes `rvdk deeptune --tune ai` (never ai:*)
+    _populate_pci_dev(sysfs_root, "0000:01:00.0", "0x1e52", "0xb140", class_hex="0x120000")
+    res_bh = _run_forge("--target", "titan", "--role", "devbox", "--tune", "ai:blackhole")
+    assert res_bh.returncode == 0, res_bh.stderr
+    assert parse_kv_content(node_env.read_text(encoding="utf-8"))["RVDK_TUNE_PROFILE"] == (
+        "ai:blackhole"
+    )
+    assert "deeptune --tune ai" in _calls()
+    assert "mods/blackhole" in _calls()
+    assert not any("ai:blackhole" in c for c in _calls())
+
+    res_bab_bh = _run_forge("--target", "titan", "--role", "babbagebox", "--tune", "ai:blackhole")
+    assert res_bab_bh.returncode == 0, res_bab_bh.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "babbagebox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "ai:blackhole"
+    assert "deeptune --tune ai" in _calls()
+    assert "mods/blackhole" in _calls()
+
+    # Row 11: `babbagebox` lazy `ai`
+    res_bab_lazy = _run_forge("--target", "titan", "--role", "babbagebox")
+    assert res_bab_lazy.returncode == 0, res_bab_lazy.stderr
+    assert "deeptune --tune ai" in _calls()
+
+    # Row 5: `devbox --tune ai:hailo`
+    _reset_hw()
+    _populate_pci_dev(sysfs_root, "0000:01:00.0", "0x1e60", "0x45c4", class_hex="0x0b4000")
+    res_hailo = _run_forge("--target", "rv2", "--role", "devbox", "--tune", "ai:hailo")
+    assert res_hailo.returncode == 0, res_hailo.stderr
+    assert parse_kv_content(node_env.read_text(encoding="utf-8"))["RVDK_TUNE_PROFILE"] == "ai:hailo"
+    assert "deeptune --tune ai" in _calls()
+    assert "mods/hailo --if-present" in _calls()
+
+    # Row 6: `devbox --tune ai:gpu`
+    _reset_hw()
+    _populate_pci_dev(sysfs_root, "0000:01:00.0", "0x1002", "0x744c", class_hex="0x030000")
+    res_gpu = _run_forge("--target", "titan", "--role", "devbox", "--tune", "ai:gpu")
+    assert res_gpu.returncode == 0, res_gpu.stderr
+    assert parse_kv_content(node_env.read_text(encoding="utf-8"))["RVDK_TUNE_PROFILE"] == "ai:gpu"
+    assert "deeptune --tune ai" in _calls()
+    assert "Discrete PCIe GPU verified" in res_gpu.stdout
+
+    # Row 7 & 12: `devbox --tune ai:native` & `billybox --tune ai:native` on EIC7700X (p550)
+    _reset_hw()
+    res_native = _run_forge("--target", "p550", "--role", "devbox", "--tune", "ai:native")
+    assert res_native.returncode == 0, res_native.stderr
+    assert parse_kv_content(node_env.read_text(encoding="utf-8"))["RVDK_TUNE_PROFILE"] == (
+        "ai:native"
+    )
+    assert "deeptune --tune ai" in _calls()
+
+    res_billy_native = _run_forge("--target", "p550", "--role", "billybox", "--tune", "ai:native")
+    assert res_billy_native.returncode == 0, res_billy_native.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "billybox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "ai:native"
+    assert "deeptune --tune ai" in _calls()
+
+    # Row 8: `devbox --tune iot`
+    res_iot = _run_forge("--target", "rv2", "--role", "devbox", "--tune", "iot")
+    assert res_iot.returncode == 0, res_iot.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "devbox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "iot"
+    assert cfg["ENABLE_POSTGRES"] == "false"
+    assert "deeptune --tune iot" in _calls()
+
+    # Row 9: `brakerbox`
+    res_braker = _run_forge("--target", "p550", "--role", "brakerbox")
+    assert res_braker.returncode == 0, res_braker.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "brakerbox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "data"
+    assert cfg["ENABLE_POSTGRES"] == "true"
+    assert cfg["ENABLE_MQTT_BROKER"] == "true"
+    assert cfg["ENABLE_NFS_SERVER"] == "true"
+    assert "deeptune --tune data" in _calls()
+
+    # 7. Brownfield legacy *bench migration (both CLI --role and saved node.env upgrade)
+    node_env.write_text('NODE_ROLE="brakerbench"\n', encoding="utf-8")
+    res_brownfield = _run_forge("--target", "vf2")
+    assert res_brownfield.returncode == 0, res_brownfield.stderr
+    assert "DEPRECATED role 'brakerbench'" in res_brownfield.stderr
+    assert "--role devbox --tune data" in res_brownfield.stderr
+    cfg_bf = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg_bf["NODE_ROLE"] == "devbox"
+    assert cfg_bf["RVDK_TUNE_PROFILE"] == "data"
+    assert cfg_bf["ENABLE_POSTGRES"] == "true"
+
+    node_env.unlink()
+    res_cli_legacy = _run_forge("--target", "vf2", "--role", "billybench")
+    assert res_cli_legacy.returncode == 0, res_cli_legacy.stderr
+    assert "DEPRECATED role 'billybench'" in res_cli_legacy.stderr
+    assert "--role devbox --tune ai" in res_cli_legacy.stderr
+    cfg_leg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg_leg["NODE_ROLE"] == "devbox"
+    assert cfg_leg["RVDK_TUNE_PROFILE"] == "ai"
+    assert cfg_leg["ENABLE_POSTGRES"] == "false"
+
+    # 8. `brakerrak deeptune` subcommand: `--tune base` skips cleanly; `--tune ai:hailo` gates HW
+    if rvdk_log.exists():
+        rvdk_log.unlink()
+    dt_env = dict(base_env)
+    dt_env["BRAKERRAK_SYSFS_ROOT"] = str(sysfs_root)
+    dt_env["BRAKERRAK_DEV_ROOT"] = str(dev_root)
+    dt_env["BRAKERRAK_DT_ROOT"] = str(dt_root)
+    dt_base = subprocess.run(
+        ["bash", str(sandbox_forge), "deeptune", "--target", "vf2", "--tune", "base"],
+        env=dt_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dt_base.returncode == 0, dt_base.stderr
+    assert "[SKIP]" in dt_base.stdout
+    assert _calls() == []
+
+    dt_fail = subprocess.run(
+        ["bash", str(sandbox_forge), "deeptune", "--target", "vf2", "--tune", "ai:hailo"],
+        env=dt_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dt_fail.returncode != 0
+    assert _calls() == []
+
+    _populate_pci_dev(sysfs_root, "0000:01:00.0", "0x1e60", "0x2864", class_hex="0x0b4000")
+    dt_ok = subprocess.run(
+        ["bash", str(sandbox_forge), "deeptune", "--target", "vf2", "--tune", "ai:hailo"],
+        env=dt_env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert dt_ok.returncode == 0, dt_ok.stderr
+    assert _calls() == ["deeptune --tune ai"]

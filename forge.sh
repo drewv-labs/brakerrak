@@ -5,15 +5,15 @@
 #
 # Usage (Remote Curl Bootstrap):
 #   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox --hostname brakerbox-vf2
-#   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbench
+#   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox
 #
 # Usage (Local CLI after bootstrap or install-cli.sh):
-#   sudo brakerrak [forge] [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--deeptune|--tune data|ai|iot] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
-#   sudo brakerrak deeptune [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--tune data|ai|iot]
+#   sudo brakerrak [forge] [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native] [--no-deeptune] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak deeptune [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native]
 #   sudo brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune] [--gb <N>|--mb <N>]
 #   sudo brakerrak ort [--stage day0-pre-forge|day1-post-forge] [--telemetry-json <path>|--serial-port <dev>]
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
-#   sudo brakerrak verify [--role brakerbox|brakerbench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--tune <profile>] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak reset --confirm-destroy [--keep-pg-cache] [--skip-raid-wipe] [--purge-config]
 #   sudo brakerrak update [--force] [--skip-rvdk]
 # ==============================================================================
@@ -59,8 +59,10 @@ Subcommands:
 
 Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4)
-  --role <role>                       brakerbox | brakerbench | babbagebox | babbagebench |
-                                      billybox | billybench | thingbox | thingbench | devbench
+  --role <role>                       brakerbox | babbagebox | billybox | thingbox | devbox
+  --tune <profile>                    base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
+                                      (persists RVDK_TUNE_PROFILE; non-base profiles run RVDK DeepTune automatically)
+  --no-deeptune | --skip-deeptune     Skip automatic RVDK DeepTune during forge (--deeptune accepted for idempotency)
   --media <nvme|sd>                   Override target storage medium (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>                   Host-assisted SD staging root (writes <dir>/config/node.env & ESP32-P4 artifacts)
   --hostname <name>                   Target RFC-1123 node hostname
@@ -76,7 +78,6 @@ Forge Options (all value flags also accept --flag=value):
   --with-mqtt | --no-mqtt             Enable or disable Eclipse Mosquitto broker
   --with-nfs | --no-nfs               Enable or disable NFSv4 vault exports
   --nfs-backend <ganesha|kernel|auto> Select NFSv4 backend (aliases: --nfs-ganesha, --nfs-kernel, --nfs-auto)
-  --deeptune | --tune <data|ai|iot>   Run RVDK DeepTune at end of forge (persists tune profile on --tune)
   --with-tailscale                    Install & configure Tailscale mesh VPN
   --tailscale-up | --tailscale-ssh    Run `tailscale up` / enable Tailscale SSH
   --tailscale-authkey-file <path>     Read Tailscale auth key from a 0600 file (or set TS_AUTHKEY env)
@@ -211,7 +212,7 @@ done
 
 if [[ $EUID -ne 0 && "$_HAS_STAGE_DIR" != "true" ]]; then
     if [[ -n "$SCRIPT_SELF" && -f "$SCRIPT_SELF" ]] && command -v sudo >/dev/null 2>&1; then
-        _BRAK_SUDO_KEEP_ENV="BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_NODE_ENV,BRAKERRAK_TARGET,BRAKERRAK_NO_PROGBAR,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_INSTALL_SHA256,BRAKERRAK_SYSTEM_ENGINE_DIR,BRAKERRAK_SYSTEM_ETC_DIR,BRAKERRAK_SYSTEM_NODE_ENV,BRAKERRAK_LEGACY_RVDK_COMPAT,BOARD_SLUG,NO_PROGBAR,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_BASE_URL,RVDK_INSTALL_SHA256,RVDK_NO_PROGBAR,RVDK_ENV_FILE,APT_UPDATED,TS_AUTHKEY,TERM,COLORTERM,NO_COLOR"
+        _BRAK_SUDO_KEEP_ENV="BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_NODE_ENV,BRAKERRAK_TARGET,BRAKERRAK_NO_PROGBAR,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_INSTALL_SHA256,BRAKERRAK_SYSTEM_ENGINE_DIR,BRAKERRAK_SYSTEM_ETC_DIR,BRAKERRAK_SYSTEM_NODE_ENV,BRAKERRAK_LEGACY_RVDK_COMPAT,BRAKERRAK_SYSFS_ROOT,BRAKERRAK_DEV_ROOT,BRAKERRAK_DT_ROOT,BOARD_SLUG,NO_PROGBAR,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_BASE_URL,RVDK_INSTALL_SHA256,RVDK_NO_PROGBAR,RVDK_ENV_FILE,APT_UPDATED,TS_AUTHKEY,TERM,COLORTERM,NO_COLOR"
         exec sudo --preserve-env="$_BRAK_SUDO_KEEP_ENV" bash "$SCRIPT_SELF" "$@"
     else
         echo "[BRAKERRAK:FATAL] Pipe into 'sudo bash' or 'sudo zsh': curl -fsSL https://brakerrak.dev/forge.sh | sudo bash" >&2
@@ -392,6 +393,30 @@ _brak_resolve_board_slug() {
     export BOARD_SLUG
 }
 
+_brak_is_optional_nvme_persona() {
+    local role="${1:-}"
+    if declare -F brak_normalize_role >/dev/null 2>&1; then
+        local norm=""
+        norm="$(brak_normalize_role "$role")"
+        [[ -n "$norm" ]] && role="$norm"
+    else
+        role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
+    fi
+    case "$role" in
+        billybox|babbagebox|devbox) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+_brak_should_skip_optional_nvme() {
+    local role="${1:-${NODE_ROLE:-}}"
+    local enable_pg="${2:-${ENABLE_POSTGRES:-}}"
+    local enable_nfs="${3:-${ENABLE_NFS_SERVER:-}}"
+    local nvme_dev="${4:-${NVME_DEV:-/dev/nvme0n1}}"
+    _brak_is_optional_nvme_persona "$role" || return 1
+    [[ "$enable_pg" != "true" && "$enable_nfs" != "true" && ! -b "$nvme_dev" ]]
+}
+
 _brak_is_accel_persona() {
     local role="${1:-}"
     if declare -F brak_normalize_role >/dev/null 2>&1; then
@@ -402,7 +427,7 @@ _brak_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|billybench|babbagebox|babbagebench) return 0 ;;
+        billybox|babbagebox|devbox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -687,11 +712,11 @@ _brak_delegate_legacy_pgdg_migration() {
             "$rvdk_cmd" utils/migrate-pgdg.sh
             log_ok "Delegated legacy /opt/drewv-pgdg-riscv64 APT migration to RVDK"
             return 0
-        elif "$rvdk_cmd" --help 2>/dev/null | grep -qE '(^|[[:space:]])migrate-pgdg([[:space:]]|$)'; then
+        elif grep -qE '(^|[[:space:]])migrate-pgdg([[:space:]]|$)' <<< "$("$rvdk_cmd" --help 2>/dev/null || true)"; then
             "$rvdk_cmd" migrate-pgdg
             log_ok "Delegated legacy /opt/drewv-pgdg-riscv64 APT migration to RVDK"
             return 0
-        elif "$rvdk_cmd" postgresql --help 2>/dev/null | grep -qE -- '--migrate-legacy'; then
+        elif grep -qE -- '--migrate-legacy' <<< "$("$rvdk_cmd" postgresql --help 2>/dev/null || true)"; then
             "$rvdk_cmd" postgresql --migrate-legacy
             log_ok "Delegated legacy /opt/drewv-pgdg-riscv64 APT migration to RVDK"
             return 0
@@ -734,7 +759,7 @@ _brak_disable_hugepages() {
             "$rvdk_cmd" utils/reclaim-hugepages.sh
             log_ok "Delegated HugePages disablement to RVDK"
             return 0
-        elif [[ "$mode" != "--reclaim-only" ]] && "$rvdk_cmd" postgresql --help 2>/dev/null | grep -qE -- '--disable'; then
+        elif [[ "$mode" != "--reclaim-only" ]] && grep -qE -- '--disable' <<< "$("$rvdk_cmd" postgresql --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk postgresql --disable
             else
@@ -742,7 +767,7 @@ _brak_disable_hugepages() {
             fi
             log_ok "Delegated PostgreSQL/HugePages disablement to RVDK"
             return 0
-        elif "$rvdk_cmd" postgresql --help 2>/dev/null | grep -qE -- '--reclaim-hugepages'; then
+        elif grep -qE -- '--reclaim-hugepages' <<< "$("$rvdk_cmd" postgresql --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk postgresql --reclaim-hugepages
             else
@@ -750,7 +775,7 @@ _brak_disable_hugepages() {
             fi
             log_ok "Delegated HugePages disablement to RVDK"
             return 0
-        elif "$rvdk_cmd" deeptune --help 2>/dev/null | grep -qE -- '--reclaim-hugepages'; then
+        elif grep -qE -- '--reclaim-hugepages' <<< "$("$rvdk_cmd" deeptune --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk deeptune --reclaim-hugepages
             else
@@ -773,7 +798,7 @@ _brak_disable_postgresql() {
             log_ok "Delegated PostgreSQL disablement to RVDK"
             _brak_disable_hugepages --reclaim-only
             return 0
-        elif "$rvdk_cmd" postgresql --help 2>/dev/null | grep -qE -- '--disable'; then
+        elif grep -qE -- '--disable' <<< "$("$rvdk_cmd" postgresql --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk postgresql --disable
             else
@@ -805,7 +830,7 @@ _brak_cleanup_legacy_mosquitto() {
             "$rvdk_cmd" utils/migrate-mosquitto.sh
             log_ok "Delegated legacy Mosquitto config cleanup to RVDK"
             return 0
-        elif "$rvdk_cmd" mods/mosquitto --help 2>/dev/null | grep -qE -- '--cleanup-legacy'; then
+        elif grep -qE -- '--cleanup-legacy' <<< "$("$rvdk_cmd" mods/mosquitto --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk mods/mosquitto --cleanup-legacy
             else
@@ -831,7 +856,7 @@ _brak_disable_mosquitto() {
             "$rvdk_cmd" utils/disable-mosquitto.sh
             log_ok "Delegated Mosquitto disablement to RVDK"
             return 0
-        elif "$rvdk_cmd" mods/mosquitto --help 2>/dev/null | grep -qE -- '--disable'; then
+        elif grep -qE -- '--disable' <<< "$("$rvdk_cmd" mods/mosquitto --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk mods/mosquitto --disable
             else
@@ -861,7 +886,7 @@ _brak_cleanup_legacy_nfs() {
             "$rvdk_cmd" utils/migrate-nfs.sh
             log_ok "Delegated legacy NFS export cleanup to RVDK"
             return 0
-        elif "$rvdk_cmd" mods/nfs-vault --help 2>/dev/null | grep -qE -- '--cleanup-legacy'; then
+        elif grep -qE -- '--cleanup-legacy' <<< "$("$rvdk_cmd" mods/nfs-vault --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk mods/nfs-vault --cleanup-legacy
             else
@@ -887,7 +912,7 @@ _brak_disable_nfs_server() {
             "$rvdk_cmd" utils/disable-nfs.sh
             log_ok "Delegated NFSv4 disablement to RVDK"
             return 0
-        elif "$rvdk_cmd" mods/nfs-vault --help 2>/dev/null | grep -qE -- '--disable'; then
+        elif grep -qE -- '--disable' <<< "$("$rvdk_cmd" mods/nfs-vault --help 2>/dev/null || true)"; then
             if declare -F run_rvdk >/dev/null 2>&1; then
                 run_rvdk mods/nfs-vault --disable
             else
@@ -929,18 +954,19 @@ case "$ACTION" in
         DT_TARGET="${BRAKERRAK_TARGET:-}"
         DT_STAGE_DIR=""
         DT_EXPLICIT_TUNE=""
+        DT_RESOLVED_TUNE=""
         DT_PASS_ARGS=()
         while [[ $# -gt 0 ]]; do
             case "$1" in
-                --role)    brak_require_arg "$1" "${2:-}"; DT_ROLE="$2"; shift 2 ;;
-                --role=*)  DT_ROLE="${1#*=}"; brak_require_arg "--role" "$DT_ROLE"; shift ;;
-                --target)  brak_require_arg "$1" "${2:-}"; DT_TARGET="$2"; shift 2 ;;
-                --target=*) DT_TARGET="${1#*=}"; brak_require_arg "--target" "$DT_TARGET"; shift ;;
-                --stage-dir) brak_require_arg "$1" "${2:-}"; DT_STAGE_DIR="$2"; shift 2 ;;
+                --role)        brak_require_arg "$1" "${2:-}"; DT_ROLE="$2"; shift 2 ;;
+                --role=*)      DT_ROLE="${1#*=}"; brak_require_arg "--role" "$DT_ROLE"; shift ;;
+                --target)      brak_require_arg "$1" "${2:-}"; DT_TARGET="$2"; shift 2 ;;
+                --target=*)    DT_TARGET="${1#*=}"; brak_require_arg "--target" "$DT_TARGET"; shift ;;
+                --stage-dir)   brak_require_arg "$1" "${2:-}"; DT_STAGE_DIR="$2"; shift 2 ;;
                 --stage-dir=*) DT_STAGE_DIR="${1#*=}"; brak_require_arg "--stage-dir" "$DT_STAGE_DIR"; shift ;;
-                -t|--tune) brak_require_arg "$1" "${2:-}"; DT_EXPLICIT_TUNE="$2"; shift 2 ;;
-                --tune=*)  DT_EXPLICIT_TUNE="${1#*=}"; brak_require_arg "--tune" "$DT_EXPLICIT_TUNE"; shift ;;
-                *)         DT_PASS_ARGS+=("$1"); shift ;;
+                -t|--tune)     brak_require_arg "$1" "${2:-}"; DT_EXPLICIT_TUNE="$2"; shift 2 ;;
+                --tune=*)      DT_EXPLICIT_TUNE="${1#*=}"; brak_require_arg "--tune" "$DT_EXPLICIT_TUNE"; shift ;;
+                *)             DT_PASS_ARGS+=("$1"); shift ;;
             esac
         done
         if [[ -n "$DT_STAGE_DIR" ]]; then
@@ -948,25 +974,36 @@ case "$ACTION" in
             [[ -n "$DT_STAGE_DIR" ]] || log_fatal "Refusing '/' as --stage-dir."
             NODE_ENV="${DT_STAGE_DIR}/config/node.env"
         fi
+        if [[ -n "$DT_ROLE" ]]; then
+            _dt_norm_role="$(brak_normalize_role "$DT_ROLE")"
+            [[ -z "$_dt_norm_role" ]] && log_fatal "Unknown role '${DT_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
+            _dt_legacy_hint="$(brak_legacy_role_default_tune "$DT_ROLE")"
+            if [[ -n "$_dt_legacy_hint" ]]; then
+                if [[ "$_dt_legacy_hint" == "base" ]]; then
+                    log_warn "DEPRECATED role '${DT_ROLE}': use '--role devbox' instead."
+                else
+                    log_warn "DEPRECATED role '${DT_ROLE}': use '--role devbox --tune ${_dt_legacy_hint}' instead."
+                fi
+            fi
+        fi
         if [[ -z "$DT_EXPLICIT_TUNE" ]]; then
             if [[ -z "$DT_ROLE" && -r "$NODE_ENV" ]]; then
                 NODE_ROLE=""
+                RVDK_TUNE_PROFILE=""
                 brak_load_kv_env "$NODE_ENV" NODE_ROLE RVDK_TUNE_PROFILE || true
                 DT_ROLE="$NODE_ROLE"
-                [[ -n "${RVDK_TUNE_PROFILE:-}" ]] && DT_EXPLICIT_TUNE="$(brak_normalize_tune "$RVDK_TUNE_PROFILE")"
+                [[ -n "${RVDK_TUNE_PROFILE:-}" ]] && DT_RESOLVED_TUNE="$(brak_normalize_tune "$RVDK_TUNE_PROFILE")"
             fi
-            if [[ -z "$DT_EXPLICIT_TUNE" ]]; then
-                DT_EXPLICIT_TUNE="$(brak_role_to_rvdk_tune "${DT_ROLE:-brakerbox}")"
+            if [[ -z "$DT_RESOLVED_TUNE" ]]; then
+                DT_RESOLVED_TUNE="$(brak_role_to_rvdk_tune "${DT_ROLE:-brakerbox}")"
             fi
         else
             _norm_dt_tune="$(brak_normalize_tune "$DT_EXPLICIT_TUNE")"
             if [[ -z "$_norm_dt_tune" ]]; then
-                log_fatal "Unknown --tune profile '${DT_EXPLICIT_TUNE}' (expected: data | ai | iot)"
+                log_fatal "Unknown --tune profile '${DT_EXPLICIT_TUNE}' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native)"
             fi
-            DT_EXPLICIT_TUNE="$_norm_dt_tune"
+            DT_RESOLVED_TUNE="$_norm_dt_tune"
         fi
-        RVDK_BIN="$(_brak_resolve_rvdk_cmd || echo "$RVDK_BIN")"
-        [[ -x "$RVDK_BIN" ]] || log_fatal "RVDK CLI not found at '${RVDK_BIN}'."
         if [[ -n "$DT_TARGET" ]] && ! brak_resolve_silicon "$DT_TARGET"; then
             log_fatal "Unknown --target '${DT_TARGET}'."
         elif [[ -z "$DT_TARGET" ]]; then
@@ -976,6 +1013,8 @@ case "$ACTION" in
         _dt_board_script="boards/${BOARD_SLUG}/deeptune.sh"
         for a in ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}; do
             if [[ "$a" == "status" || "$a" == "--status" ]]; then
+                RVDK_BIN="$(_brak_resolve_rvdk_cmd || echo "$RVDK_BIN")"
+                [[ -x "$RVDK_BIN" ]] || log_fatal "RVDK CLI not found at '${RVDK_BIN}'."
                 if [[ "${TARGET_BOARD:-}" == "espressif-esp32p4" || -n "$DT_STAGE_DIR" ]]; then
                     _dt_sargs=()
                     [[ -n "$DT_STAGE_DIR" ]] && _dt_sargs=(--stage-dir "$DT_STAGE_DIR")
@@ -989,17 +1028,42 @@ case "$ACTION" in
                 exec "$RVDK_BIN" deeptune "${DT_PASS_ARGS[@]}"
             fi
         done
+        if [[ -n "$DT_ROLE" && -n "$DT_EXPLICIT_TUNE" ]]; then
+            if ! _dt_val_err="$(brak_validate_role_tune "$DT_ROLE" "$DT_RESOLVED_TUNE" "${TARGET_BOARD:-}" "$DT_STAGE_DIR" 2>&1)"; then
+                log_fatal "$_dt_val_err"
+            fi
+        fi
+        DT_BASE_TUNE="$(brak_tune_base "$DT_RESOLVED_TUNE")"
+        DT_ACCEL_SUB="$(brak_tune_accel "$DT_RESOLVED_TUNE")"
+        if [[ "$DT_BASE_TUNE" == "base" ]]; then
+            log_skip "Base tune active (tune=${DT_RESOLVED_TUNE}); skipping workload-specific RVDK DeepTune (pass --tune data|ai|iot to apply DeepTune)"
+            exit 0
+        fi
+        if [[ "${TARGET_BOARD:-}" == "espressif-esp32p4" || -n "$DT_STAGE_DIR" ]]; then
+            if [[ "$DT_BASE_TUNE" == "data" ]]; then
+                log_fatal "Tune '--tune data' is unsupported on ${TARGET_BOARD:-espressif-esp32p4} (supported tunes: base | iot | ai | ai:native)."
+            fi
+            if [[ -n "$DT_ACCEL_SUB" && "$DT_ACCEL_SUB" != "native" ]]; then
+                log_fatal "PCIe accelerator tune '--tune ${DT_RESOLVED_TUNE}' is unsupported on ${TARGET_BOARD:-espressif-esp32p4} (supported AI tunes: ai | ai:native)."
+            fi
+        elif [[ -n "$DT_ACCEL_SUB" ]]; then
+            if ! brak_detect_ai_accelerator "$DT_ACCEL_SUB" "${TARGET_BOARD:-}"; then
+                log_fatal "$(brak_describe_missing_ai_accelerator "$DT_ACCEL_SUB" "${TARGET_BOARD:-generic-riscv64}")"
+            fi
+        fi
+        RVDK_BIN="$(_brak_resolve_rvdk_cmd || echo "$RVDK_BIN")"
+        [[ -x "$RVDK_BIN" ]] || log_fatal "RVDK CLI not found at '${RVDK_BIN}'."
         if [[ "${TARGET_BOARD:-}" == "espressif-esp32p4" || -n "$DT_STAGE_DIR" ]]; then
             _dt_sargs=()
             [[ -n "$DT_STAGE_DIR" ]] && _dt_sargs=(--stage-dir "$DT_STAGE_DIR")
-            "$RVDK_BIN" bsp/espressif/esp32p4/deeptune.sh --tune "$DT_EXPLICIT_TUNE" ${_dt_sargs[@]+"${_dt_sargs[@]}"} ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}
+            "$RVDK_BIN" bsp/espressif/esp32p4/deeptune.sh --tune "$DT_BASE_TUNE" ${_dt_sargs[@]+"${_dt_sargs[@]}"} ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}
             if _brak_has_rvdk_script "$_dt_board_script"; then
-                exec "$RVDK_BIN" "$_dt_board_script" --tune "$DT_EXPLICIT_TUNE" ${_dt_sargs[@]+"${_dt_sargs[@]}"} ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}
+                exec "$RVDK_BIN" "$_dt_board_script" --tune "$DT_BASE_TUNE" ${_dt_sargs[@]+"${_dt_sargs[@]}"} ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}
             fi
             log_skip "No matching RVDK board script '${_dt_board_script}' (BOARD_SLUG=${BOARD_SLUG}); skipping board-specific DeepTune"
             exit 0
         fi
-        exec "$RVDK_BIN" deeptune --tune "$DT_EXPLICIT_TUNE" ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}
+        exec "$RVDK_BIN" deeptune --tune "$DT_BASE_TUNE" ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}
         ;;
     storage)
         if [[ -r "$NODE_ENV" ]]; then
@@ -1093,7 +1157,7 @@ CLI_ENABLE_PG=""
 CLI_ENABLE_MQTT=""
 CLI_ENABLE_NFS=""
 CLI_NFS_BACKEND=""
-CLI_WITH_DEEPTUNE="false"
+CLI_NO_DEEPTUNE="false"
 CLI_DEEPTUNE_TUNE=""
 CLI_WITH_TAILSCALE="false"
 CLI_TS_AUTHKEY=""
@@ -1261,18 +1325,19 @@ while [[ $# -gt 0 ]]; do
             CLI_TOPOLOGY_OVERRIDE="true"
             shift ;;
         --deeptune|--deep-tune|--with-deeptune)
-            CLI_WITH_DEEPTUNE="true"
+            CLI_NO_DEEPTUNE="false"
+            shift ;;
+        --no-deeptune|--skip-deeptune)
+            CLI_NO_DEEPTUNE="true"
             shift ;;
         --tune|-t)
             brak_require_arg "$1" "${2:-}"
-            CLI_WITH_DEEPTUNE="true"
             CLI_DEEPTUNE_TUNE="$2"
             CLI_TOPOLOGY_OVERRIDE="true"
             shift 2 ;;
         --tune=*)
             CLI_DEEPTUNE_TUNE="${1#*=}"
             brak_require_arg "--tune" "$CLI_DEEPTUNE_TUNE"
-            CLI_WITH_DEEPTUNE="true"
             CLI_TOPOLOGY_OVERRIDE="true"
             shift ;;
         --with-tailscale|--tailscale)
@@ -1450,7 +1515,7 @@ brak_prog_init "Resolving ${TARGET_BOARD} node configuration..."
 log_brak "Silicon Target: ${TARGET_BOARD} (${DT_MODEL}) | Arch: ${TARGET_ARCH} | Media: ${STORAGE_MEDIA} | Action: ${ACTION}"
 
 # ==============================================================================
-# 6. CONFIG RESOLUTION (Pass 1 Template Generation, Pass 2 Load & Role Flipping)
+# 6. CONFIG RESOLUTION (Pass 1 Template Generation, Pass 2 Load, Role & Tune Flipping)
 # ==============================================================================
 if [[ -z "$CLI_STAGE_DIR" ]]; then
     if [[ $EUID -eq 0 ]]; then
@@ -1471,30 +1536,93 @@ if [[ -z "$CLI_STAGE_DIR" && -z "${BRAKERRAK_NODE_ENV:-}" && -n "$FACTORY_USER" 
     log_ok "Adopted Pass 1 node.env from /home/${FACTORY_USER}/.brakerrak/node.env -> ${NODE_ENV}"
 fi
 
-# Ensure LAB_SUBNET starts unset so an explicit LAB_SUBNET="" in node.env is distinguishable
-# from an absent key (${CLI_SUBNET:-${LAB_SUBNET-10.0.0.0/24}}).
-unset LAB_SUBNET
+# Validate explicit --tune fail-fast before reading/mutating node.env
+if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
+    _norm_cli_tune="$(brak_normalize_tune "$CLI_DEEPTUNE_TUNE")"
+    if [[ -z "$_norm_cli_tune" ]]; then
+        log_fatal "Unknown --tune profile '${CLI_DEEPTUNE_TUNE}' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native)"
+    fi
+    CLI_DEEPTUNE_TUNE="$_norm_cli_tune"
+fi
+
+# Ensure LAB_SUBNET, ENABLE_POSTGRES, and RVDK_TUNE_PROFILE start unset so absent keys in node.env
+# are distinguishable from explicit persisted values.
+unset LAB_SUBNET ENABLE_POSTGRES RVDK_TUNE_PROFILE
 
 WRITE_NODE_ENV="false"
+_ROLE_FLIPPED="false"
+_TUNE_FLIPPED="false"
+_HAD_SAVED_ENABLE_PG="false"
+_RAW_SAVED_TUNE=""
+_IMPLIED_LEGACY_TUNE=""
+
 if [[ -f "$NODE_ENV" ]]; then
     FORGE_PASS="2"
     log_brak "Pass 2 Detected: Loading node configuration from ${NODE_ENV}"
     brak_load_kv_env "$NODE_ENV" || log_fatal "Failed to read node configuration: ${NODE_ENV}"
-    SAVED_ROLE="$(brak_normalize_role "${NODE_ROLE:-brakerbox}")"
+    [[ -n "${ENABLE_POSTGRES:-}" ]] && _HAD_SAVED_ENABLE_PG="true"
+    _RAW_SAVED_TUNE="${RVDK_TUNE_PROFILE:-}"
+    _RAW_SAVED_ROLE="${NODE_ROLE:-brakerbox}"
+    _SAVED_LEGACY_HINT="$(brak_legacy_role_default_tune "$_RAW_SAVED_ROLE")"
+
+    SAVED_ROLE="$(brak_normalize_role "$_RAW_SAVED_ROLE")"
     [[ -z "$SAVED_ROLE" ]] && SAVED_ROLE="brakerbox"
     NODE_ROLE="$SAVED_ROLE"
 
+    if [[ -n "$_SAVED_LEGACY_HINT" ]]; then
+        WRITE_NODE_ENV="true"
+        if [[ -z "$CLI_ROLE" ]]; then
+            if [[ "$_SAVED_LEGACY_HINT" == "base" ]]; then
+                log_warn "DEPRECATED role '${_RAW_SAVED_ROLE}' in ${NODE_ENV}: upgrading to canonical '--role devbox'."
+            else
+                log_warn "DEPRECATED role '${_RAW_SAVED_ROLE}' in ${NODE_ENV}: upgrading to canonical '--role devbox --tune ${_SAVED_LEGACY_HINT}'."
+            fi
+        fi
+        if [[ -z "${RVDK_TUNE_PROFILE:-}" ]]; then
+            RVDK_TUNE_PROFILE="$_SAVED_LEGACY_HINT"
+        fi
+    fi
+
+    SAVED_TUNE="$(brak_normalize_tune "${RVDK_TUNE_PROFILE:-}")"
+    if [[ -z "$SAVED_TUNE" ]]; then
+        SAVED_TUNE="$(brak_role_to_rvdk_tune "$_RAW_SAVED_ROLE")"
+    fi
+
     if [[ -n "$CLI_ROLE" ]]; then
         REQUESTED_ROLE="$(brak_normalize_role "$CLI_ROLE")"
-        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
+        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
+        _CLI_LEGACY_HINT="$(brak_legacy_role_default_tune "$CLI_ROLE")"
+        if [[ -n "$_CLI_LEGACY_HINT" ]]; then
+            WRITE_NODE_ENV="true"
+            if [[ "$_CLI_LEGACY_HINT" == "base" ]]; then
+                log_warn "DEPRECATED role '${CLI_ROLE}': migrating to canonical '--role devbox'."
+            else
+                log_warn "DEPRECATED role '${CLI_ROLE}': migrating to canonical '--role devbox --tune ${_CLI_LEGACY_HINT}'."
+            fi
+            if [[ -z "$CLI_DEEPTUNE_TUNE" ]]; then
+                _IMPLIED_LEGACY_TUNE="$_CLI_LEGACY_HINT"
+            fi
+        fi
         if [[ "$REQUESTED_ROLE" != "$SAVED_ROLE" ]]; then
+            _ROLE_FLIPPED="true"
             log_brak "Stateless Persona Flip: ${SAVED_ROLE} -> ${REQUESTED_ROLE}"
             NODE_ROLE="$REQUESTED_ROLE"
             WRITE_NODE_ENV="true"
             unset ENABLE_POSTGRES ENABLE_MQTT_BROKER ENABLE_NFS_SERVER PIGEON_ROLE RVDK_TUNE_PROFILE STORAGE_MEDIA
-            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbench)- ]]; then
+            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbox|devbench)- ]]; then
                 unset TARGET_HOSTNAME
             fi
+        fi
+    fi
+
+    _REQ_DEVBOX_TUNE="${CLI_DEEPTUNE_TUNE:-${_IMPLIED_LEGACY_TUNE:-}}"
+    if [[ "$NODE_ROLE" == "devbox" && "$_ROLE_FLIPPED" != "true" && -n "$_REQ_DEVBOX_TUNE" ]]; then
+        if [[ "$_REQ_DEVBOX_TUNE" != "$SAVED_TUNE" ]]; then
+            _TUNE_FLIPPED="true"
+            log_brak "Stateless DevBox Tune Flip: ${SAVED_TUNE} -> ${_REQ_DEVBOX_TUNE}"
+            unset ENABLE_POSTGRES
+            RVDK_TUNE_PROFILE="$_REQ_DEVBOX_TUNE"
+            WRITE_NODE_ENV="true"
         fi
     fi
 
@@ -1504,14 +1632,50 @@ if [[ -f "$NODE_ENV" ]]; then
 else
     FORGE_PASS="1"
     WRITE_NODE_ENV="true"
-    NODE_ROLE="$(brak_normalize_role "${CLI_ROLE:-brakerbox}")"
-    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | brakerbench | babbagebox | babbagebench | billybox | billybench | thingbox | thingbench | devbench)"
+    _RAW_PASS1_ROLE="${CLI_ROLE:-brakerbox}"
+    NODE_ROLE="$(brak_normalize_role "$_RAW_PASS1_ROLE")"
+    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
+    _PASS1_LEGACY_HINT="$(brak_legacy_role_default_tune "$_RAW_PASS1_ROLE")"
+    if [[ -n "$_PASS1_LEGACY_HINT" ]]; then
+        if [[ "$_PASS1_LEGACY_HINT" == "base" ]]; then
+            log_warn "DEPRECATED role '${_RAW_PASS1_ROLE}': migrating to canonical '--role devbox'."
+        else
+            log_warn "DEPRECATED role '${_RAW_PASS1_ROLE}': migrating to canonical '--role devbox --tune ${_PASS1_LEGACY_HINT}'."
+        fi
+        if [[ -z "$CLI_DEEPTUNE_TUNE" ]]; then
+            _IMPLIED_LEGACY_TUNE="$_PASS1_LEGACY_HINT"
+        fi
+    fi
+fi
+
+if [[ -z "${CLI_DEEPTUNE_TUNE:-}" && -n "${_IMPLIED_LEGACY_TUNE:-}" ]]; then
+    RVDK_TUNE_PROFILE="$_IMPLIED_LEGACY_TUNE"
 fi
 
 ROLE_ENV_FILE="${LOCAL_ROOT}/src/roles/${NODE_ROLE}.env"
 [[ ! -f "$ROLE_ENV_FILE" ]] && log_fatal "Role definition file missing: ${ROLE_ENV_FILE}"
 # shellcheck disable=SC1090
 source "$ROLE_ENV_FILE"
+
+RVDK_TUNE_PROFILE="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-$(brak_role_to_rvdk_tune "$NODE_ROLE")}}"
+_norm_tune="$(brak_normalize_tune "$RVDK_TUNE_PROFILE")"
+if [[ -n "$_norm_tune" ]]; then
+    RVDK_TUNE_PROFILE="$_norm_tune"
+else
+    RVDK_TUNE_PROFILE="$(brak_role_to_rvdk_tune "$NODE_ROLE")"
+fi
+
+# Apply devbox tune-driven ENABLE_POSTGRES default on Pass 1, role flip, tune flip,
+# or brownfield node.env missing ENABLE_POSTGRES (preserving Pass-2 state otherwise).
+if [[ "$NODE_ROLE" == "devbox" && -z "$CLI_ENABLE_PG" ]]; then
+    if [[ "$FORGE_PASS" == "1" || "$_ROLE_FLIPPED" == "true" || "$_TUNE_FLIPPED" == "true" || "$_HAD_SAVED_ENABLE_PG" != "true" ]]; then
+        if [[ "$RVDK_TUNE_PROFILE" == "data" ]]; then
+            ENABLE_POSTGRES="true"
+        else
+            ENABLE_POSTGRES="false"
+        fi
+    fi
+fi
 
 TARGET_HOSTNAME="${CLI_HOSTNAME:-${TARGET_HOSTNAME:-${NODE_ROLE}-${TARGET_TAG}}}"
 TARGET_ARCH="${TARGET_ARCH:-riscv64}"
@@ -1534,17 +1698,24 @@ MQTT_PORT="${MQTT_PORT:-1883}"
 ENABLE_NFS_SERVER="${CLI_ENABLE_NFS:-${ENABLE_NFS_SERVER:-false}}"
 NFS_BACKEND="${CLI_NFS_BACKEND:-${NFS_BACKEND:-ganesha}}"
 PIGEON_ROLE="${PIGEON_ROLE:-pigeoneer}"
-RVDK_TUNE_PROFILE="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-$(brak_role_to_rvdk_tune "$NODE_ROLE")}}"
-_norm_tune="$(brak_normalize_tune "$RVDK_TUNE_PROFILE")"
-if [[ -n "$_norm_tune" ]]; then
-    RVDK_TUNE_PROFILE="$_norm_tune"
-else
-    if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
-        log_fatal "Unknown --tune profile '${CLI_DEEPTUNE_TUNE}' (expected: data | ai | iot)"
-    fi
-    RVDK_TUNE_PROFILE="$(brak_role_to_rvdk_tune "$NODE_ROLE")"
-fi
 SHARE_ORT_SNAPSHOT="${SHARE_ORT_SNAPSHOT:-false}"
+
+# Pre-Flight Role-vs-Tune & Explicit AI Accelerator Hardware Fail-Fast Gate
+# Executes BEFORE persisting /etc/brakerrak/node.env and BEFORE any mutating RVDK stage.
+if ! _role_tune_err="$(brak_validate_role_tune "$NODE_ROLE" "$RVDK_TUNE_PROFILE" "$TARGET_BOARD" "$CLI_STAGE_DIR" 2>&1)"; then
+    log_fatal "$_role_tune_err"
+fi
+RVDK_BASE_TUNE="$(brak_tune_base "$RVDK_TUNE_PROFILE")"
+ACCEL_SUBTARGET="$(brak_tune_accel "$RVDK_TUNE_PROFILE")"
+if [[ -n "$ACCEL_SUBTARGET" ]]; then
+    if [[ "$TARGET_BOARD" == "espressif-esp32p4" || -n "$CLI_STAGE_DIR" ]]; then
+        if [[ "$ACCEL_SUBTARGET" != "native" ]]; then
+            log_fatal "PCIe accelerator tune '--tune ${RVDK_TUNE_PROFILE}' is unsupported on ${TARGET_BOARD:-espressif-esp32p4} (no PCIe bus; supported AI tunes: ai | ai:native)."
+        fi
+    elif ! brak_detect_ai_accelerator "$ACCEL_SUBTARGET" "$TARGET_BOARD"; then
+        log_fatal "$(brak_describe_missing_ai_accelerator "$ACCEL_SUBTARGET" "$TARGET_BOARD")"
+    fi
+fi
 
 if [[ "$TARGET_BOARD" == "espressif-esp32p4" ]]; then
     TARGET_ARCH="riscv32"
@@ -1577,7 +1748,7 @@ case "$NFS_BACKEND" in
         ;;
 esac
 
-# Upgrade legacy node.env schemas atomically if required keys are missing or use deprecated 'ml'
+# Upgrade legacy node.env schemas atomically if required keys are missing or use non-canonical tune aliases
 if [[ "$WRITE_NODE_ENV" != "true" && -f "$NODE_ENV" ]]; then
     if ! grep -q '^NFS_MOUNT_POINT=' "$NODE_ENV" 2>/dev/null \
        || ! grep -q '^NFS_BACKEND=' "$NODE_ENV" 2>/dev/null \
@@ -1585,7 +1756,7 @@ if [[ "$WRITE_NODE_ENV" != "true" && -f "$NODE_ENV" ]]; then
        || ! grep -q '^RVDK_TUNE_PROFILE=' "$NODE_ENV" 2>/dev/null \
        || ! grep -q '^TARGET_ARCH=' "$NODE_ENV" 2>/dev/null \
        || ! grep -q '^STORAGE_MEDIA=' "$NODE_ENV" 2>/dev/null \
-       || grep -qE '^RVDK_TUNE_PROFILE=["'\'']?ml["'\'']?$' "$NODE_ENV" 2>/dev/null; then
+       || [[ "${_RAW_SAVED_TUNE:-}" != "$RVDK_TUNE_PROFILE" ]]; then
         WRITE_NODE_ENV="true"
     fi
 fi
@@ -1597,7 +1768,7 @@ if [[ "$WRITE_NODE_ENV" == "true" ]]; then
     else
         brak_write_node_env "$NODE_ENV" "0:${REAL_GRP}" 0640
     fi
-    log_ok "Persisted node configuration (${NODE_ROLE} -> ${TARGET_HOSTNAME}): ${NODE_ENV}"
+    log_ok "Persisted node configuration (${NODE_ROLE} [${RVDK_TUNE_PROFILE}] -> ${TARGET_HOSTNAME}): ${NODE_ENV}"
 fi
 
 export BRAKERRAK_NODE_ENV="$NODE_ENV"
@@ -1649,10 +1820,10 @@ if [[ "$TARGET_BOARD" == "espressif-esp32p4" || "$STORAGE_MEDIA" == "sd" || -n "
     brak_prog 35 "Stage 2/7: SD Media Target (Skipping 4Kn NVMe LVM)" 100 "mods/nvme-4kn skipped"
     log_step "2. NVMe 4Kn LVM Provisioning Skipped (${TARGET_BOARD} / media=${STORAGE_MEDIA})"
     log_skip "SD media target (${TARGET_BOARD}); skipping 4Kn NVMe LVM stage"
-elif _brak_should_skip_accel_nvme "$NODE_ROLE" "$ENABLE_POSTGRES" "$ENABLE_NFS_SERVER" "$NVME_DEV"; then
-    brak_prog 35 "Stage 2/7: Accelerator-Only Target (Skipping 4Kn NVMe LVM)" 100 "mods/nvme-4kn skipped"
+elif _brak_should_skip_optional_nvme "$NODE_ROLE" "$ENABLE_POSTGRES" "$ENABLE_NFS_SERVER" "$NVME_DEV"; then
+    brak_prog 35 "Stage 2/7: Optional-NVMe Target (Skipping 4Kn NVMe LVM)" 100 "mods/nvme-4kn skipped"
     log_step "2. NVMe 4Kn LVM Provisioning Skipped (${NODE_ROLE} without ${NVME_DEV})"
-    log_skip "Accelerator-only persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipping 4Kn NVMe LVM stage"
+    log_skip "Optional-NVMe persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipping 4Kn NVMe LVM stage"
 else
     NVME_FLAGS=(--device "$NVME_DEV" --mount "$MOUNT_POINT" --vg "$VG_NAME" --lv "$LV_NAME" --label "$FS_LABEL")
     USE_DUAL_NFS_LV="false"
@@ -1762,61 +1933,137 @@ if [[ "$CLI_WITH_TAILSCALE" == "true" ]]; then
     fi
 fi
 
-if [[ "$CLI_WITH_DEEPTUNE" == "true" ]]; then
-    RESOLVED_TUNE="${CLI_DEEPTUNE_TUNE:-$RVDK_TUNE_PROFILE}"
-    _norm_rt="$(brak_normalize_tune "$RESOLVED_TUNE")"
-    RESOLVED_TUNE="${_norm_rt:-data}"
-    brak_prog 93 "Stage 5D: Silicon & OS Extreme DeepTune (--tune ${RESOLVED_TUNE})" 0 "Launching rvdk deeptune --tune ${RESOLVED_TUNE}..."
-    log_step "5D. RVDK Silicon & OS Extreme DeepTune (Role: ${NODE_ROLE} -> --tune ${RESOLVED_TUNE})"
+# Stage 5D: Automatic RVDK DeepTune for all non-`base` profiles (unless --no-deeptune)
+if [[ "$CLI_NO_DEEPTUNE" == "true" ]]; then
+    brak_prog 93 "Stage 5D: RVDK DeepTune Skipped (--no-deeptune)" 100 "deeptune skipped"
+    log_step "5D. RVDK Silicon & OS DeepTune Skipped (--no-deeptune)"
+    log_skip "DeepTune skipped via --no-deeptune"
+elif [[ "$RVDK_BASE_TUNE" == "base" ]]; then
+    brak_prog 93 "Stage 5D: RVDK DeepTune Skipped (tune=base)" 100 "base tune active"
+    log_step "5D. RVDK Silicon & OS DeepTune Skipped (Role: ${NODE_ROLE} | Tune: ${RVDK_TUNE_PROFILE})"
+    log_skip "Base tune active (role=${NODE_ROLE}); skipping workload-specific RVDK DeepTune"
+else
+    brak_prog 93 "Stage 5D: Silicon & OS Extreme DeepTune (--tune ${RVDK_BASE_TUNE})" 0 "Launching rvdk deeptune --tune ${RVDK_BASE_TUNE}..."
+    log_step "5D. RVDK Silicon & OS Extreme DeepTune (Role: ${NODE_ROLE} | Tune: ${RVDK_TUNE_PROFILE} -> rvdk --tune ${RVDK_BASE_TUNE})"
     if [[ "$TARGET_BOARD" == "espressif-esp32p4" ]]; then
         _brak_resolve_board_slug
         _dt_stage_args=()
         [[ -n "$CLI_STAGE_DIR" ]] && _dt_stage_args=(--stage-dir "$CLI_STAGE_DIR")
-        run_rvdk bsp/espressif/esp32p4/deeptune.sh --tune "$RESOLVED_TUNE" ${_dt_stage_args[@]+"${_dt_stage_args[@]}"}
+        run_rvdk bsp/espressif/esp32p4/deeptune.sh --tune "$RVDK_BASE_TUNE" ${_dt_stage_args[@]+"${_dt_stage_args[@]}"}
         _dt_board_script="boards/${BOARD_SLUG}/deeptune.sh"
         if _brak_has_rvdk_script "$_dt_board_script"; then
-            run_rvdk "$_dt_board_script" --tune "$RESOLVED_TUNE" ${_dt_stage_args[@]+"${_dt_stage_args[@]}"}
+            run_rvdk "$_dt_board_script" --tune "$RVDK_BASE_TUNE" ${_dt_stage_args[@]+"${_dt_stage_args[@]}"}
         else
             log_skip "No matching RVDK board script '${_dt_board_script}' (BOARD_SLUG=${BOARD_SLUG}); skipping board-specific DeepTune"
         fi
     else
-        run_rvdk deeptune --tune "$RESOLVED_TUNE"
+        run_rvdk deeptune --tune "$RVDK_BASE_TUNE"
     fi
 fi
 
 _brak_has_hailo_pci() {
-    local _dev _v
-    for _dev in /sys/bus/pci/devices/*; do
-        [[ -r "${_dev}/vendor" ]] || continue
-        _v="$(tr '[:upper:]' '[:lower:]' < "${_dev}/vendor" 2>/dev/null || true)"
-        [[ "$_v" == "0x1e60" ]] && return 0
-    done
-    return 1
+    brak_detect_ai_accelerator "hailo" "${TARGET_BOARD:-}"
+}
+
+_brak_should_provision_ai_accel() {
+    [[ "${TARGET_BOARD:-}" == "espressif-esp32p4" || -n "${CLI_STAGE_DIR:-}" ]] && return 1
+    local _canon_role=""
+    _canon_role="$(brak_normalize_role "${NODE_ROLE:-}")"
+    case "$_canon_role" in
+        ""|brakerbox|thingbox) return 1 ;;
+    esac
+    local _raw_tune="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}"
+    if [[ -z "$_raw_tune" ]]; then
+        _raw_tune="$(brak_role_to_rvdk_tune "${NODE_ROLE:-}")"
+    fi
+    local _base_tune=""
+    _base_tune="$(brak_tune_base "$_raw_tune")"
+    [[ "$_base_tune" == "ai" ]]
 }
 
 _brak_should_provision_hailo() {
-    [[ "$TARGET_BOARD" == "espressif-esp32p4" || -n "$CLI_STAGE_DIR" ]] && return 1
-    local _role_lc=""
-    _role_lc="$(tr '[:upper:]' '[:lower:]' <<< "${NODE_ROLE:-}")"
-    case "$_role_lc" in
-        brakerbox|brakerbench|thingbox|thingbench) return 1 ;;
-    esac
-    local _eff_tune=""
-    _eff_tune="$(brak_normalize_tune "${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}")"
-    [[ "$_eff_tune" == "ai" ]] || return 1
+    _brak_should_provision_ai_accel || return 1
+    local _raw_tune="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}"
+    local _sub=""
+    _sub="$(brak_tune_accel "$_raw_tune")"
+    if [[ -n "$_sub" && "$_sub" != "hailo" ]]; then
+        return 1
+    fi
     _brak_has_hailo_pci
 }
 
-if _brak_should_provision_hailo; then
-    _hailo_eff_tune="$(brak_normalize_tune "${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}")"
-    if _brak_has_rvdk_script "mods/hailo/forge.sh"; then
-        brak_prog 94 "Stage 5E: Hailo NPU Runtime (mods/hailo)" 0 "Launching rvdk mods/hailo --if-present..."
-        log_step "5E. RVDK Hailo NPU Runtime (Role: ${NODE_ROLE} | Tune: ${_hailo_eff_tune:-ai})"
-        run_rvdk mods/hailo --if-present
-    else
-        log_warn "Hailo PCIe NPU detected (0x1e60), but installed RVDK lacks mods/hailo/forge.sh; update RVDK to provision Hailo runtime."
+_brak_dispatch_stage5e() {
+    if ! _brak_should_provision_ai_accel; then
+        brak_prog 94 "Stage 5E: AI Accelerator Runtime Skipped (${RVDK_TUNE_PROFILE})" 100 "Stage 5E skipped"
+        log_step "5E. AI Accelerator Runtime Provisioning Skipped (Role: ${NODE_ROLE} | Tune: ${RVDK_TUNE_PROFILE})"
+        log_skip "AI accelerator runtime provisioning skipped (role=${NODE_ROLE}, tune=${RVDK_TUNE_PROFILE})"
+        return 0
     fi
-fi
+
+    local _eff_tune="" _accel_sub=""
+    _eff_tune="$(brak_normalize_tune "${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-ai}}")"
+    [[ -z "$_eff_tune" ]] && _eff_tune="ai"
+    _accel_sub="$(brak_tune_accel "$_eff_tune")"
+
+    local -a _targets=()
+    if [[ -n "$_accel_sub" ]]; then
+        _targets=("$_accel_sub")
+    else
+        local _detected_line=""
+        while IFS= read -r _detected_line; do
+            [[ -n "$_detected_line" ]] && _targets+=("$_detected_line")
+        done < <(brak_detect_all_ai_accelerators "${TARGET_BOARD:-}")
+    fi
+
+    if (( ${#_targets[@]} == 0 )); then
+        brak_prog 94 "Stage 5E: AI Accelerator Runtime Skipped (None Detected)" 100 "No PCIe or onboard AI accelerator found"
+        log_step "5E. AI Accelerator Runtime Provisioning (Role: ${NODE_ROLE} | Tune: ${_eff_tune})"
+        log_warn "Lazy '--tune ai' active on ${TARGET_BOARD:-node}, but no PCIe (Blackhole/Hailo/GPU) or onboard native NPU was detected."
+        log_skip "No AI accelerator hardware detected; skipping Stage 5E runtime provisioning"
+        return 0
+    fi
+
+    brak_prog 94 "Stage 5E: AI Accelerator Runtime (${_targets[*]})" 0 "Dispatching AI accelerator hooks..."
+    log_step "5E. AI Accelerator Runtime Provisioning (Role: ${NODE_ROLE} | Tune: ${_eff_tune} | Targets: ${_targets[*]})"
+
+    local _t
+    for _t in "${_targets[@]}"; do
+        case "$_t" in
+            hailo)
+                if _brak_has_rvdk_script "mods/hailo/forge.sh"; then
+                    run_rvdk mods/hailo --if-present
+                else
+                    log_warn "Hailo PCIe NPU detected (0x1e60), but installed RVDK lacks mods/hailo/forge.sh; update RVDK to provision Hailo runtime."
+                fi
+                ;;
+            blackhole)
+                if _brak_has_rvdk_script "mods/blackhole/forge.sh"; then
+                    run_rvdk mods/blackhole
+                elif _brak_has_rvdk_script "mods/tenstorrent/forge.sh"; then
+                    run_rvdk mods/tenstorrent
+                else
+                    log_warn "Tenstorrent Blackhole (0x1e52) verified; RVDK does not yet ship mods/blackhole/forge.sh — ensure tt-kmd & tt-smi are installed before Day-1 ORT"
+                fi
+                ;;
+            gpu)
+                if _brak_has_rvdk_script "mods/gpu/forge.sh"; then
+                    run_rvdk mods/gpu
+                else
+                    log_skip "Discrete PCIe GPU verified; AI OS DeepTune applied (no RVDK mods/gpu module installed)"
+                fi
+                ;;
+            native)
+                if _brak_has_rvdk_script "mods/native-npu/forge.sh"; then
+                    run_rvdk mods/native-npu
+                else
+                    log_skip "Onboard/native NPU verified for ${TARGET_BOARD}; AI OS DeepTune applied"
+                fi
+                ;;
+        esac
+    done
+}
+
+_brak_dispatch_stage5e
 
 # ==============================================================================
 # 8. STAGE 6: POST-FLIGHT CONVERGENCE SUMMARY
@@ -1875,9 +2122,9 @@ else
     if [[ "$STORAGE_MEDIA" == "sd" ]]; then
         LBA_SZ="n/a (sd media)"
         NVME_MNT_INFO="$(findmnt -n -o SOURCE,TARGET,FSTYPE,OPTIONS "$MOUNT_POINT" 2>/dev/null || echo "n/a (sd media)")"
-    elif _brak_should_skip_accel_nvme "$NODE_ROLE" "$ENABLE_POSTGRES" "$ENABLE_NFS_SERVER" "$NVME_DEV"; then
-        LBA_SZ="n/a (accelerator-only, no NVMe)"
-        NVME_MNT_INFO="n/a (accelerator-only)"
+    elif _brak_should_skip_optional_nvme "$NODE_ROLE" "$ENABLE_POSTGRES" "$ENABLE_NFS_SERVER" "$NVME_DEV"; then
+        LBA_SZ="n/a (optional NVMe absent)"
+        NVME_MNT_INFO="n/a (optional NVMe absent)"
     else
         NVME_SHORT="$(basename "$NVME_DEV")"
         LBA_SZ="$(cat "/sys/block/${NVME_SHORT}/queue/logical_block_size" 2>/dev/null || echo "unknown")"

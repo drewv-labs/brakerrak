@@ -275,7 +275,7 @@ echo "======================================================================"
 
 # 1. Create target database idempotently (never polluting the 'postgres' maintenance DB)
 log_step "1. Ensuring database '${DB_NAME}' exists"
-if run_psql postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}';" | grep -qx '1'; then
+if grep -qx '1' <<< "$(run_psql postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}';" || true)"; then
     log_skip "Database '${DB_NAME}' already exists"
 else
     run_psql postgres -q -c "CREATE DATABASE \"${DB_NAME}\";"

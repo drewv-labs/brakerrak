@@ -1289,10 +1289,10 @@ fi
 wait_for_postgres
 
 # Verify database and seeded torture table exist before touching any PostgreSQL GUCs
-if ! run_psql postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}';" | grep -qx '1'; then
+if ! grep -qx '1' <<< "$(run_psql postgres -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}';" || true)"; then
     log_fatal "Database '${DB_NAME}' does not exist. Run src/benchmarks/seed-io-torture.sh first."
 fi
-if ! run_psql "$DB_NAME" -tAc "SELECT to_regclass('\"${TABLE_NAME}\"') IS NOT NULL;" | grep -qx 't'; then
+if ! grep -qx 't' <<< "$(run_psql "$DB_NAME" -tAc "SELECT to_regclass('\"${TABLE_NAME}\"') IS NOT NULL;" || true)"; then
     log_fatal "Table '${DB_NAME}.${TABLE_NAME}' does not exist. Run src/benchmarks/seed-io-torture.sh first."
 fi
 

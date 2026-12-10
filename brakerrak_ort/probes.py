@@ -22,6 +22,7 @@ from brakerrak_ort.profiles import (
     ACCELERATOR_PCI_CLASSES,
     DEDICATED_ACCELERATOR_VENDORS,
     GPU_ACCELERATOR_VENDORS,
+    SocProfile,
 )
 from brakerrak_ort.types import (
     AcceleratorInfo,
@@ -29,9 +30,12 @@ from brakerrak_ort.types import (
     BtrfsDeviceStatsInfo,
     CommandResult,
     MountInfo,
+    NativeNpuInfo,
     PrimaryNicStatus,
     SystemProbe,
 )
+
+NON_BLACKHOLE_TT_DEVICES: frozenset[str] = frozenset({"faca", "401e"})
 
 SYSCTL_KEYS: tuple[str, ...] = (
     "kernel.perf_event_paranoid",
@@ -726,11 +730,136 @@ def _is_kmod_loaded(probe: SystemProbe, module_name: str) -> bool:
     return False
 
 
+def _hart_has_rvv(harts: Sequence[Mapping[str, str]]) -> bool:
+    """Return True when any hart ISA string exposes RISC-V Vector (RVV / Zve* / XTheadVector)."""
+    for hart in harts:
+        isa_raw: str | None = None
+        for k, v in hart.items():
+            if k.lower() == "isa":
+                isa_raw = v
+                break
+        if not isa_raw:
+            continue
+        tokens = [tok for tok in isa_raw.strip().lower().split("_") if tok]
+        if not tokens:
+            continue
+        base_tok = tokens[0]
+        if base_tok.startswith(("rv64", "rv32")):
+            base_exts = base_tok[4:]
+        else:
+            base_exts = base_tok
+        if "v" in base_exts:
+            return True
+        for ext in tokens[1:]:
+            if ext == "v" or ext.startswith("zve") or ext.startswith("xtheadvector"):
+                return True
+    return False
+
+
+def inspect_native_npu(
+    profile: SocProfile,
+    probe: SystemProbe,
+    harts: Sequence[Mapping[str, str]] = (),
+) -> NativeNpuInfo:
+    """Inspect onboard/SoC-integrated NPU or AI vector engine presence and runtime readiness."""
+    dev_nodes = sorted(
+        set(probe.glob_paths("/dev/eswin_npu*"))
+        | set(probe.glob_paths("/dev/npu*"))
+        | set(probe.glob_paths("/dev/rknpu*"))
+        | set(probe.glob_paths("/dev/galcore*"))
+    )
+    sysfs_nodes = sorted(
+        set(probe.glob_paths("/sys/class/npu*"))
+        | set(probe.glob_paths("/sys/class/misc/*npu*"))
+        | set(probe.glob_paths("/sys/devices/platform/*npu*"))
+        | set(probe.glob_paths("/proc/device-tree/*npu*"))
+    )
+
+    detected_kmod: str | None = None
+    for candidate_kmod in ("eswin_npu", "npu", "rknpu", "galcore"):
+        if _is_kmod_loaded(probe, candidate_kmod):
+            detected_kmod = candidate_kmod
+            break
+    kmod_loaded = detected_kmod is not None
+
+    if profile.slug == "eswin-eic7700x":
+        has_driver = bool(dev_nodes) or bool(sysfs_nodes) or kmod_loaded
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or "ESWIN EIC7700X Integrated NPU (19.95 TOPS)",
+            present=True,
+            mechanism="device_node" if dev_nodes else "soc_profile",
+            device_nodes=dev_nodes,
+            sysfs_nodes=sysfs_nodes,
+            kmod_name=detected_kmod or "eswin_npu",
+            kmod_loaded=kmod_loaded,
+            runtime_ok=has_driver,
+        )
+
+    if profile.slug in ("spacemit-k1", "spacemit-k3"):
+        has_rvv = _hart_has_rvv(harts)
+        has_npu_driver = bool(dev_nodes) or bool(sysfs_nodes) or kmod_loaded
+        mechanism = (
+            "device_node"
+            if dev_nodes
+            else ("isa_vector" if has_rvv else "soc_profile")
+        )
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or f"{profile.slug} Integrated AI Engine",
+            present=True,
+            mechanism=mechanism,
+            device_nodes=dev_nodes,
+            sysfs_nodes=sysfs_nodes,
+            kmod_name=detected_kmod,
+            kmod_loaded=kmod_loaded,
+            runtime_ok=has_rvv or has_npu_driver,
+        )
+
+    if profile.slug == "espressif-esp32p4":
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or "Espressif ESP32-P4 PIE AI SIMD Engine",
+            present=True,
+            mechanism="isa_vector",
+            device_nodes=[],
+            sysfs_nodes=[],
+            kmod_name=None,
+            kmod_loaded=False,
+            runtime_ok=True,
+        )
+
+    if bool(dev_nodes) or bool(sysfs_nodes):
+        return NativeNpuInfo(
+            soc_slug=profile.slug,
+            name=profile.native_npu_desc or "RISC-V Integrated NPU",
+            present=True,
+            mechanism="device_node" if dev_nodes else "soc_profile",
+            device_nodes=dev_nodes,
+            sysfs_nodes=sysfs_nodes,
+            kmod_name=detected_kmod,
+            kmod_loaded=kmod_loaded,
+            runtime_ok=bool(dev_nodes) or kmod_loaded or bool(sysfs_nodes),
+        )
+
+    return NativeNpuInfo(
+        soc_slug=profile.slug,
+        name="none",
+        present=False,
+        mechanism="none",
+        device_nodes=[],
+        sysfs_nodes=[],
+        kmod_name=detected_kmod,
+        kmod_loaded=kmod_loaded,
+        runtime_ok=False,
+    )
+
+
 def inspect_accelerator_runtime(
     pcie_accelerators: Sequence[AcceleratorInfo],
     probe: SystemProbe,
 ) -> dict[str, AcceleratorRuntimeInfo]:
-    """Inspect Hailo (1e60) and Tenstorrent (1e52) device nodes, kmods, and userspace CLIs."""
+    """Inspect Hailo (1e60), Tenstorrent (1e52), and discrete GPU device nodes, kmods, and CLIs."""
     vendors = {acc["vendor_id"].lower() for acc in pcie_accelerators}
     runtime: dict[str, AcceleratorRuntimeInfo] = {}
 
@@ -767,6 +896,36 @@ def inspect_accelerator_runtime(
             kmod_loaded=tt_kmod,
             cli_tool="tt-smi",
             cli_ok=tt_cli.ok,
+        )
+
+    gpu_vendor_id = next(
+        (
+            acc["vendor_id"].lower()
+            for acc in pcie_accelerators
+            if acc["vendor_id"].lower() in GPU_ACCELERATOR_VENDORS
+        ),
+        None,
+    )
+    if gpu_vendor_id is not None:
+        gpu_devs = probe.glob_paths("/dev/dri/renderD*")
+        detected_gpu_kmod: str | None = None
+        for candidate_kmod in ("amdgpu", "nvidia", "nouveau", "xe", "i915"):
+            if _is_kmod_loaded(probe, candidate_kmod):
+                detected_gpu_kmod = candidate_kmod
+                break
+        gpu_kmod_loaded = detected_gpu_kmod is not None
+        cli_tool = "drm"
+        if gpu_vendor_id == "1002" and probe.run_cmd(["rocm-smi", "--showid"]).ok:
+            cli_tool = "rocm-smi"
+        elif gpu_vendor_id == "10de" and probe.run_cmd(["nvidia-smi", "-L"]).ok:
+            cli_tool = "nvidia-smi"
+        runtime["gpu"] = AcceleratorRuntimeInfo(
+            vendor_id=gpu_vendor_id,
+            device_nodes=gpu_devs,
+            kmod_name=detected_gpu_kmod or "amdgpu/nvidia/nouveau/xe/i915",
+            kmod_loaded=gpu_kmod_loaded,
+            cli_tool=cli_tool,
+            cli_ok=bool(gpu_devs) and gpu_kmod_loaded,
         )
 
     return runtime
