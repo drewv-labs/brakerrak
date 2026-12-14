@@ -15,7 +15,7 @@
 #   • Non-executing key-value .env loader supporting multiline values (brak_load_kv_env)
 #   • Safe, expansion-free node.env serializer (brak_write_node_env)
 #   • Unified Device-Tree & --target silicon resolver (brak_resolve_silicon)
-#   • Canonical 5-role & hierarchical --tune mappers (brak_normalize_role,
+#   • Canonical 6-role & hierarchical --tune mappers (brak_normalize_role,
 #     brak_legacy_role_default_tune, brak_role_to_rvdk_tune, brak_normalize_tune,
 #     brak_tune_base, brak_tune_accel, brak_validate_role_tune)
 #   • Injectable bare-metal AI accelerator & native NPU probes
@@ -671,7 +671,7 @@ brak_write_node_env() {
     {
         printf '# ==============================================================================\n'
         printf '# DREW-V Labs // BrakerRak Node Configuration (%s)\n' "$target_path"
-        printf '# Role Personas: brakerbox | babbagebox | billybox | thingbox | devbox\n'
+        printf '# Role Personas: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox\n'
         printf '# ==============================================================================\n'
         _brak_emit_dq_kv "NODE_ROLE" "$eff_role"
         _brak_emit_dq_kv "TARGET_HOSTNAME" "${TARGET_HOSTNAME:-}"
@@ -705,8 +705,8 @@ brak_write_node_env() {
     } | brak_atomic_write "$target_path" "$file_mode" "$owner_group"
 }
 
-# Normalize role alias -> canonical 5-role name in `src/roles/<role>.env`
-# (`brakerbox` | `babbagebox` | `billybox` | `thingbox` | `devbox`).
+# Normalize role alias -> canonical 6-role name in `src/roles/<role>.env`
+# (`brakerbox` | `babbagebox` | `billybox` | `thingbox` | `devbox` | `mulebox`).
 # Retired legacy `*bench` aliases normalize to `devbox` for brownfield upgrade safety.
 brak_normalize_role() {
     local raw="${1:-brakerbox}"
@@ -719,6 +719,7 @@ brak_normalize_role() {
         billybox|blybox|byx|npuprod)                                  printf 'billybox\n' ;;
         thingbox|thgbox|tbx|tbox|iotprod)                             printf 'thingbox\n' ;;
         devbox|dev)                                                   printf 'devbox\n' ;;
+        mulebox|mulbox|mul|mule)                                      printf 'mulebox\n' ;;
         devbench|devbnch)                                             printf 'devbox\n' ;;
         bench|databench|brakerbench|brakbnch|brh)                     printf 'devbox\n' ;;
         babbagebench|babbnch|bah|gpubench)                            printf 'devbox\n' ;;
@@ -764,7 +765,7 @@ brak_role_to_rvdk_tune() {
     case "$canon" in
         thingbox)            printf 'iot\n' ;;
         babbagebox|billybox) printf 'ai\n' ;;
-        devbox)              printf 'base\n' ;;
+        devbox|mulebox)      printf 'base\n' ;;
         *)                   printf 'data\n' ;;
     esac
 }
@@ -825,7 +826,7 @@ brak_validate_role_tune() {
     local canon_role canon_tune base_tune accel_sub
     canon_role="$(brak_normalize_role "$raw_role")"
     if [[ -z "$canon_role" ]]; then
-        printf "Unknown role '%s' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)\n" "$raw_role" >&2
+        printf "Unknown role '%s' (expected: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)\n" "$raw_role" >&2
         return 1
     fi
 
@@ -857,11 +858,15 @@ brak_validate_role_tune() {
                 return 1
             fi
             ;;
-        devbox)
+        devbox|mulebox)
             ;;
     esac
 
     if [[ "$target_board" == "espressif-esp32p4" || -n "$stage_dir" ]]; then
+        if [[ "$canon_role" == "mulebox" ]]; then
+            printf "Role 'mulebox' is a non-RISC-V supplemental DevBox and is unsupported on %s (riscv32/staged MCU target). Use '--role devbox' or '--role thingbox' instead.\n" "${target_board:-espressif-esp32p4}" >&2
+            return 1
+        fi
         if [[ "$canon_tune" == "data" ]]; then
             printf "Tune '--tune data' is unsupported on %s (riscv32 nommu MCU target lacks MMU/PCIe/PostgreSQL 18; supported tunes: base | iot | ai | ai:native).\n" "${target_board:-espressif-esp32p4}" >&2
             return 1
@@ -1190,6 +1195,10 @@ brak_resolve_silicon() {
                 board="espressif-esp32p4"; tag="p4" ;;
             generic-riscv64|generic|riscv64)
                 board="generic-riscv64"; [[ -z "$tag" ]] && tag="node" ;;
+            generic-amd64|generic-x86_64|amd64|x86_64|x86-64|x64)
+                board="generic-amd64"; [[ -z "$tag" ]] && tag="amd64" ;;
+            generic-arm64|generic-aarch64|arm64|aarch64)
+                board="generic-arm64"; [[ -z "$tag" ]] && tag="arm64" ;;
             *)
                 if [[ ! "$board_lc" =~ ^[a-z0-9][a-z0-9._-]*$ ]]; then
                     TARGET_BOARD=""
@@ -1219,6 +1228,12 @@ brak_resolve_silicon() {
         espressif-esp32p4)
             target_arch="riscv32"
             storage_media="sd"
+            ;;
+        generic-amd64)
+            target_arch="amd64"
+            ;;
+        generic-arm64)
+            target_arch="arm64"
             ;;
     esac
 

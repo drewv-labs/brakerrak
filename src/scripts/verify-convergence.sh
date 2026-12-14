@@ -4,7 +4,7 @@
 # Path: brakerrak/src/scripts/verify-convergence.sh
 #
 # Usage:
-#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--tune <profile>] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune <profile>] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
 #   sudo ./src/scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
 #   brakerrak verify --target p4 --role devbox --tune iot --stage-dir /Volumes/RVDK_P4_SD
 # ==============================================================================
@@ -23,7 +23,7 @@ Usage: sudo brakerrak verify [options] [forge-options...]
 
 Options:
   --target <slug>          Override silicon target for ORT snapshots and forge passes
-  --role <role>            brakerbox | babbagebox | billybox | thingbox | devbox
+  --role <role>            brakerbox | babbagebox | billybox | thingbox | devbox | mulebox
   --tune <profile>         base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
   --media <nvme|sd>        Override target storage media (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>        Host-assisted SD staging root (validates staged config digest idempotency)
@@ -322,7 +322,7 @@ _verify_is_optional_nvme_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|babbagebox|devbox) return 0 ;;
+        billybox|babbagebox|devbox|mulebox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -342,7 +342,7 @@ _verify_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|babbagebox|devbox) return 0 ;;
+        billybox|babbagebox|devbox|mulebox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -417,7 +417,7 @@ _verify_refresh_node_vars() {
                 ENABLE_MQTT_BROKER="true"
                 ENABLE_NFS_SERVER="true"
                 ;;
-            devbox)
+            devbox|mulebox)
                 if [[ "$RVDK_TUNE_PROFILE" == "data" ]]; then
                     ENABLE_POSTGRES="true"
                 else
@@ -438,7 +438,7 @@ _verify_refresh_node_vars() {
                 ENABLE_NFS_SERVER="false"
                 ;;
         esac
-    elif [[ "$NODE_ROLE" == "devbox" && -n "${CLI_TUNE:-}" && -z "${CLI_ENABLE_PG:-}" ]]; then
+    elif [[ ( "$NODE_ROLE" == "devbox" || "$NODE_ROLE" == "mulebox" ) && -n "${CLI_TUNE:-}" && -z "${CLI_ENABLE_PG:-}" ]]; then
         local _saved_norm_tune=""
         [[ -r "$NODE_ENV" ]] && _saved_norm_tune="$(awk -F= '/^RVDK_TUNE_PROFILE=/ {gsub(/^["'\'']|["'\'']$/, "", $2); print $2; exit}' "$NODE_ENV" 2>/dev/null || true)"
         _saved_norm_tune="$(brak_normalize_tune "$_saved_norm_tune")"

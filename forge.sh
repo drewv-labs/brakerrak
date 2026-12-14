@@ -8,12 +8,12 @@
 #   curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox
 #
 # Usage (Local CLI after bootstrap or install-cli.sh):
-#   sudo brakerrak [forge] [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native] [--no-deeptune] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
-#   sudo brakerrak deeptune [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native]
+#   sudo brakerrak [forge] [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native] [--no-deeptune] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak deeptune [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native]
 #   sudo brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune] [--gb <N>|--mb <N>]
 #   sudo brakerrak ort [--stage day0-pre-forge|day1-post-forge] [--telemetry-json <path>|--serial-port <dev>]
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
-#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox] [--tune <profile>] [--force-rebuild-pg] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune <profile>] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak reset --confirm-destroy [--keep-pg-cache] [--skip-raid-wipe] [--purge-config]
 #   sudo brakerrak update [--force] [--skip-rvdk]
 # ==============================================================================
@@ -58,8 +58,8 @@ Subcommands:
   ssh-install [dir] <user@host>       Push local BrakerRak engine over SSH & install CLI on target node
 
 Forge Options (all value flags also accept --flag=value):
-  --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4)
-  --role <role>                       brakerbox | babbagebox | billybox | thingbox | devbox
+  --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, amd64, arm64)
+  --role <role>                       brakerbox | babbagebox | billybox | thingbox | devbox | mulebox
   --tune <profile>                    base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
                                       (persists RVDK_TUNE_PROFILE; non-base profiles run RVDK DeepTune automatically)
   --no-deeptune | --skip-deeptune     Skip automatic RVDK DeepTune during forge (--deeptune accepted for idempotency)
@@ -403,7 +403,7 @@ _brak_is_optional_nvme_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|babbagebox|devbox) return 0 ;;
+        billybox|babbagebox|devbox|mulebox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -427,7 +427,7 @@ _brak_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|babbagebox|devbox) return 0 ;;
+        billybox|babbagebox|devbox|mulebox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -976,7 +976,7 @@ case "$ACTION" in
         fi
         if [[ -n "$DT_ROLE" ]]; then
             _dt_norm_role="$(brak_normalize_role "$DT_ROLE")"
-            [[ -z "$_dt_norm_role" ]] && log_fatal "Unknown role '${DT_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
+            [[ -z "$_dt_norm_role" ]] && log_fatal "Unknown role '${DT_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)"
             _dt_legacy_hint="$(brak_legacy_role_default_tune "$DT_ROLE")"
             if [[ -n "$_dt_legacy_hint" ]]; then
                 if [[ "$_dt_legacy_hint" == "base" ]]; then
@@ -1590,7 +1590,7 @@ if [[ -f "$NODE_ENV" ]]; then
 
     if [[ -n "$CLI_ROLE" ]]; then
         REQUESTED_ROLE="$(brak_normalize_role "$CLI_ROLE")"
-        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
+        [[ -z "$REQUESTED_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)"
         _CLI_LEGACY_HINT="$(brak_legacy_role_default_tune "$CLI_ROLE")"
         if [[ -n "$_CLI_LEGACY_HINT" ]]; then
             WRITE_NODE_ENV="true"
@@ -1609,17 +1609,19 @@ if [[ -f "$NODE_ENV" ]]; then
             NODE_ROLE="$REQUESTED_ROLE"
             WRITE_NODE_ENV="true"
             unset ENABLE_POSTGRES ENABLE_MQTT_BROKER ENABLE_NFS_SERVER PIGEON_ROLE RVDK_TUNE_PROFILE STORAGE_MEDIA
-            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbox|devbench)- ]]; then
+            if [[ -z "$CLI_HOSTNAME" && "${TARGET_HOSTNAME:-}" =~ ^(brakerbox|brakerbench|databroker|databench|babbagebox|babbagebench|billybox|billybench|thingbox|thingbench|devbox|devbench|mulebox)- ]]; then
                 unset TARGET_HOSTNAME
             fi
         fi
     fi
 
     _REQ_DEVBOX_TUNE="${CLI_DEEPTUNE_TUNE:-${_IMPLIED_LEGACY_TUNE:-}}"
-    if [[ "$NODE_ROLE" == "devbox" && "$_ROLE_FLIPPED" != "true" && -n "$_REQ_DEVBOX_TUNE" ]]; then
+    if [[ ( "$NODE_ROLE" == "devbox" || "$NODE_ROLE" == "mulebox" ) && "$_ROLE_FLIPPED" != "true" && -n "$_REQ_DEVBOX_TUNE" ]]; then
         if [[ "$_REQ_DEVBOX_TUNE" != "$SAVED_TUNE" ]]; then
             _TUNE_FLIPPED="true"
-            log_brak "Stateless DevBox Tune Flip: ${SAVED_TUNE} -> ${_REQ_DEVBOX_TUNE}"
+            _flip_label="DevBox"
+            [[ "$NODE_ROLE" == "mulebox" ]] && _flip_label="MuleBox"
+            log_brak "Stateless ${_flip_label} Tune Flip: ${SAVED_TUNE} -> ${_REQ_DEVBOX_TUNE}"
             unset ENABLE_POSTGRES
             RVDK_TUNE_PROFILE="$_REQ_DEVBOX_TUNE"
             WRITE_NODE_ENV="true"
@@ -1634,7 +1636,7 @@ else
     WRITE_NODE_ENV="true"
     _RAW_PASS1_ROLE="${CLI_ROLE:-brakerbox}"
     NODE_ROLE="$(brak_normalize_role "$_RAW_PASS1_ROLE")"
-    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox)"
+    [[ -z "$NODE_ROLE" ]] && log_fatal "Unknown role '${CLI_ROLE}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)"
     _PASS1_LEGACY_HINT="$(brak_legacy_role_default_tune "$_RAW_PASS1_ROLE")"
     if [[ -n "$_PASS1_LEGACY_HINT" ]]; then
         if [[ "$_PASS1_LEGACY_HINT" == "base" ]]; then
@@ -1665,9 +1667,9 @@ else
     RVDK_TUNE_PROFILE="$(brak_role_to_rvdk_tune "$NODE_ROLE")"
 fi
 
-# Apply devbox tune-driven ENABLE_POSTGRES default on Pass 1, role flip, tune flip,
+# Apply devbox/mulebox tune-driven ENABLE_POSTGRES default on Pass 1, role flip, tune flip,
 # or brownfield node.env missing ENABLE_POSTGRES (preserving Pass-2 state otherwise).
-if [[ "$NODE_ROLE" == "devbox" && -z "$CLI_ENABLE_PG" ]]; then
+if [[ ( "$NODE_ROLE" == "devbox" || "$NODE_ROLE" == "mulebox" ) && -z "$CLI_ENABLE_PG" ]]; then
     if [[ "$FORGE_PASS" == "1" || "$_ROLE_FLIPPED" == "true" || "$_TUNE_FLIPPED" == "true" || "$_HAD_SAVED_ENABLE_PG" != "true" ]]; then
         if [[ "$RVDK_TUNE_PROFILE" == "data" ]]; then
             ENABLE_POSTGRES="true"

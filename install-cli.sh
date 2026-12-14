@@ -405,6 +405,8 @@ if [[ "$QUIET_MODE" == "false" ]]; then
    sudo brakerrak --role devbox             # Converge clean base DevBox (hot-swap via --tune)
    sudo brakerrak --role devbox --tune data # Converge DevBox with PG18 io_uring + data DeepTune
    sudo brakerrak --role devbox --tune ai   # Converge DevBox with AI DeepTune + lazy accelerator detect
+   sudo brakerrak --role mulebox --target amd64
+                                            # Converge non-RISC-V MuleBox support/baseline node (hot-swap via --tune)
    sudo brakerrak --role devbox --target p4 --tune iot --stage-dir /Volumes/RVDK_P4_SD
                                             # Stage ESP32-P4 (riscv32/sd) SD convergence on host
    sudo brakerrak --role thingbox --target p4

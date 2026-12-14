@@ -199,7 +199,7 @@ def resolve_feature_flag(
 
     defaults = get_role_defaults(node_role)
     if key == "ENABLE_POSTGRES":
-        if normalize_role(node_role) == "devbox":
+        if normalize_role(node_role) in ("devbox", "mulebox"):
             eff_tune = (
                 effective_tune
                 if effective_tune is not None

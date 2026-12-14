@@ -52,6 +52,7 @@ from brakerrak_ort import (
     write_snapshot_pair,
 )
 from brakerrak_ort.collector import print_summary
+from brakerrak_ort.env import resolve_feature_flag
 from brakerrak_ort.probes import (
     MAX_SERIAL_BUFFER_BYTES,
     format_sd_partition_name,
@@ -64,6 +65,7 @@ from brakerrak_ort.profiles import (
     ROLE_ALIASES,
     ROLE_DEFAULTS,
     SOC_ALIASES,
+    default_tune_for_role,
     get_accelerator_link_floor,
     normalize_tune,
     resolve_profile,
@@ -451,6 +453,8 @@ def test_soc_profile_matrix_and_dt_vendor_qualification() -> None:
         "tenstorrent-atlantis",
         "espressif-esp32p4",
         "generic-riscv64",
+        "generic-amd64",
+        "generic-arm64",
     }
     assert set(SOC_PROFILES.keys()) == expected_slugs
 
@@ -1641,6 +1645,8 @@ def test_all_cli_aliases_dt_substrings_resolve_profile_and_min_widths() -> None:
             "p4",
         ),
         "generic-riscv64": ("generic-riscv64", "generic", "riscv64"),
+        "generic-amd64": ("generic-amd64", "generic-x86_64", "amd64", "x86_64", "x86-64", "x64"),
+        "generic-arm64": ("generic-arm64", "generic-aarch64", "arm64", "aarch64"),
     }
     for canon_slug, aliases in expected_cli_aliases.items():
         for alias in aliases:
@@ -3192,6 +3198,7 @@ def test_role_taxonomy_and_shell_normalization_parity() -> None:
         "billybox",
         "thingbox",
         "devbox",
+        "mulebox",
     }
     assert set(ROLE_DEFAULTS.keys()) == expected_roles
 
@@ -3931,3 +3938,136 @@ def test_devbox_base_tune_nvmeless_ort_and_ctd_v11_additive_fields(
     err_out = capsys.readouterr().err
     for canon_tune in CANONICAL_TUNES:
         assert canon_tune in err_out
+
+
+def test_mulebox_persona_ort_base_data_and_blackhole_parity(tmp_path: Path) -> None:
+    """Verify MuleBox non-RISC-V persona across base, data, and ai:blackhole ORT gating."""
+    assert normalize_role("mulebox") == "mulebox"
+    assert normalize_role("MulBox") == "mulebox"
+    assert normalize_role("mul") == "mulebox"
+    assert normalize_role("mule") == "mulebox"
+    assert default_tune_for_role("mulebox") == "base"
+    assert ROLE_DEFAULTS["mulebox"].stem == "mulebox"
+    assert SOC_PROFILES["generic-amd64"].arch == "amd64"
+    assert SOC_PROFILES["generic-arm64"].arch == "arm64"
+
+    assert (
+        resolve_feature_flag(
+            "ENABLE_POSTGRES",
+            {"NODE_ROLE": "mulebox", "RVDK_TUNE_PROFILE": "base"},
+            "mulebox",
+            env={},
+        )
+        is False
+    )
+    assert (
+        resolve_feature_flag(
+            "ENABLE_POSTGRES",
+            {"NODE_ROLE": "mulebox", "RVDK_TUNE_PROFILE": "data"},
+            "mulebox",
+            env={},
+        )
+        is True
+    )
+
+    base_probe = _make_probe(
+        dt_model="Generic x86_64 MuleBox",
+        harts=8,
+        total_ram_kb=32_768_000,
+        nvme_present=False,
+        nvme_mount_fstype=None,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+        lsblk_devices=[],
+    )
+    base_probe.architecture = "x86_64"
+    base_probe.hostname = "mulebox-hero"
+
+    # 1. MuleBox base tune without NVMe passes optional-storage ORT
+    base_payload, _, _, _ = collect_snapshot(
+        base_probe,
+        soc="amd64",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "mulebox", "RVDK_TUNE_PROFILE": "base"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert base_payload["artifact"]["target_designation"] == "generic-amd64 (mulebox)"
+    assert base_payload["artifact"]["tune_profile"] == "base"
+    base_checks = _assertions_by_id(base_payload)
+    assert base_checks["ORT-03_STORAGE_OPTIONAL"]["status"] == "PASS"
+    assert "MuleBox Base Tune" in base_checks["ORT-03_STORAGE_OPTIONAL"]["description"]
+    assert base_payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 2. MuleBox `--tune data` without NVMe fails ORT-03_PCIE_NVME_LINK (PG18 auto-enabled)
+    data_payload, _, _, _ = collect_snapshot(
+        base_probe,
+        soc="generic-amd64",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "mulebox", "RVDK_TUNE_PROFILE": "data"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert _assertions_by_id(data_payload)["ORT-03_PCIE_NVME_LINK"]["status"] == "FAIL"
+
+    # 3. MuleBox `--tune ai:blackhole` with Blackhole PCIe card passes parity ORT without NVMe
+    bh_probe = _make_probe(
+        dt_model="Generic x86_64 MuleBox",
+        harts=8,
+        total_ram_kb=32_768_000,
+        nvme_present=False,
+        nvme_mount_fstype=None,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+        lsblk_devices=[],
+        lspci_output=(
+            "01:00.0 Processing accelerators [1200]: "
+            "Tenstorrent Inc Blackhole [1e52:b140]\n"
+        ),
+        pci_sysfs={
+            "/sys/bus/pci/devices/0000:01:00.0/vendor": "0x1e52",
+            "/sys/bus/pci/devices/0000:01:00.0/device": "0xb140",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_speed": "16.0 GT/s PCIe",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_width": "16",
+        },
+        tenstorrent_runtime_ok=True,
+    )
+    bh_probe.architecture = "x86_64"
+    bh_probe.hostname = "mulebox-hero"
+    bh_payload, _, _, _ = collect_snapshot(
+        bh_probe,
+        soc="generic-amd64",
+        stage="day0-pre-forge",
+        node_env={"NODE_ROLE": "mulebox", "RVDK_TUNE_PROFILE": "ai:blackhole"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    bh_checks = _assertions_by_id(bh_payload)
+    assert bh_checks["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "PASS"
+    assert bh_payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 4. CLI accepts --role mulebox --soc amd64 cleanly
+    rc = main(
+        [
+            "--soc",
+            "amd64",
+            "--role",
+            "mulebox",
+            "--tune",
+            "base",
+            "--stage",
+            "day0-pre-forge",
+            "--window",
+            "0",
+            "--out-dir",
+            str(tmp_path / "mulebox-cli"),
+            "--quiet",
+        ],
+        probe=base_probe,
+    )
+    assert rc == 0

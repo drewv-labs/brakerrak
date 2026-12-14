@@ -255,6 +255,38 @@ SOC_PROFILES: dict[str, SocProfile] = {
         min_width=1,
         thermal_ceiling_c=60.0,
     ),
+    "generic-amd64": SocProfile(
+        slug="generic-amd64",
+        expected_harts=None,
+        cpu_desc="x86_64/amd64 Host CPU Threads Online",
+        ram_check_id="ORT-02_MEMORY_CAPACITY",
+        ram_floor_kb=3_500_000,
+        ram_variants_gb=(8, 16, 32, 64, 128),
+        ram_desc="System Memory Detected (>= 3.5 GiB usable)",
+        pcie_desc="Primary NVMe Seated over PCIe (>= 5.0 GT/s)",
+        min_gt_s=5.0,
+        min_width=1,
+        thermal_ceiling_c=65.0,
+        arch="amd64",
+        accel_max_gt_s=16.0,
+        accel_max_width=16,
+    ),
+    "generic-arm64": SocProfile(
+        slug="generic-arm64",
+        expected_harts=None,
+        cpu_desc="ARM64/aarch64 Host CPU Cores Online",
+        ram_check_id="ORT-02_MEMORY_CAPACITY",
+        ram_floor_kb=3_500_000,
+        ram_variants_gb=(4, 8, 16, 32, 64),
+        ram_desc="System Memory Detected (>= 3.5 GiB usable)",
+        pcie_desc="Primary NVMe Seated over PCIe (>= 5.0 GT/s)",
+        min_gt_s=5.0,
+        min_width=1,
+        thermal_ceiling_c=60.0,
+        arch="arm64",
+        accel_max_gt_s=16.0,
+        accel_max_width=16,
+    ),
 }
 
 SOC_ALIASES: dict[str, str] = {
@@ -362,6 +394,18 @@ SOC_ALIASES: dict[str, str] = {
     "generic-riscv64": "generic-riscv64",
     "generic": "generic-riscv64",
     "riscv64": "generic-riscv64",
+    # generic-amd64 (non-RISC-V MuleBox x86_64 support/baseline target)
+    "generic-amd64": "generic-amd64",
+    "generic-x86_64": "generic-amd64",
+    "amd64": "generic-amd64",
+    "x86_64": "generic-amd64",
+    "x86-64": "generic-amd64",
+    "x64": "generic-amd64",
+    # generic-arm64 (non-RISC-V MuleBox ARM64 support/baseline target)
+    "generic-arm64": "generic-arm64",
+    "generic-aarch64": "generic-arm64",
+    "arm64": "generic-arm64",
+    "aarch64": "generic-arm64",
 }
 
 ROLE_DEFAULTS: dict[str, RoleDefaults] = {
@@ -400,6 +444,13 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_nfs_server=False,
         default_tune="base",
     ),
+    "mulebox": RoleDefaults(
+        stem="mulebox",
+        enable_postgres=False,
+        enable_mqtt_broker=False,
+        enable_nfs_server=False,
+        default_tune="base",
+    ),
 }
 
 ROLE_STEM_MAP: dict[str, str] = {role: defaults.stem for role, defaults in ROLE_DEFAULTS.items()}
@@ -426,6 +477,10 @@ ROLE_ALIASES: dict[str, str] = {
     "iotprod": "thingbox",
     "devbox": "devbox",
     "dev": "devbox",
+    "mulebox": "mulebox",
+    "mulbox": "mulebox",
+    "mul": "mulebox",
+    "mule": "mulebox",
     # Deprecated legacy *bench aliases -> devbox (brownfield upgrade safety)
     "devbench": "devbox",
     "devbnch": "devbox",
@@ -521,7 +576,7 @@ def get_accelerator_link_floor(vendor_id: str, profile: SocProfile) -> tuple[flo
 
 
 def normalize_soc_slug(raw_slug: str | None) -> str:
-    """Normalize a SoC or board alias to one of the 9 canonical SoC slugs."""
+    """Normalize a SoC or board alias to one of the 11 canonical target slugs."""
     if not raw_slug:
         return "generic-riscv64"
     cleaned = raw_slug.strip().lower()
@@ -642,7 +697,7 @@ def get_soc_profile(soc_slug: str) -> SocProfile:
 
 
 def normalize_role(raw_role: str | None) -> str | None:
-    """Normalize a BrakerRak role or alias to a canonical 5-role slug, or None if unrecognized."""
+    """Normalize a BrakerRak role or alias to a canonical 6-role slug, or None if unrecognized."""
     if not raw_role:
         return None
     cleaned = raw_role.strip().lower()

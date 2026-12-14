@@ -770,7 +770,7 @@ def evaluate_assertions(
             pg_explicit is None
             and (
                 normalized_role == "brakerbox"
-                or (normalized_role == "devbox" and base_tune == "data")
+                or (normalized_role in ("devbox", "mulebox") and base_tune == "data")
             )
         )
         enable_mqtt = mqtt_explicit is True
@@ -947,7 +947,7 @@ def evaluate_assertions(
         actual_width = parse_pcie_width(
             str(link_width_raw) if link_width_raw is not None else None
         )
-        is_generic = profile.slug == "generic-riscv64"
+        is_generic = profile.slug.startswith("generic-")
         if link_speed_raw is None:
             pcie_status: AssertionStatus = "PASS" if is_generic else "WARN"
         elif link_width_raw is None and not is_generic:
@@ -972,12 +972,13 @@ def evaluate_assertions(
         )
         if not ignore_accelerators:
             ort_03_checks.append(_build_ai_hw_assertion("ORT-03B_PCIE_ACCELERATOR_LINK"))
-    elif not enable_pg and not enable_nfs and normalized_role == "devbox":
+    elif not enable_pg and not enable_nfs and normalized_role in ("devbox", "mulebox"):
+        role_title = "MuleBox" if normalized_role == "mulebox" else "DevBox"
         if eff_sd["device"]:
             ort_03_checks.append(
                 _build_sdmmc_storage_assertion(
                     eff_sd,
-                    "Primary SDMMC Boot/Root Media Present (NVMe optional for devbox)",
+                    f"Primary SDMMC Boot/Root Media Present (NVMe optional for {normalized_role})",
                 )
             )
             if not ignore_accelerators:
@@ -988,9 +989,9 @@ def evaluate_assertions(
             ort_03_checks.append(
                 {
                     "id": "ORT-03_STORAGE_OPTIONAL",
-                    "description": "Primary NVMe Optional for DevBox Base Tune",
-                    "expected": "optional (NVMe not required for devbox base tune)",
-                    "actual": "NVMe optional for devbox base tune",
+                    "description": f"Primary NVMe Optional for {role_title} Base Tune",
+                    "expected": f"optional (NVMe not required for {normalized_role} base tune)",
+                    "actual": f"NVMe optional for {normalized_role} base tune",
                     "status": "PASS",
                 }
             )
@@ -1096,7 +1097,7 @@ def evaluate_assertions(
                 )
 
             skip_optional_nvme_mount = (
-                (is_accel_persona or normalized_role == "devbox")
+                (is_accel_persona or normalized_role in ("devbox", "mulebox"))
                 and not nvme_present
                 and not enable_pg
                 and not enable_nfs
@@ -1756,7 +1757,7 @@ def collect_snapshot(
             active_env,
             config_path=config_path,
         )
-    elif node_role == "devbox" and not nvme_present:
+    elif node_role in ("devbox", "mulebox") and not nvme_present:
         sd_storage_info = _collect_sd_storage(block_devices, probe)
 
     total_ram_kb = probe.get_total_ram_kb()

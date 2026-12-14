@@ -924,6 +924,7 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
         ("babbagebox", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("devbox", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("mulebox", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("devbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("brakerbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("databench", "false", "false", "/dev/nonexistent-nvme0n1", True),
@@ -934,6 +935,8 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
         ("billybench", "false", "true", "/dev/nonexistent-nvme0n1", False),
         ("devbox", "true", "false", "/dev/nonexistent-nvme0n1", False),
         ("devbox", "false", "true", "/dev/nonexistent-nvme0n1", False),
+        ("mulebox", "true", "false", "/dev/nonexistent-nvme0n1", False),
+        ("mulebox", "false", "true", "/dev/nonexistent-nvme0n1", False),
         ("brakerbox", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("databroker", "false", "false", "/dev/nonexistent-nvme0n1", False),
         ("thingbox", "false", "false", "/dev/nonexistent-nvme0n1", False),
@@ -2124,6 +2127,10 @@ def test_forge_stage5e_hailo_provisioning_policy_matrix(tmp_path: Path) -> None:
     cases = [
         ("devbox", "ai", "", True),
         ("devbox", "ai:hailo", "", True),
+        ("mulebox", "ai", "", True),
+        ("mulebox", "ai:hailo", "", True),
+        ("mulebox", "ai:blackhole", "", False),
+        ("mulebox", "base", "", False),
         ("devbox", "ai:hailo10h", "", True),
         ("devbox", "ai:blackhole", "", False),
         ("devbox", "ai:gpu", "", False),
@@ -2176,6 +2183,7 @@ def test_role_tune_and_split_parity_between_lib_common_and_profiles(tmp_path: Pa
         "billybox",
         "thingbox",
         "devbox",
+        "mulebox",
     }
     assert set(CANONICAL_TUNES) == {
         "base",
@@ -2188,7 +2196,9 @@ def test_role_tune_and_split_parity_between_lib_common_and_profiles(tmp_path: Pa
         "ai:native",
     }
 
-    role_inputs = sorted(set(ROLE_ALIASES.keys()) | {"unknown-role", "DEVBOX", "BillyBench"})
+    role_inputs = sorted(
+        set(ROLE_ALIASES.keys()) | {"unknown-role", "DEVBOX", "MULEBOX", "BillyBench"}
+    )
     tune_inputs = sorted(
         set(TUNE_ALIASES.keys())
         | set(CANONICAL_TUNES)
@@ -2771,3 +2781,102 @@ def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path
     )
     assert dt_ok.returncode == 0, dt_ok.stderr
     assert _calls() == ["deeptune --tune ai"]
+
+
+def test_mulebox_persona_forge_lifecycle_and_non_riscv_targets(tmp_path: Path) -> None:
+    """Verify MuleBox persona across amd64/arm64 targets, stateless tune flips, and P4 rejection."""
+    # 1. brak_resolve_silicon resolves generic-amd64 & generic-arm64 with proper TARGET_ARCH
+    res_arch = subprocess.run(
+        [
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            (
+                f"source {shlex.quote(str(LIB_COMMON_SH))}\n"
+                "brak_resolve_silicon amd64 && "
+                'printf "AMD64=%s|%s|%s\n" "$TARGET_BOARD" "$TARGET_TAG" "$TARGET_ARCH"\n'
+                "brak_resolve_silicon aarch64 && "
+                'printf "ARM64=%s|%s|%s\n" "$TARGET_BOARD" "$TARGET_TAG" "$TARGET_ARCH"\n'
+                'if brak_validate_role_tune mulebox base espressif-esp32p4 ""; then exit 99; fi\n'
+                'brak_validate_role_tune mulebox base generic-amd64 ""\n'
+                'brak_validate_role_tune mulebox data generic-amd64 ""\n'
+                'brak_validate_role_tune mulebox ai:blackhole generic-amd64 ""\n'
+            ),
+        ],
+        env=_isolated_shell_env(tmp_path),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_arch.returncode == 0, res_arch.stderr
+    assert "AMD64=generic-amd64|amd64|amd64" in res_arch.stdout
+    assert "ARM64=generic-arm64|arm64|arm64" in res_arch.stdout
+
+    # 2. Full sandboxed forge.sh lifecycle: Pass 1 base -> Pass 2 data -> Pass 2 ai:blackhole
+    sandbox_forge, node_env, rvdk_log, base_env = _setup_forge_sandbox(tmp_path)
+    sysfs_root = tmp_path / "sysfs"
+    dev_root = tmp_path / "dev"
+    dt_root = tmp_path / "dt"
+    for d in (sysfs_root, dev_root, dt_root):
+        d.mkdir(parents=True, exist_ok=True)
+
+    def _run_forge(*args: str) -> subprocess.CompletedProcess[str]:
+        if rvdk_log.exists():
+            rvdk_log.unlink()
+        env = dict(base_env)
+        env["BRAKERRAK_SYSFS_ROOT"] = str(sysfs_root)
+        env["BRAKERRAK_DEV_ROOT"] = str(dev_root)
+        env["BRAKERRAK_DT_ROOT"] = str(dt_root)
+        return subprocess.run(
+            [
+                "bash",
+                str(sandbox_forge),
+                *args,
+                "--nvme-dev",
+                "/dev/nonexistent-nvme0n1",
+            ],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def _calls() -> list[str]:
+        return rvdk_log.read_text(encoding="utf-8").splitlines() if rvdk_log.exists() else []
+
+    # Pass 1: `--role mulebox --target amd64` -> base tune, TARGET_ARCH=amd64, skips DeepTune
+    res_base = _run_forge("--target", "amd64", "--role", "mulebox")
+    assert res_base.returncode == 0, res_base.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "mulebox"
+    assert cfg["TARGET_HOSTNAME"] == "mulebox-amd64"
+    assert cfg["TARGET_ARCH"] == "amd64"
+    assert cfg["RVDK_TUNE_PROFILE"] == "base"
+    assert cfg["ENABLE_POSTGRES"] == "false"
+    assert all(not c.startswith("deeptune") for c in _calls())
+
+    # Pass 2 flip: `base` -> `data` auto-enables PG18
+    res_data = _run_forge("--target", "amd64", "--role", "mulebox", "--tune", "data")
+    assert res_data.returncode == 0, res_data.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "mulebox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "data"
+    assert cfg["ENABLE_POSTGRES"] == "true"
+    assert "deeptune --tune data" in _calls()
+
+    # Pass 2 flip: `data` -> `ai:blackhole` fails fast without 0x1e52, succeeds once present
+    res_bh_fail = _run_forge("--target", "amd64", "--role", "mulebox", "--tune", "ai:blackhole")
+    assert res_bh_fail.returncode != 0
+    assert "ai:blackhole" in res_bh_fail.stderr
+    assert parse_kv_content(node_env.read_text(encoding="utf-8"))["RVDK_TUNE_PROFILE"] == "data"
+
+    _populate_pci_dev(sysfs_root, "0000:01:00.0", "0x1e52", "0xb140")
+    res_bh_ok = _run_forge("--target", "amd64", "--role", "mulebox", "--tune", "ai:blackhole")
+    assert res_bh_ok.returncode == 0, res_bh_ok.stderr
+    cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
+    assert cfg["NODE_ROLE"] == "mulebox"
+    assert cfg["RVDK_TUNE_PROFILE"] == "ai:blackhole"
+    assert cfg["ENABLE_POSTGRES"] == "false"
+    assert "deeptune --tune ai" in _calls()
