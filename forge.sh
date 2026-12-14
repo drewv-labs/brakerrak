@@ -11,10 +11,12 @@
 #   sudo brakerrak [forge] [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--target <board>] [--media <nvme|sd>] [--stage-dir <dir>] [--hostname <name>] [--with-pg|--no-pg] [--nfs-kernel|--nfs-ganesha|--nfs-auto] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native] [--no-deeptune] [--with-tailscale] [--tailscale-authkey-file <path>] [--no-apt-update] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak deeptune [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native]
 #   sudo brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune] [--gb <N>|--mb <N>]
+#   sudo brakerrak cpugov [eco|perf|status] [--persist|--ephemeral] [--json]
 #   sudo brakerrak ort [--stage day0-pre-forge|day1-post-forge] [--telemetry-json <path>|--serial-port <dev>]
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
 #   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune <profile>] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak reset --confirm-destroy [--keep-pg-cache] [--skip-raid-wipe] [--purge-config]
+#   brakerrak branch
 #   sudo brakerrak update [--force] [--skip-rvdk]
 # ==============================================================================
 
@@ -50,10 +52,12 @@ Subcommands:
   deeptune [--role <r>] [--tune <t>]  Apply role-mapped RVDK silicon & OS DeepTune
   storage [status|grow-psql|grow-nfs|shrink-nfs|autotune]
                                       Manage Dual-LVM elastic pool via RVDK
+  cpugov [eco|perf|status] [options]  Toggle CPU clock governor via RVDK (`eco`=powersave, `perf`=performance)
   ort [--stage <tag>] [--out-dir <d>] Capture read-only Day-0/Day-1 ORT & CTD provenance snapshot
   bench [seed|showdown|analyze]       Run PG18 io_uring torture benchmarks & PyArrow telemetry analysis
   verify [forge-options]              Run end-to-end convergence & Pass-2 idempotency harness
   reset --confirm-destroy [options]   Roll back NVMe to factory 512e & Day-0 state
+  branch                              Print the short git commit hash of the active BrakerRak engine
   update [--force] [--skip-rvdk]      Pull latest RVDK + BrakerRak engine from GitHub
   ssh-install [dir] <user@host>       Push local BrakerRak engine over SSH & install CLI on target node
 
@@ -111,15 +115,35 @@ Usage:
 EOF
 }
 
-print_version() {
-    local engine_root="${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}"
-    local commit_sha="unknown"
-    if [[ -d "${engine_root}/.git" ]] && command -v git >/dev/null 2>&1; then
-        commit_sha="$(git -C "$engine_root" rev-parse --short HEAD 2>/dev/null || echo "unknown")"
-    elif [[ -r "${engine_root}/.brakerrak-version" ]]; then
-        commit_sha="$(head -n 1 "${engine_root}/.brakerrak-version" 2>/dev/null | tr -d '\r\n' || echo "unknown")"
-        [[ -z "$commit_sha" ]] && commit_sha="unknown"
+_brak_resolve_branch_hash() {
+    local engine_root="${1:-}"
+    if [[ -z "$engine_root" ]]; then
+        engine_root="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
     fi
+    local resolved_root="$engine_root"
+    if [[ -d "$engine_root" ]]; then
+        resolved_root="$(cd -P "$engine_root" 2>/dev/null && pwd -P || printf '%s' "$engine_root")"
+    fi
+    local commit_sha=""
+    if [[ -e "${resolved_root}/.git" ]] && command -v git >/dev/null 2>&1; then
+        commit_sha="$(git -c "safe.directory=${resolved_root}" -C "$resolved_root" rev-parse --short HEAD 2>/dev/null || true)"
+    fi
+    if [[ -z "$commit_sha" && -r "${resolved_root}/.brakerrak-version" ]]; then
+        commit_sha="$(head -n 1 "${resolved_root}/.brakerrak-version" 2>/dev/null | tr -d '\r\n' || true)"
+    fi
+    [[ -z "$commit_sha" ]] && commit_sha="unknown"
+    printf '%s\n' "$commit_sha"
+}
+
+print_branch() {
+    local engine_root="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
+    _brak_resolve_branch_hash "$engine_root"
+}
+
+print_version() {
+    local engine_root="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
+    local commit_sha
+    commit_sha="$(_brak_resolve_branch_hash "$engine_root")"
     printf "brakerrak (%s) [%s]\n" "$commit_sha" "$engine_root"
 }
 
@@ -169,6 +193,21 @@ if [[ $# -gt 0 ]]; then
             print_version
             exit 0
             ;;
+        branch)
+            if [[ "${2:-}" == "-h" || "${2:-}" == "--help" || "${2:-}" == "help" ]]; then
+                cat <<'EOF'
+Usage:
+  brakerrak branch    Print the short git commit hash of the active BrakerRak engine
+EOF
+                exit 0
+            fi
+            if [[ $# -gt 1 ]]; then
+                printf "[BRAKERRAK:FATAL] Unknown argument for 'brakerrak branch': %s (try 'brakerrak branch --help')\n" "$2" >&2
+                exit 1
+            fi
+            print_branch
+            exit 0
+            ;;
         forge)
             for _fa in "${@:2}"; do
                 case "$_fa" in
@@ -189,6 +228,35 @@ if [[ $# -gt 0 ]]; then
                     _brak_run_bench_analyze "$_BENCH_ROOT" "$@"
                     ;;
             esac
+            ;;
+        cpugov)
+            _cpugov_unpriv="false"
+            case "${2:-status}" in
+                status|--status|--json|-h|--help|help) _cpugov_unpriv="true" ;;
+            esac
+            for _ca in "${@:2}"; do
+                case "$_ca" in
+                    -h|--help|help) _cpugov_unpriv="true" ;;
+                esac
+            done
+            if [[ "$_cpugov_unpriv" == "true" ]]; then
+                _RVDK_EARLY=""
+                for _rc in "${RVDK_BIN:-}" /usr/local/bin/rvdk /usr/bin/rvdk "${RVDK_ENGINE_DIR:-/usr/local/share/rvdk/engine}/bootstrap.sh"; do
+                    if [[ -n "$_rc" && -x "$_rc" ]]; then
+                        _RVDK_EARLY="$_rc"
+                        break
+                    fi
+                done
+                if [[ -z "$_RVDK_EARLY" ]]; then
+                    _RVDK_EARLY="$(command -v rvdk 2>/dev/null || true)"
+                fi
+                if [[ -z "$_RVDK_EARLY" || ! -x "$_RVDK_EARLY" ]]; then
+                    echo "[BRAKERRAK:FATAL] RVDK CLI not found; install RVDK first or run 'sudo brakerrak update'." >&2
+                    exit 1
+                fi
+                shift
+                exec "$_RVDK_EARLY" cpugov "$@"
+            fi
             ;;
         ssh-install)
             _SSH_ROOT="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
@@ -550,7 +618,7 @@ _brak_fetch_and_exec_script() {
 ACTION="forge"
 if [[ $# -gt 0 ]]; then
     case "$1" in
-        forge|deeptune|deep-tune|storage|ort|bench|verify|reset|update|self-update)
+        forge|deeptune|deep-tune|storage|cpugov|ort|bench|verify|reset|update|self-update)
             ACTION="$1"
             shift
             ;;
@@ -1099,6 +1167,11 @@ case "$ACTION" in
                 exec "$RVDK_BIN" storage "$@"
                 ;;
         esac
+        ;;
+    cpugov)
+        RVDK_BIN="$(_brak_resolve_rvdk_cmd || echo "$RVDK_BIN")"
+        [[ -x "$RVDK_BIN" ]] || log_fatal "RVDK CLI not found at '${RVDK_BIN}'."
+        exec "$RVDK_BIN" cpugov "$@"
         ;;
     ort)
         exec bash "${LOCAL_ROOT}/src/scripts/ort-snapshot.sh" "$@"

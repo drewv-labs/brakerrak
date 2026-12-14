@@ -2880,3 +2880,139 @@ def test_mulebox_persona_forge_lifecycle_and_non_riscv_targets(tmp_path: Path) -
     assert cfg["RVDK_TUNE_PROFILE"] == "ai:blackhole"
     assert cfg["ENABLE_POSTGRES"] == "false"
     assert "deeptune --tune ai" in _calls()
+
+
+def test_brakerrak_branch_subcommand(tmp_path: Path) -> None:
+    """Verify `brakerrak branch` prints only the short commit hash without sudo."""
+    expected = subprocess.run(
+        ["git", "-C", str(REPO_ROOT), "rev-parse", "--short", "HEAD"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+    # 1. Direct checkout invocation
+    proc = subprocess.run(
+        ["bash", str(FORGE_SH), "branch"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == f"{expected}\n"
+    assert proc.stderr == ""
+
+    # 2. Symlinked CLI invocation
+    cli_link = tmp_path / "brakerrak"
+    cli_link.symlink_to(FORGE_SH)
+    proc_link = subprocess.run(
+        [str(cli_link), "branch"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_link.returncode == 0, proc_link.stderr
+    assert proc_link.stdout == f"{expected}\n"
+
+    # 3. Non-git staged engine with .brakerrak-version via BRAKERRAK_ENGINE_DIR
+    staged = tmp_path / "staged-engine"
+    staged.mkdir()
+    (staged / ".brakerrak-version").write_text("cafe123\n", encoding="utf-8")
+    env = dict(os.environ)
+    env["BRAKERRAK_ENGINE_DIR"] = str(staged)
+    proc_ver = subprocess.run(
+        ["bash", str(FORGE_SH), "branch"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_ver.returncode == 0, proc_ver.stderr
+    assert proc_ver.stdout == "cafe123\n"
+
+    # 4. Missing .git and .brakerrak-version falls back to unknown
+    empty_dir = tmp_path / "empty-engine"
+    empty_dir.mkdir()
+    env["BRAKERRAK_ENGINE_DIR"] = str(empty_dir)
+    proc_unk = subprocess.run(
+        ["bash", str(FORGE_SH), "branch"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_unk.returncode == 0, proc_unk.stderr
+    assert proc_unk.stdout == "unknown\n"
+
+    # 5. Help and unknown extra argument handling
+    proc_help = subprocess.run(
+        ["bash", str(FORGE_SH), "branch", "--help"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_help.returncode == 0, proc_help.stderr
+    assert "brakerrak branch" in proc_help.stdout
+
+    proc_bad = subprocess.run(
+        ["bash", str(FORGE_SH), "branch", "--bogus"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc_bad.returncode != 0
+    assert "Unknown argument" in proc_bad.stderr
+
+
+
+def test_brakerrak_cpugov_forwards_to_rvdk(tmp_path: Path) -> None:
+    """Verify `brakerrak cpugov` delegates status/help and eco/perf directly to RVDK."""
+    # 1. Unprivileged forwarding for status, default (no subarg), and --help
+    fake_rvdk = tmp_path / "fake-rvdk"
+    call_log = tmp_path / "rvdk-calls.log"
+    fake_rvdk.write_text(
+        "#!/usr/bin/env bash\n"
+        f'printf "%s\n" "$*" >> {shlex.quote(str(call_log))}\n'
+        'printf "RVDK:%s\n" "$*"\n',
+        encoding="utf-8",
+    )
+    fake_rvdk.chmod(0o755)
+
+    unpriv_env = _isolated_shell_env(tmp_path)
+    unpriv_env["RVDK_BIN"] = str(fake_rvdk)
+
+    for argv, expected in (
+        (["cpugov"], "cpugov"),
+        (["cpugov", "status"], "cpugov status"),
+        (["cpugov", "status", "--json"], "cpugov status --json"),
+        (["cpugov", "--help"], "cpugov --help"),
+        (["cpugov", "eco", "--help"], "cpugov eco --help"),
+    ):
+        proc = subprocess.run(
+            ["bash", str(FORGE_SH), *argv],
+            env=unpriv_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert proc.stdout.strip() == f"RVDK:{expected}"
+
+    # 2. Privileged forwarding through sandboxed forge.sh for eco / perf / flags
+    sandbox_forge, _node_env, rvdk_log, base_env = _setup_forge_sandbox(tmp_path)
+    for argv, expected in (
+        (["cpugov", "eco"], "cpugov eco"),
+        (["cpugov", "perf"], "cpugov perf"),
+        (["cpugov", "eco", "--ephemeral"], "cpugov eco --ephemeral"),
+    ):
+        if rvdk_log.exists():
+            rvdk_log.unlink()
+        proc = subprocess.run(
+            ["bash", str(sandbox_forge), *argv],
+            env=base_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert rvdk_log.read_text(encoding="utf-8").splitlines() == [expected]

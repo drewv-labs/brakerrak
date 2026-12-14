@@ -413,10 +413,12 @@ if [[ "$QUIET_MODE" == "false" ]]; then
                                             # Converge ESP32-P4 ThingBox IoT sensor node (--tune iot)
    sudo brakerrak deeptune                  # Apply role-mapped Kit DeepTune (data | ai | iot)
    sudo brakerrak storage [status|autotune] # Manage Dual-LVM elastic pool (grow-psql, grow-nfs, shrink-nfs)
+   sudo brakerrak cpugov <eco|perf|status>  # Toggle CPU governor via RVDK (eco=powersave, perf=performance)
    sudo brakerrak ort [--stage <tag>]       # Capture read-only ORT & CTD snapshot (incl. --telemetry-json / --serial-port)
    sudo brakerrak bench [seed|showdown|analyze] # Run PG18 io_uring torture benchmarks & PyArrow analysis
    sudo brakerrak verify [--use-pkg-cache]  # Run 5-stage convergence & idempotency harness
    sudo brakerrak reset --confirm-destroy   # Roll back NVMe to factory 512e & Day-0 state
+   brakerrak branch                         # Print short git commit hash of active BrakerRak engine
    sudo brakerrak update [--force]          # Pull latest RVDK + BrakerRak engines from GitHub
 ======================================================================
 EOF

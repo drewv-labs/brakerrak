@@ -204,6 +204,11 @@ brakerrak storage grow-psql --gb 100
 brakerrak storage grow-nfs --mb 500
 brakerrak storage autotune
 
+# Toggle CPU frequency governor via RVDK (`eco`=powersave, `perf`=performance, `status`)
+sudo brakerrak cpugov eco
+sudo brakerrak cpugov perf
+brakerrak cpugov status
+
 # Capture a read-only Operational Readiness Test (ORT) & SHA-256 CTD snapshot in ~/.brakerrak/snapshots/
 brakerrak ort --stage day1-post-forge
 brakerrak ort --target espressif-esp32p4 --serial-port /dev/ttyACM0 --stage day1-post-forge
@@ -220,6 +225,9 @@ brakerrak bench analyze ~/.brakerrak/snapshots/benchmarks/<run_id>
 
 # Roll back NVMe to factory 512e (512B) LBA sectors and scrub PG18/service state (preserving .deb cache)
 sudo brakerrak reset --confirm-destroy --keep-pg-cache
+
+# Print short git commit hash of the active BrakerRak engine
+brakerrak branch
 
 # Pull latest RVDK + BrakerRak engines from GitHub
 sudo brakerrak update
