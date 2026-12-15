@@ -391,6 +391,25 @@ def _is_protected_os_disk(bd: Mapping[str, Any]) -> bool:
     return False
 
 
+def _nvme_device_backs_os(
+    nvme_dev: str | None,
+    block_devices: Sequence[Mapping[str, Any]],
+) -> bool:
+    """Return True when the target NVMe disk hosts /, /boot*, or active swap."""
+    if not nvme_dev:
+        return False
+    target_path = nvme_dev.strip()
+    target_name = os.path.basename(target_path)
+    if not target_name:
+        return False
+    for bd in block_devices:
+        bd_path = str(bd.get("path") or "").strip()
+        bd_name = str(bd.get("name") or "").strip()
+        if (bd_path == target_path or bd_name == target_name) and _is_protected_os_disk(bd):
+            return True
+    return False
+
+
 def _build_accelerator_link_assertion(
     assertion_id: str,
     pcie_accelerators: Sequence[AcceleratorInfo],
@@ -1084,7 +1103,12 @@ def evaluate_assertions(
     # Stage-Aware Day-1 / Converged Assertions
     if is_day1_stage(stage):
         if profile.has_pcie:
-            if nvme_present:
+            nvme_dev_raw = nvme_info.get("device")
+            nvme_dev_str = str(nvme_dev_raw).strip() if nvme_dev_raw else None
+            nvme_backs_os = bool(nvme_info.get("backs_os_rootfs")) or _nvme_device_backs_os(
+                nvme_dev_str, block_devices
+            )
+            if nvme_present and not nvme_backs_os:
                 logical_bs = str(nvme_info.get("logical_block_size_bytes") or "unknown")
                 checks.append(
                     {
@@ -1102,9 +1126,13 @@ def evaluate_assertions(
                 and not enable_pg
                 and not enable_nfs
             )
+            skip_os_nvme_mount = nvme_backs_os and not (
+                nvme_mount_info is not None and bool(nvme_mount_info.get("mounted"))
+            )
             if (
                 (nvme_present or enable_pg or enable_nfs)
                 and not skip_optional_nvme_mount
+                and not skip_os_nvme_mount
                 and nvme_mount_info is not None
             ):
                 allow_ext4 = profile.slug == "starfive-jh7110" or not xfs_supported
@@ -1526,6 +1554,10 @@ def collect_snapshot(
                 ]
         except json.JSONDecodeError:
             block_devices = []
+
+    nvme_info["backs_os_rootfs"] = bool(
+        nvme_present and _nvme_device_backs_os(nvme_dev, block_devices)
+    )
 
     usb_raid_arrays: dict[str, dict[str, Any]] = {}
     raid_ort_checks: list[AssertionResult] = []

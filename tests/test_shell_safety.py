@@ -3016,3 +3016,195 @@ def test_brakerrak_cpugov_forwards_to_rvdk(tmp_path: Path) -> None:
         )
         assert proc.returncode == 0, proc.stderr
         assert rvdk_log.read_text(encoding="utf-8").splitlines() == [expected]
+
+
+def test_single_drive_os_nvme_skip_in_lib_common_forge_and_verify(tmp_path: Path) -> None:
+    """Verify single-drive OS-backed NVMe (e.g. Milk-V Titan) skips Stage 2 cleanly across
+    lib-common, forge.sh, and verify-convergence.sh while preserving fail-fast on explicit
+    --nvme-dev or --force-wipe-nvme overrides.
+    """
+    mock_bin = tmp_path / "os_nvme_bin"
+    swaps_file = tmp_path / "proc_swaps"
+    swaps_file.write_text("Filename\tType\tSize\tUsed\tPriority\n", encoding="utf-8")
+
+    _write_executable(
+        mock_bin / "lsblk",
+        (
+            "#!/usr/bin/env bash\n"
+            'args="$*"\n'
+            'if [[ "$args" == *"-dn -o PATH,TYPE"* ]]; then\n'
+            '  printf "/dev/nvme0n1 disk\\n"\n'
+            '  exit 0\n'
+            "fi\n"
+            'if [[ "$args" == *"MOUNTPOINT"* && "$args" == *"/dev/nvme0n1"* ]]; then\n'
+            '  printf "/boot/efi\\n/\\n"\n'
+            '  exit 0\n'
+            "fi\n"
+            'if [[ "$args" == *"PKNAME"* && "$args" == *"/dev/nvme0n1p2"* ]]; then\n'
+            '  printf "nvme0n1\\n"\n'
+            '  exit 0\n'
+            "fi\n"
+            "exit 0\n"
+        ),
+    )
+    _write_executable(
+        mock_bin / "findmnt",
+        (
+            "#!/usr/bin/env bash\n"
+            'if [[ "$*" == *"-o TARGET,SOURCE"* ]]; then\n'
+            '  printf "/ /dev/nvme0n1p2\\n/boot/efi /dev/nvme0n1p1\\n"\n'
+            '  exit 0\n'
+            "fi\n"
+            "exit 1\n"
+        ),
+    )
+
+    # 1. lib-common brak_device_backs_os_or_swap detects OS NVMe and spares dedicated NVMe
+    env_probe = _isolated_shell_env(tmp_path)
+    env_probe["PATH"] = f"{mock_bin}:{env_probe.get('PATH', '/usr/bin:/bin')}"
+    env_probe["BRAKERRAK_PROC_SWAPS"] = str(swaps_file)
+    probe_script = "\n".join(
+        [
+            f"source {shlex.quote(str(LIB_COMMON_SH))}",
+            'o0="false"; brak_device_backs_os_or_swap /dev/nvme0n1 && o0="true"',
+            'o1="false"; brak_device_backs_os_or_swap /dev/nvme1n1 && o1="true"',
+            'others="$(brak_list_non_os_nvme_disks /dev/nvme0n1)"',
+            'printf "%s|%s|%s\\n" "$o0" "$o1" "$others"',
+        ]
+    )
+    p_lib = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", probe_script],
+        env=env_probe,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_lib.returncode == 0, p_lib.stderr
+    assert p_lib.stdout.strip() == "true|false|"
+
+    # 2. Sandboxed forge.sh on Milk-V Titan single-drive OS NVMe
+    sandbox_forge, node_env, rvdk_log, base_env = _setup_forge_sandbox(tmp_path)
+    # Treat /dev/nvme0n1 as a block device in the sandbox (macOS has no /dev/nvme0n1)
+    sandbox_forge.write_text(
+        sandbox_forge.read_text(encoding="utf-8").replace(
+            '_brak_is_block_device() {\n    [[ -b "${1:-}" ]]\n}',
+            '_brak_is_block_device() {\n    [[ "${1:-}" == "/dev/nvme0n1" || -b "${1:-}" ]]\n}',
+        ),
+        encoding="utf-8",
+    )
+    forge_env = dict(base_env)
+    forge_env["PATH"] = f"{mock_bin}:{forge_env.get('PATH', '/usr/bin:/bin')}"
+    forge_env["BRAKERRAK_PROC_SWAPS"] = str(swaps_file)
+
+    # 2a. Pass 1: babbagebox on single-drive Titan skips mods/nvme-4kn cleanly
+    res_bab = subprocess.run(
+        ["bash", str(sandbox_forge), "--target", "titan", "--role", "babbagebox"],
+        env=forge_env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_bab.returncode == 0, res_bab.stderr
+    calls_bab = rvdk_log.read_text(encoding="utf-8").splitlines()
+    assert not any(c.startswith("mods/nvme-4kn") for c in calls_bab)
+    assert "Single-Drive OS NVMe: /dev/nvme0n1" in res_bab.stdout
+    assert "[SKIP]" in res_bab.stdout
+    assert "n/a (single-drive OS NVMe: /dev/nvme0n1)" in res_bab.stdout
+
+    # 2b. Pass 2 (idempotent re-run): still skips mods/nvme-4kn cleanly
+    rvdk_log.unlink()
+    res_bab_p2 = subprocess.run(
+        ["bash", str(sandbox_forge), "--target", "titan", "--role", "babbagebox"],
+        env=forge_env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_bab_p2.returncode == 0, res_bab_p2.stderr
+    assert not any(
+        c.startswith("mods/nvme-4kn") for c in rvdk_log.read_text(encoding="utf-8").splitlines()
+    )
+
+    # 2c. devbox --tune data on single-drive Titan skips mods/nvme-4kn and converges PG on rootfs
+    rvdk_log.unlink()
+    res_data = subprocess.run(
+        ["bash", str(sandbox_forge), "--target", "titan", "--role", "devbox", "--tune", "data"],
+        env=forge_env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_data.returncode == 0, res_data.stderr
+    calls_data = rvdk_log.read_text(encoding="utf-8").splitlines()
+    assert not any(c.startswith("mods/nvme-4kn") for c in calls_data)
+    assert any(c.startswith("postgresql --data-mount") for c in calls_data)
+
+    # 2d. Explicit --nvme-dev or --force-wipe-nvme MUST NOT skip (delegates to RVDK interlock)
+    for explicit_flags in (
+        ["--target", "titan", "--role", "babbagebox", "--nvme-dev", "/dev/nvme0n1"],
+        ["--target", "titan", "--role", "babbagebox", "--force-wipe-nvme"],
+    ):
+        rvdk_log.unlink()
+        res_exp = subprocess.run(
+            ["bash", str(sandbox_forge), *explicit_flags],
+            env=forge_env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res_exp.returncode == 0, res_exp.stderr
+        assert any(
+            c.startswith("mods/nvme-4kn") for c in rvdk_log.read_text(encoding="utf-8").splitlines()
+        ), f"Expected mods/nvme-4kn dispatch for {explicit_flags}"
+
+    # 3. verify-convergence.sh Pass 1 / Pass 2 invariants on single-drive OS NVMe
+    verify_helpers = _extract_shell_functions(
+        VERIFY_CONVERGENCE_SH,
+        (
+            "_verify_is_block_device",
+            "_verify_is_os_backed_nvme_skip",
+            "_verify_is_optional_nvme_persona",
+            "_verify_is_optional_nvme_skip",
+            "_verify_refresh_node_vars",
+            "_verify_get_pg_sysid",
+            "_verify_staged_config_digest",
+            "_verify_capture_pass1_invariants",
+            "_verify_assert_pass2_invariants",
+        ),
+    )
+    verify_node_env = tmp_path / "titan-verify.env"
+    verify_node_env.write_text(
+        'NODE_ROLE="babbagebox"\nRVDK_TUNE_PROFILE="ai"\nNVME_DEV="/dev/nvme0n1"\n',
+        encoding="utf-8",
+    )
+    verify_script = "\n".join(
+        [
+            f"source {shlex.quote(str(LIB_COMMON_SH))}",
+            verify_helpers,
+            '_verify_is_block_device() { [[ "${1:-}" == "/dev/nvme0n1" || -b "${1:-}" ]]; }',
+            f"NODE_ENV={shlex.quote(str(verify_node_env))}",
+            'CLI_ROLE="babbagebox" CLI_RAW_ROLE="babbagebox" CLI_TUNE="" CLI_TARGET="titan"',
+            'CLI_MOUNT_POINT="" CLI_NVME_DEV=""',
+            'CLI_ENABLE_PG="" CLI_ENABLE_NFS="" CLI_ENABLE_MQTT="" CLI_WITH_RAID=""',
+            'CLI_MEDIA="" CLI_STAGE_DIR="" CLI_TELEMETRY_JSON="" CLI_SERIAL_PORT=""',
+            'SKIP_MARKER_COUNT=6 STAGE_SKIP_SUMMARY="stages=1:1,2:1,3:1,4:1,5A:1,5B:1"',
+            "_verify_refresh_node_vars",
+            "_verify_capture_pass1_invariants",
+            "_verify_assert_pass2_invariants",
+            'printf "%s|%s\\n" "$OS_NVME_SKIP" "${PASS1_CONFIG_DIGEST:0:8}"',
+        ]
+    )
+    p_ver = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", verify_script],
+        env=env_probe,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert p_ver.returncode == 0, p_ver.stderr
+    assert p_ver.stdout.strip().splitlines()[-1].startswith("true|")

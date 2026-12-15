@@ -1049,6 +1049,208 @@ brak_is_riscv32_mcu_target() {
     return 1
 }
 
+# Returns 0 if <mnt> matches a critical OS or swap mountpoint.
+_brak_is_critical_mountpoint() {
+    local mnt="${1:-}"
+    [[ -n "$mnt" ]] || return 1
+    while [[ "$mnt" != "/" && "$mnt" == */ ]]; do
+        mnt="${mnt%/}"
+    done
+    case "$mnt" in
+        /|/boot|/boot/*|/usr|/var|/var/log|/var/lib|/home|/etc|/opt|/root|/srv|"[SWAP]")
+            return 0
+            ;;
+    esac
+    return 1
+}
+
+# Query mountpoints for <dev> and descendants via `lsblk`, splitting multi-mount separators.
+_brak_lsblk_mountpoints() {
+    local dev="${1:-}"
+    [[ -n "$dev" ]] || return 0
+    command -v lsblk >/dev/null 2>&1 || return 0
+
+    local out=""
+    if ! out="$(lsblk -nr -o MOUNTPOINTS "$dev" 2>/dev/null)"; then
+        out="$(lsblk -nr -o MOUNTPOINT "$dev" 2>/dev/null || true)"
+    fi
+    [[ -n "$out" ]] || return 0
+
+    awk '{
+        gsub(/\\x0[aA]/, "\n")
+        gsub(/\\n/, "\n")
+        n = split($0, parts, "\n")
+        for (i = 1; i <= n; i++) {
+            if (parts[i] != "") print parts[i]
+        }
+    }' <<< "$out"
+}
+
+# Recursively resolve a mount/swap source device <src> via `lsblk -ndo PKNAME` and
+# sysfs slaves to check whether it resides on <target_dev>.
+_brak_source_backs_disk() {
+    local src="${1:-}"
+    local target_dev="${2:-}"
+    local depth="${3:-0}"
+    local visited="${4:- }"
+
+    [[ -n "$src" && -n "$target_dev" ]] || return 1
+    (( depth < 16 )) || return 1
+
+    local src_real target_real src_kname src_orig_kname target_kname target_orig_kname
+    src_real="$(readlink -f "$src" 2>/dev/null || echo "$src")"
+    target_real="$(readlink -f "$target_dev" 2>/dev/null || echo "$target_dev")"
+    src_kname="${src_real##*/}"
+    src_orig_kname="${src##*/}"
+    target_kname="${target_real##*/}"
+    target_orig_kname="${target_dev##*/}"
+
+    if [[ "$src" == "$target_dev" || "$src_real" == "$target_real" \
+          || ( -n "$src_kname" && "$src_kname" == "$target_kname" ) \
+          || ( -n "$src_orig_kname" && "$src_orig_kname" == "$target_orig_kname" ) ]]; then
+        return 0
+    fi
+
+    local visit_key="${src_kname:-$src}"
+    [[ "$visited" == *" ${visit_key} "* ]] && return 1
+    visited="${visited}${visit_key} "
+    if [[ -n "$src_orig_kname" && "$src_orig_kname" != "$visit_key" ]]; then
+        visited="${visited}${src_orig_kname} "
+    fi
+
+    local -a parent_candidates=()
+    if command -v lsblk >/dev/null 2>&1; then
+        local pk_out="" pk_line
+        pk_out="$(lsblk -ndo PKNAME "$src" 2>/dev/null || true)"
+        if [[ -z "$pk_out" && "$src_real" != "$src" ]]; then
+            pk_out="$(lsblk -ndo PKNAME "$src_real" 2>/dev/null || true)"
+        fi
+        while IFS= read -r pk_line; do
+            pk_line="${pk_line#"${pk_line%%[![:space:]]*}"}"
+            pk_line="${pk_line%"${pk_line##*[![:space:]]}"}"
+            [[ -n "$pk_line" ]] || continue
+            if [[ "$pk_line" == /* ]]; then
+                parent_candidates+=("$pk_line")
+            else
+                parent_candidates+=("/dev/${pk_line}")
+            fi
+        done <<< "$pk_out"
+    fi
+
+    local sysfs="${BRAKERRAK_SYSFS_ROOT:-/sys}"
+    sysfs="${sysfs%/}"
+    local slave_dir="${sysfs}/class/block/${src_kname}/slaves"
+    if [[ -n "$src_kname" && -d "$slave_dir" ]] && compgen -G "${slave_dir}/*" >/dev/null 2>&1; then
+        local _s
+        for _s in "${slave_dir}"/*; do
+            [[ -e "$_s" ]] || continue
+            parent_candidates+=("/dev/$(basename "$_s")")
+        done
+    fi
+
+    local cand cand_kname
+    for cand in ${parent_candidates[@]+"${parent_candidates[@]}"}; do
+        [[ -n "$cand" ]] || continue
+        cand_kname="${cand##*/}"
+        if [[ "$cand_kname" == "$visit_key" || "$cand_kname" == "$src_orig_kname" ]]; then
+            continue
+        fi
+        if _brak_source_backs_disk "$cand" "$target_dev" $(( depth + 1 )) "$visited"; then
+            return 0
+        fi
+    done
+
+    return 1
+}
+
+# Returns 0 if <dev> (whole disk or partition) backs a critical OS filesystem
+# (/, /boot*, /usr, /var, /home, etc.) or active SWAP.
+# Respects BRAKERRAK_SYSFS_ROOT and BRAKERRAK_PROC_SWAPS for unit testing.
+brak_device_backs_os_or_swap() {
+    local dev="${1:-}"
+    [[ -n "$dev" ]] || return 1
+
+    local mnt
+    while IFS= read -r mnt; do
+        [[ -n "$mnt" ]] || continue
+        if _brak_is_critical_mountpoint "$mnt"; then
+            return 0
+        fi
+    done < <(_brak_lsblk_mountpoints "$dev")
+
+    if command -v findmnt >/dev/null 2>&1; then
+        local tgt src
+        while IFS=' ' read -r tgt src; do
+            [[ -n "$tgt" && -n "$src" ]] || continue
+            src="${src%%\[*}"
+            [[ "$src" == /* ]] || continue
+            if _brak_is_critical_mountpoint "$tgt" && _brak_source_backs_disk "$src" "$dev"; then
+                return 0
+            fi
+        done < <(findmnt -rn -o TARGET,SOURCE 2>/dev/null || true)
+    fi
+
+    local swaps_file="${BRAKERRAK_PROC_SWAPS:-/proc/swaps}"
+    if [[ -r "$swaps_file" ]]; then
+        local swap_src
+        while IFS= read -r swap_src; do
+            [[ "$swap_src" == /* ]] || continue
+            if _brak_source_backs_disk "$swap_src" "$dev"; then
+                return 0
+            fi
+        done < <(awk 'NR>1 {print $1}' "$swaps_file" 2>/dev/null || true)
+    fi
+
+    return 1
+}
+
+# List whole-disk NVMe namespaces that do NOT back the active OS or SWAP.
+# Optional $1: device path to exclude from results.
+brak_list_non_os_nvme_disks() {
+    local exclude_dev="${1:-}"
+    local exclude_real=""
+    [[ -n "$exclude_dev" ]] && exclude_real="$(readlink -f "$exclude_dev" 2>/dev/null || echo "$exclude_dev")"
+
+    local -a candidates=()
+    if command -v lsblk >/dev/null 2>&1; then
+        local line path dtype
+        while IFS= read -r line; do
+            [[ -n "$line" ]] || continue
+            read -r path dtype _ <<< "$line"
+            [[ "$path" == /dev/nvme* ]] || continue
+            if [[ -n "$dtype" && "$dtype" != "disk" ]]; then
+                continue
+            fi
+            if [[ -z "$dtype" && ! "$path" =~ ^/dev/nvme[0-9]+n[0-9]+$ ]]; then
+                continue
+            fi
+            candidates+=("$path")
+        done < <(lsblk -dn -o PATH,TYPE 2>/dev/null || true)
+    fi
+
+    local sysfs="${BRAKERRAK_SYSFS_ROOT:-/sys}"
+    sysfs="${sysfs%/}"
+    if (( ${#candidates[@]} == 0 )) && compgen -G "${sysfs}/block/nvme*" >/dev/null 2>&1; then
+        local sys_node
+        for sys_node in "${sysfs}"/block/nvme*; do
+            [[ -e "$sys_node" ]] || continue
+            candidates+=("/dev/$(basename "$sys_node")")
+        done
+    fi
+
+    local cand cand_real
+    for cand in ${candidates[@]+"${candidates[@]}"}; do
+        cand_real="$(readlink -f "$cand" 2>/dev/null || echo "$cand")"
+        if [[ -n "$exclude_dev" && ( "$cand" == "$exclude_dev" || "$cand_real" == "$exclude_real" ) ]]; then
+            continue
+        fi
+        if ! brak_device_backs_os_or_swap "$cand"; then
+            printf '%s\n' "$cand"
+        fi
+    done
+    return 0
+}
+
 # Unify Device-Tree (/proc/device-tree/model), /etc/rvdk/kit.env, and --target
 # silicon resolution using vendor-qualified patterns (no bare K3/K1/M1 globs).
 #

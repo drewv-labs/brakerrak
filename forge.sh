@@ -476,13 +476,34 @@ _brak_is_optional_nvme_persona() {
     esac
 }
 
+_brak_is_block_device() {
+    [[ -b "${1:-}" ]]
+}
+
+_brak_should_skip_os_backed_nvme() {
+    local nvme_dev="${1:-${NVME_DEV:-/dev/nvme0n1}}"
+    local force_wipe="${2:-${FORCE_WIPE_NVME:-false}}"
+    local cli_nvme_dev="${3:-${CLI_NVME_DEV:-}}"
+    [[ "$force_wipe" != "true" && -z "$cli_nvme_dev" ]] || return 1
+    _brak_is_block_device "$nvme_dev" || return 1
+    declare -F brak_device_backs_os_or_swap >/dev/null 2>&1 || return 1
+    brak_device_backs_os_or_swap "$nvme_dev"
+}
+
 _brak_should_skip_optional_nvme() {
     local role="${1:-${NODE_ROLE:-}}"
     local enable_pg="${2:-${ENABLE_POSTGRES:-}}"
     local enable_nfs="${3:-${ENABLE_NFS_SERVER:-}}"
     local nvme_dev="${4:-${NVME_DEV:-/dev/nvme0n1}}"
     _brak_is_optional_nvme_persona "$role" || return 1
-    [[ "$enable_pg" != "true" && "$enable_nfs" != "true" && ! -b "$nvme_dev" ]]
+    [[ "$enable_pg" != "true" && "$enable_nfs" != "true" ]] || return 1
+    if declare -F _brak_is_block_device >/dev/null 2>&1; then
+        if _brak_is_block_device "$nvme_dev"; then
+            return 1
+        fi
+        return 0
+    fi
+    [[ ! -b "$nvme_dev" ]]
 }
 
 _brak_is_accel_persona() {
@@ -506,7 +527,14 @@ _brak_should_skip_accel_nvme() {
     local enable_nfs="${3:-${ENABLE_NFS_SERVER:-}}"
     local nvme_dev="${4:-${NVME_DEV:-/dev/nvme0n1}}"
     _brak_is_accel_persona "$role" || return 1
-    [[ "$enable_pg" != "true" && "$enable_nfs" != "true" && ! -b "$nvme_dev" ]]
+    [[ "$enable_pg" != "true" && "$enable_nfs" != "true" ]] || return 1
+    if declare -F _brak_is_block_device >/dev/null 2>&1; then
+        if _brak_is_block_device "$nvme_dev"; then
+            return 1
+        fi
+        return 0
+    fi
+    [[ ! -b "$nvme_dev" ]]
 }
 
 _brak_legacy_compat_allowed() {
@@ -1899,6 +1927,14 @@ elif _brak_should_skip_optional_nvme "$NODE_ROLE" "$ENABLE_POSTGRES" "$ENABLE_NF
     brak_prog 35 "Stage 2/7: Optional-NVMe Target (Skipping 4Kn NVMe LVM)" 100 "mods/nvme-4kn skipped"
     log_step "2. NVMe 4Kn LVM Provisioning Skipped (${NODE_ROLE} without ${NVME_DEV})"
     log_skip "Optional-NVMe persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipping 4Kn NVMe LVM stage"
+elif _brak_should_skip_os_backed_nvme "$NVME_DEV" "$FORCE_WIPE_NVME" "$CLI_NVME_DEV"; then
+    brak_prog 35 "Stage 2/7: Single-Drive OS NVMe (Skipping 4Kn NVMe LVM)" 100 "mods/nvme-4kn skipped (OS rootfs)"
+    log_step "2. NVMe 4Kn LVM Provisioning Skipped (Single-Drive OS NVMe: ${NVME_DEV})"
+    _other_nvme="$(brak_list_non_os_nvme_disks "$NVME_DEV" | paste -sd, - 2>/dev/null || true)"
+    if [[ -n "$_other_nvme" ]]; then
+        log_warn "Additional non-OS NVMe block device(s) detected (${_other_nvme}); pass --nvme-dev <dev> to provision dedicated 4Kn LVM storage."
+    fi
+    log_skip "${NVME_DEV} backs the active OS filesystem or SWAP (single-drive NVMe boot); skipping dedicated 4Kn LVM stage (services use NVMe rootfs)"
 else
     NVME_FLAGS=(--device "$NVME_DEV" --mount "$MOUNT_POINT" --vg "$VG_NAME" --lv "$LV_NAME" --label "$FS_LABEL")
     USE_DUAL_NFS_LV="false"
@@ -2200,6 +2236,11 @@ else
     elif _brak_should_skip_optional_nvme "$NODE_ROLE" "$ENABLE_POSTGRES" "$ENABLE_NFS_SERVER" "$NVME_DEV"; then
         LBA_SZ="n/a (optional NVMe absent)"
         NVME_MNT_INFO="n/a (optional NVMe absent)"
+    elif declare -F _brak_should_skip_os_backed_nvme >/dev/null 2>&1 \
+         && _brak_should_skip_os_backed_nvme "$NVME_DEV" "${FORCE_WIPE_NVME:-false}" "${CLI_NVME_DEV:-}"; then
+        NVME_SHORT="$(basename "$NVME_DEV")"
+        LBA_SZ="$(cat "/sys/block/${NVME_SHORT}/queue/logical_block_size" 2>/dev/null || echo "unknown")"
+        NVME_MNT_INFO="n/a (single-drive OS NVMe: ${NVME_DEV})"
     else
         NVME_SHORT="$(basename "$NVME_DEV")"
         LBA_SZ="$(cat "/sys/block/${NVME_SHORT}/queue/logical_block_size" 2>/dev/null || echo "unknown")"

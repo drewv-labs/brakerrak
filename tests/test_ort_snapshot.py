@@ -4071,3 +4071,112 @@ def test_mulebox_persona_ort_base_data_and_blackhole_parity(tmp_path: Path) -> N
         probe=base_probe,
     )
     assert rc == 0
+
+
+def test_titan_single_drive_os_nvme_day1_ort() -> None:
+    """Single-drive OS-booting NVMe (Milk-V Titan) must pass Day-1 ORT cleanly."""
+    os_nvme_blocks: list[dict[str, Any]] = [
+        {
+            "name": "nvme0n1",
+            "path": "/dev/nvme0n1",
+            "size": 128_035_676_160,
+            "type": "disk",
+            "tran": "nvme",
+            "rota": False,
+            "children": [
+                {
+                    "name": "nvme0n1p1",
+                    "path": "/dev/nvme0n1p1",
+                    "type": "part",
+                    "fstype": "vfat",
+                    "mountpoint": "/boot/efi",
+                },
+                {
+                    "name": "nvme0n1p2",
+                    "path": "/dev/nvme0n1p2",
+                    "type": "part",
+                    "fstype": "ext4",
+                    "mountpoint": "/",
+                },
+            ],
+        }
+    ]
+    titan_probe = _make_probe(
+        dt_model="MilkV Titan V1.2",
+        harts=8,
+        total_ram_kb=32_000_000,
+        nvme_present=True,
+        nvme_logical_bs="512",
+        nvme_speed="16.0 GT/s PCIe",
+        nvme_width="4",
+        nvme_mount_fstype=None,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+        lsblk_devices=os_nvme_blocks,
+        lspci_output=(
+            "01:00.0 Processing accelerators [1200]: "
+            "Tenstorrent Inc Blackhole [1e52:b140]\n"
+        ),
+        pci_sysfs={
+            "/sys/bus/pci/devices/0000:01:00.0/vendor": "0x1e52",
+            "/sys/bus/pci/devices/0000:01:00.0/device": "0xb140",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_speed": "16.0 GT/s PCIe",
+            "/sys/bus/pci/devices/0000:01:00.0/current_link_width": "16",
+        },
+        tenstorrent_runtime_ok=True,
+    )
+    payload, _, _, _ = collect_snapshot(
+        titan_probe,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "ai"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert payload["hardware_inventory"]["nvme_primary"]["backs_os_rootfs"] is True
+    checks = _assertions_by_id(payload)
+    assert checks["ORT-03_PCIE_NVME_LINK"]["status"] == "PASS"
+    assert "ORT-D1_NVME_4KN" not in checks
+    assert "ORT-D1_NVME_XFS_MOUNT" not in checks
+    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # Dedicated (non-OS) 512e NVMe on Titan MUST still fail ORT-D1_NVME_4KN
+    dedicated_nvme_blocks: list[dict[str, Any]] = [
+        {
+            "name": "nvme0n1",
+            "path": "/dev/nvme0n1",
+            "size": 128_035_676_160,
+            "type": "disk",
+            "tran": "nvme",
+            "rota": False,
+            "children": [],
+        }
+    ]
+    ded_probe = _make_probe(
+        dt_model="MilkV Titan V1.2",
+        harts=8,
+        total_ram_kb=32_000_000,
+        nvme_present=True,
+        nvme_logical_bs="512",
+        nvme_speed="16.0 GT/s PCIe",
+        nvme_width="4",
+        nvme_mount_fstype="xfs",
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+        lsblk_devices=dedicated_nvme_blocks,
+    )
+    ded_payload, _, _, _ = collect_snapshot(
+        ded_probe,
+        soc="ultrarisc-dp1000",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "babbagebox", "RVDK_TUNE_PROFILE": "ai"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    assert ded_payload["hardware_inventory"]["nvme_primary"]["backs_os_rootfs"] is False
+    ded_checks = _assertions_by_id(ded_payload)
+    assert ded_checks["ORT-D1_NVME_4KN"]["status"] == "FAIL"

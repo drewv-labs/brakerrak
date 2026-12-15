@@ -327,9 +327,27 @@ _verify_is_optional_nvme_persona() {
     esac
 }
 
+_verify_is_block_device() {
+    [[ -b "${1:-}" ]]
+}
+
+_verify_is_os_backed_nvme_skip() {
+    [[ -z "${CLI_NVME_DEV:-}" ]] || return 1
+    _verify_is_block_device "${NVME_DEV:-/dev/nvme0n1}" || return 1
+    declare -F brak_device_backs_os_or_swap >/dev/null 2>&1 || return 1
+    brak_device_backs_os_or_swap "${NVME_DEV:-/dev/nvme0n1}"
+}
+
 _verify_is_optional_nvme_skip() {
     _verify_is_optional_nvme_persona "${NODE_ROLE:-}" || return 1
-    [[ "${ENABLE_POSTGRES:-true}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" && ! -b "${NVME_DEV:-/dev/nvme0n1}" ]]
+    [[ "${ENABLE_POSTGRES:-true}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" ]] || return 1
+    if declare -F _verify_is_block_device >/dev/null 2>&1; then
+        if _verify_is_block_device "${NVME_DEV:-/dev/nvme0n1}"; then
+            return 1
+        fi
+        return 0
+    fi
+    [[ ! -b "${NVME_DEV:-/dev/nvme0n1}" ]]
 }
 
 _verify_is_accel_persona() {
@@ -349,7 +367,14 @@ _verify_is_accel_persona() {
 
 _verify_is_accel_nvme_skip() {
     _verify_is_accel_persona "${NODE_ROLE:-}" || return 1
-    [[ "${ENABLE_POSTGRES:-true}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" && ! -b "${NVME_DEV:-/dev/nvme0n1}" ]]
+    [[ "${ENABLE_POSTGRES:-true}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" ]] || return 1
+    if declare -F _verify_is_block_device >/dev/null 2>&1; then
+        if _verify_is_block_device "${NVME_DEV:-/dev/nvme0n1}"; then
+            return 1
+        fi
+        return 0
+    fi
+    [[ ! -b "${NVME_DEV:-/dev/nvme0n1}" ]]
 }
 
 _verify_kernel_has_xfs() {
@@ -721,6 +746,7 @@ _verify_capture_pass1_invariants() {
     PASS1_SD_MOUNT_INFO=""
     PASS1_PG_SYSID=""
     ACCEL_NVME_SKIP="false"
+    OS_NVME_SKIP="false"
 
     if [[ "$IS_MCU_STAGED_TARGET" == "true" || "$IS_SD_MEDIA" == "true" ]]; then
         log_skip "SD media target (${TARGET_BOARD:-espressif-esp32p4}, media=${STORAGE_MEDIA}); skipped NVMe data filesystem UUID assertion"
@@ -734,6 +760,13 @@ _verify_capture_pass1_invariants() {
     elif _verify_is_optional_nvme_skip; then
         ACCEL_NVME_SKIP="true"
         log_skip "Optional-NVMe persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipped NVMe data filesystem UUID assertion"
+    elif declare -F _verify_is_os_backed_nvme_skip >/dev/null 2>&1 && _verify_is_os_backed_nvme_skip; then
+        OS_NVME_SKIP="true"
+        log_skip "Single-drive OS NVMe (${NVME_DEV} backs OS rootfs/swap); skipped NVMe data filesystem UUID assertion"
+        PASS1_CONFIG_DIGEST="$(_verify_staged_config_digest)"
+        if [[ -z "$PASS1_CONFIG_DIGEST" ]]; then
+            log_fatal "Stage 1 assertion FAILED: unable to resolve config digest for ${NODE_ENV}."
+        fi
     else
         if mountpoint -q "$MOUNT_POINT" 2>/dev/null; then
             PASS1_DATA_FS_UUID="$(_verify_get_data_fs_uuid "$MOUNT_POINT")"
@@ -963,6 +996,21 @@ _verify_assert_pass2_invariants() {
     elif [[ "$ACCEL_NVME_SKIP" == "true" ]]; then
         log_skip "Optional-NVMe persona (${NODE_ROLE}) without ${NVME_DEV} (ENABLE_POSTGRES=${ENABLE_POSTGRES}, ENABLE_NFS_SERVER=${ENABLE_NFS_SERVER}); skipped Pass-2 NVMe data filesystem UUID comparison."
         log_ok "Stage 2 idempotency assertion passed (optional-NVMe absent): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY})."
+    elif [[ "${OS_NVME_SKIP:-false}" == "true" ]]; then
+        PASS2_CONFIG_DIGEST="$(_verify_staged_config_digest)"
+        if [[ -z "$PASS2_CONFIG_DIGEST" || "$PASS2_CONFIG_DIGEST" != "$PASS1_CONFIG_DIGEST" ]]; then
+            log_fatal "Stage 2 idempotency assertion FAILED: config digest changed (Pass 1='${PASS1_CONFIG_DIGEST}', Pass 2='${PASS2_CONFIG_DIGEST:-missing}')."
+        fi
+        if [[ "$ENABLE_POSTGRES" == "true" ]]; then
+            PASS2_PG_SYSID="$(_verify_get_pg_sysid)"
+            if [[ -z "$PASS2_PG_SYSID" || "$PASS2_PG_SYSID" != "$PASS1_PG_SYSID" ]]; then
+                log_fatal "Stage 2 idempotency assertion FAILED: PostgreSQL system_identifier changed (Pass 1='${PASS1_PG_SYSID}', Pass 2='${PASS2_PG_SYSID:-missing}')."
+            fi
+            log_ok "Stage 2 idempotency assertion passed (single-drive OS NVMe): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged config digest (${PASS2_CONFIG_DIGEST:0:16}...), unchanged PG system_identifier (${PASS2_PG_SYSID})."
+        else
+            log_skip "PostgreSQL disabled (ENABLE_POSTGRES=${ENABLE_POSTGRES}); skipped system_identifier comparison."
+            log_ok "Stage 2 idempotency assertion passed (single-drive OS NVMe): ${SKIP_MARKER_COUNT} [SKIP] marker(s) (${STAGE_SKIP_SUMMARY}), unchanged config digest (${PASS2_CONFIG_DIGEST:0:16}...)."
+        fi
     else
         PASS2_DATA_FS_UUID=""
         if mountpoint -q "$MOUNT_POINT" 2>/dev/null; then
