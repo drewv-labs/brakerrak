@@ -1917,6 +1917,12 @@ else
         DAY0_FLAGS+=(--no-prompt-password)
     fi
     run_rvdk day0 "${DAY0_FLAGS[@]}"
+    if [[ $EUID -eq 0 && -z "$CLI_STAGE_DIR" ]] && ! command -v btop >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+        export DEBIAN_FRONTEND=noninteractive
+        if apt-get -o DPkg::Lock::Timeout=120 install -y btop >/dev/null 2>&1; then
+            log_ok "Installed 'btop' system monitor"
+        fi
+    fi
 fi
 
 if [[ "$TARGET_BOARD" == "espressif-esp32p4" || "$STORAGE_MEDIA" == "sd" || -n "$CLI_STAGE_DIR" ]]; then
