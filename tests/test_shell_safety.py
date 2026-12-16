@@ -3208,3 +3208,117 @@ def test_single_drive_os_nvme_skip_in_lib_common_forge_and_verify(tmp_path: Path
     )
     assert p_ver.returncode == 0, p_ver.stderr
     assert p_ver.stdout.strip().splitlines()[-1].startswith("true|")
+
+
+def test_forge_ensure_ssh_running_recovers_and_fails_loudly(tmp_path: Path) -> None:
+    """Verify _brak_ensure_ssh_running skips when healthy, recovers stopped/masked ssh,
+    and fails loudly if SSH cannot be started.
+    """
+    ssh_helpers = _extract_shell_functions(
+        FORGE_SH,
+        ("_brak_unit_exists", "_brak_ensure_ssh_running"),
+    )
+    systemd_run = tmp_path / "run_systemd"
+    systemd_run.mkdir()
+    state_file = tmp_path / "ssh_state.txt"
+    calls_file = tmp_path / "systemctl.calls"
+    mock_bin = tmp_path / "ssh_bin"
+
+    _write_executable(mock_bin / "sshd", "#!/usr/bin/env bash\nexit 0\n")
+    _write_executable(
+        mock_bin / "systemctl",
+        (
+            "#!/usr/bin/env bash\n"
+            f'printf "%s\\n" "$*" >> {shlex.quote(str(calls_file))}\n'
+            f'mode="$(cat {shlex.quote(str(state_file))} 2>/dev/null || echo active)"\n'
+            'case "$1" in\n'
+            "  is-active)\n"
+            '    [[ "$mode" == "active" && "${3:-}" == "ssh.service" ]] && exit 0\n'
+            '    [[ "$mode" == "socket_active" && "${3:-}" == "ssh.socket" ]] && exit 0\n'
+            "    exit 3\n"
+            "    ;;\n"
+            "  is-enabled)\n"
+            '    if [[ "$mode" == "masked" && "${2:-}" == "ssh.service" ]]; then\n'
+            '      printf "masked\\n"\n'
+            "      exit 1\n"
+            "    fi\n"
+            '    [[ "$mode" == "active" && "${3:-}" == "ssh.service" ]] && exit 0\n'
+            '    [[ "$mode" == "socket_active" && "${3:-}" == "ssh.socket" ]] && exit 0\n'
+            "    exit 1\n"
+            "    ;;\n"
+            "  unmask)\n"
+            '    [[ "$mode" == "masked" ]] && printf "stopped" > '
+            f"{shlex.quote(str(state_file))}\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "  show)\n"
+            '    [[ "${5:-}" == "ssh.service" ]] && printf "loaded\\n" && exit 0\n'
+            '    printf "not-found\\n"\n'
+            "    exit 0\n"
+            "    ;;\n"
+            "  enable)\n"
+            '    if [[ "$mode" == "broken" ]]; then exit 1; fi\n'
+            f'    printf "active" > {shlex.quote(str(state_file))}\n'
+            "    exit 0\n"
+            "    ;;\n"
+            "esac\n"
+            "exit 1\n"
+        ),
+    )
+
+    env = _isolated_shell_env(tmp_path)
+    env["PATH"] = f"{mock_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+    env["BRAKERRAK_SYSTEMD_RUN_DIR"] = str(systemd_run)
+
+    def _run(mode: str, target_board: str = "ultrarisc-dp1000") -> subprocess.CompletedProcess[str]:
+        state_file.write_text(mode, encoding="utf-8")
+        if calls_file.exists():
+            calls_file.unlink()
+        script = "\n".join(
+            [
+                f"source {shlex.quote(str(LIB_COMMON_SH))}",
+                ssh_helpers,
+                f'TARGET_BOARD="{target_board}" TARGET_ARCH="riscv64" CLI_STAGE_DIR=""',
+                'ADMIN_USER=""',
+                "_brak_ensure_ssh_running",
+            ]
+        )
+        return subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    # 1. Already active + enabled -> idempotent [SKIP]
+    p_ok = _run("active")
+    assert p_ok.returncode == 0, p_ok.stderr
+    assert "[SKIP]" in p_ok.stdout
+    assert "already active and enabled" in p_ok.stdout
+    assert "enable " not in calls_file.read_text(encoding="utf-8")
+
+    # 2. Ubuntu 24.04 socket-activated ssh.socket active + enabled -> idempotent [SKIP]
+    p_sock = _run("socket_active")
+    assert p_sock.returncode == 0, p_sock.stderr
+    assert "[SKIP]" in p_sock.stdout
+    assert "ssh.socket" in p_sock.stdout
+
+    # 3. Masked + stopped ssh.service -> unmasks, enables --now, and succeeds
+    p_rec = _run("masked")
+    assert p_rec.returncode == 0, p_rec.stderr
+    assert "[OK]" in p_rec.stdout
+    calls = calls_file.read_text(encoding="utf-8")
+    assert "unmask ssh.service" in calls
+    assert "enable --now ssh.service" in calls
+
+    # 4. Completely broken SSH -> fails loudly BEFORE operator closes terminal
+    p_bad = _run("broken")
+    assert p_bad.returncode != 0
+    assert "SSH Safety Guard FAILED" in p_bad.stderr
+    assert "Do NOT close this session" in p_bad.stderr
+
+    # 5. ESP32-P4 MCU target -> skips cleanly without invoking systemctl
+    p_p4 = _run("broken", target_board="espressif-esp32p4")
+    assert p_p4.returncode == 0, p_p4.stderr
+    assert not calls_file.exists()

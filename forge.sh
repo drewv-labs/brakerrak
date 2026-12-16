@@ -2176,6 +2176,127 @@ _brak_dispatch_stage5e() {
 
 _brak_dispatch_stage5e
 
+_brak_unit_exists() {
+    local unit="${1:-}"
+    [[ -n "$unit" ]] || return 1
+    command -v systemctl >/dev/null 2>&1 || return 1
+    local load_state=""
+    load_state="$(systemctl show -p LoadState --value "$unit" 2>/dev/null || true)"
+    [[ -n "$load_state" && "$load_state" != "not-found" ]] && return 0
+    local unit_files=""
+    unit_files="$(systemctl list-unit-files "$unit" --no-legend 2>/dev/null || true)"
+    grep -q "^${unit}[[:space:]]" <<< "$unit_files"
+}
+
+_brak_ensure_ssh_running() {
+    if brak_is_riscv32_mcu_target "${TARGET_BOARD:-}" "${TARGET_ARCH:-}" "${CLI_STAGE_DIR:-}"; then
+        return 0
+    fi
+    local systemd_run_dir="${BRAKERRAK_SYSTEMD_RUN_DIR:-/run/systemd/system}"
+    if [[ ! -d "$systemd_run_dir" ]] || ! command -v systemctl >/dev/null 2>&1; then
+        return 0
+    fi
+
+    # Pin openssh-server manual if installed, and reinstall if sshd was reaped during debloat/autoremove
+    local _has_sshd="false"
+    if command -v sshd >/dev/null 2>&1 || [[ -x /usr/sbin/sshd ]]; then
+        _has_sshd="true"
+    fi
+    if [[ "$_has_sshd" != "true" ]] && command -v apt-get >/dev/null 2>&1; then
+        log_warn "OpenSSH server binary (sshd) missing; reinstalling openssh-server to prevent lockout..."
+        export DEBIAN_FRONTEND=noninteractive
+        if [[ "${APT_UPDATED:-false}" != "true" ]]; then
+            apt-get -o Acquire::Check-Valid-Until=false -o DPkg::Lock::Timeout=120 update -q || true
+            APT_UPDATED="true"
+        fi
+        apt-get -o DPkg::Lock::Timeout=120 install -y openssh-server
+        if command -v sshd >/dev/null 2>&1 || [[ -x /usr/sbin/sshd ]]; then
+            _has_sshd="true"
+        fi
+    fi
+    if command -v apt-mark >/dev/null 2>&1 && command -v dpkg-query >/dev/null 2>&1; then
+        local _ssh_pkg_st=""
+        _ssh_pkg_st="$(dpkg-query -W -f='${Status}\n' openssh-server 2>/dev/null || true)"
+        if [[ "$_ssh_pkg_st" == "install ok installed" ]]; then
+            apt-mark manual openssh-server >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # Fast-path idempotent check: same unit already active AND enabled
+    local _u _ssh_converged="false"
+    for _u in ssh.service sshd.service ssh.socket; do
+        if systemctl is-active --quiet "$_u" 2>/dev/null && systemctl is-enabled --quiet "$_u" 2>/dev/null; then
+            log_skip "OpenSSH server (${_u}) already active and enabled"
+            _ssh_converged="true"
+            break
+        fi
+    done
+
+    if [[ "$_ssh_converged" != "true" ]]; then
+        for _u in ssh.service ssh.socket sshd.service; do
+            if [[ "$(systemctl is-enabled "$_u" 2>/dev/null || true)" == "masked" ]]; then
+                systemctl unmask "$_u" >/dev/null 2>&1 || true
+            fi
+        done
+
+        if [[ "$_has_sshd" == "true" ]]; then
+            local _sshd_bin=""
+            _sshd_bin="$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)"
+            if ! "$_sshd_bin" -t 2>/dev/null; then
+                log_warn "sshd configuration test ('${_sshd_bin} -t') reported errors; verify /etc/ssh/sshd_config before disconnecting."
+            fi
+        fi
+
+        local _started_unit=""
+        if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+            systemctl enable ssh.socket >/dev/null 2>&1 || true
+            _started_unit="ssh.socket"
+        elif _brak_unit_exists ssh.service; then
+            if systemctl enable --now ssh.service >/dev/null 2>&1; then
+                _started_unit="ssh.service"
+            elif _brak_unit_exists ssh.socket && systemctl enable --now ssh.socket >/dev/null 2>&1; then
+                _started_unit="ssh.socket"
+            fi
+        elif _brak_unit_exists sshd.service; then
+            if systemctl enable --now sshd.service >/dev/null 2>&1; then
+                _started_unit="sshd.service"
+            fi
+        elif _brak_unit_exists ssh.socket; then
+            if systemctl enable --now ssh.socket >/dev/null 2>&1; then
+                _started_unit="ssh.socket"
+            fi
+        fi
+
+        local _ssh_active="false"
+        for _u in ssh.service sshd.service ssh.socket; do
+            if systemctl is-active --quiet "$_u" 2>/dev/null; then
+                _ssh_active="true"
+                [[ -z "$_started_unit" ]] && _started_unit="$_u"
+                break
+            fi
+        done
+
+        if [[ "$_ssh_active" != "true" ]]; then
+            log_fatal "SSH Safety Guard FAILED: neither ssh.service, sshd.service, nor ssh.socket is active! Do NOT close this session — inspect 'sudo systemctl status ssh ssh.socket' and 'sudo sshd -t'."
+        fi
+        log_ok "Verified OpenSSH server active and enabled (${_started_unit})"
+    fi
+
+    # Warn before exit if ADMIN_USER has neither authorized_keys nor an unlocked password
+    if [[ -n "${ADMIN_USER:-}" ]] && id -u "$ADMIN_USER" >/dev/null 2>&1; then
+        local _admin_home="" _pw_stat=""
+        _admin_home="$(getent passwd "$ADMIN_USER" 2>/dev/null | cut -d: -f6 || true)"
+        if [[ -z "$_admin_home" || ! -s "${_admin_home}/.ssh/authorized_keys" ]]; then
+            _pw_stat="$(passwd -S "$ADMIN_USER" 2>/dev/null | awk '{print $2}' || true)"
+            if [[ "$_pw_stat" == "L" || "$_pw_stat" == "LK" ]]; then
+                log_warn "SSH access warning: user '${ADMIN_USER}' has a locked password and no ~/.ssh/authorized_keys. Install an SSH key or run 'sudo passwd ${ADMIN_USER}' before disconnecting."
+            fi
+        fi
+    fi
+}
+
+_brak_ensure_ssh_running
+
 # ==============================================================================
 # 8. STAGE 6: POST-FLIGHT CONVERGENCE SUMMARY
 # ==============================================================================
@@ -2286,6 +2407,16 @@ else
         NFS_STATE="inactive"
     fi
 
+    if systemctl is-active --quiet ssh.service 2>/dev/null; then
+        SSH_STATE="active (ssh.service)"
+    elif systemctl is-active --quiet sshd.service 2>/dev/null; then
+        SSH_STATE="active (sshd.service)"
+    elif systemctl is-active --quiet ssh.socket 2>/dev/null; then
+        SSH_STATE="active (ssh.socket)"
+    else
+        SSH_STATE="inactive"
+    fi
+
     TS_SUMMARY=""
     if [[ "$CLI_WITH_TAILSCALE" == "true" ]] || systemctl is-active --quiet tailscaled.service 2>/dev/null; then
         if systemctl is-active --quiet tailscaled.service 2>/dev/null; then
@@ -2313,6 +2444,7 @@ else
     printf "  • PG 18 Async I/O    : io_method = %s\n" "$PG_IO_METHOD"
     printf "  • PG Shared Buffers  : %s (HugePages in use: %s / %s)\n" "$PG_SHBUF" "$HP_USED" "$HP_TOTAL"
     printf "  • Mosquitto MQTT     : %s (Port %s)\n" "$MQTT_STATE" "$MQTT_PORT"
+    printf "  • OpenSSH Server     : %s\n" "${SSH_STATE:-unknown}"
     if [[ -n "$TS_SUMMARY" ]]; then
         printf "  • NFSv4 Vault Server : %s (Subnet %s)\n" "$NFS_STATE" "${LAB_SUBNET:-auto}"
         printf "  • Tailscale Mesh VPN : %s\n\n" "$TS_SUMMARY"
