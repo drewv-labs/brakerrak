@@ -2507,22 +2507,45 @@ def _setup_forge_sandbox(tmp_path: Path) -> tuple[Path, Path, Path, dict[str, st
     _write_executable(mock_bin / "vgs", "#!/usr/bin/env bash\nexit 1\n")
     _write_executable(mock_bin / "psql", "#!/usr/bin/env bash\nprintf 'io_uring\\n'\n")
     _write_executable(mock_bin / "sudo", '#!/usr/bin/env bash\nshift 2\nexec "$@"\n')
+    _write_executable(mock_bin / "sshd", "#!/usr/bin/env bash\nexit 0\n")
+    _write_executable(mock_bin / "apt-get", "#!/usr/bin/env bash\nexit 0\n")
+    _write_executable(mock_bin / "apt-mark", "#!/usr/bin/env bash\nexit 0\n")
+    _write_executable(mock_bin / "dpkg-query", "#!/usr/bin/env bash\nexit 1\n")
     _write_executable(
         mock_bin / "systemctl",
         (
             "#!/usr/bin/env bash\n"
-            'if [[ "$1" == "is-active" && "${2:-}" != "--quiet" ]]; then\n'
-            '  printf "inactive\\n"\n'
+            'if [[ "${1:-}" == "is-active" ]]; then\n'
+            '  if [[ "${2:-}" == "--quiet" && "${3:-}" == "ssh.service" ]]; then\n'
+            "    exit 0\n"
+            "  fi\n"
+            '  if [[ "${2:-}" == "ssh.service" ]]; then\n'
+            '    printf "active\\n"\n'
+            "    exit 0\n"
+            "  fi\n"
+            '  if [[ "${2:-}" != "--quiet" ]]; then\n'
+            '    printf "inactive\\n"\n'
+            "  fi\n"
+            "  exit 3\n"
+            "fi\n"
+            'if [[ "${1:-}" == "is-enabled" ]]; then\n'
+            '  if [[ "${2:-}" == "--quiet" && "${3:-}" == "ssh.service" ]]; then\n'
+            "    exit 0\n"
+            "  fi\n"
+            "  exit 1\n"
             "fi\n"
             "exit 3\n"
         ),
     )
 
+    systemd_run = tmp_path / "run_systemd"
+    systemd_run.mkdir(parents=True, exist_ok=True)
     node_env = tmp_path / "etc_brakerrak" / "node.env"
     env = _isolated_shell_env(tmp_path)
     env["HOME"] = str(fake_home)
     env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
     env["BRAKERRAK_NODE_ENV"] = str(node_env)
+    env["BRAKERRAK_SYSTEMD_RUN_DIR"] = str(systemd_run)
     env["RVDK_BIN"] = str(mock_rvdk)
     env["RVDK_ENGINE_DIR"] = str(rvdk_engine)
     env["PATH"] = f"{mock_bin}:{env.get('PATH', '/usr/bin:/bin')}"
@@ -2600,6 +2623,8 @@ def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path
     # 2. Row 1: `brakerrak --role devbox` -> base tune, PG/MQTT/NFS false, skips DeepTune & NVMe
     res_base = _run_forge("--target", "vf2", "--role", "devbox")
     assert res_base.returncode == 0, res_base.stderr
+    assert "OpenSSH server (ssh.service) already active and enabled" in res_base.stdout
+    assert "OpenSSH Server     : active (ssh.service)" in res_base.stdout
     cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
     assert cfg["NODE_ROLE"] == "devbox"
     assert cfg["RVDK_TUNE_PROFILE"] == "base"
