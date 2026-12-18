@@ -2,7 +2,7 @@
 
 # BrakerBox-Titan:BlackDrive
 
-*Optimized Dual-NVMe Milk-V Titan (UltraRISC UR-DP1000) Edge Data Broker Build*
+*Hyper-Tuned Dual-NVMe Milk-V Titan (UltraRISC UR-DP1000) Edge Data Broker Build*
 
 </div>
 
@@ -12,7 +12,7 @@
 
 [DREW-V Labs](https://github.com/drewv-labs) presents **`BrakerBox-Titan:BlackDrive`** as a high-velocity, 1–2 NVMe edge data broker and Continuous Telemetric Documentation (CTD) hub built around the **[Milk-V Titan](https://milkv.io/titan)** (`UltraRISC UR-DP1000`, 8× 4-Wide Out-of-Order `UR-CP100` harts @ `2.0 GHz`) paired with dual **PCIe Gen4 ×4** `WD_BLACK SN850X 1000GB` NVMe SSDs.
 
-Within the `BrakerRak` build taxonomy, the **`BlackDrive`** designation identifies a streamlined 1–2 NVMe payload `BrakerBox` without external HDD RAID enclosures—maximizing I/O determinism, thermal headroom, and turnkey reproducibility on a compact storage footprint. On the Milk-V Titan, this configuration serves as the production single-chassis NVMe data-broker reference (and pre-accelerator baseline prior to populating the PCIe Gen4 ×16 slot with a discrete Tenstorrent Blackhole `p150a` for `BabbageBox-Titan:Blackhole` workloads).
+Within the `BrakerRak` build taxonomy, the **`BlackDrive`** designation identifies a streamlined 1–2 NVMe payload `BrakerBox` without external HDD RAID enclosures—maximizing I/O determinism, thermal headroom, and turnkey reproducibility on a compact storage footprint. On the Milk-V Titan, this configuration serves as the production single-chassis NVMe data-broker reference.
 
 The software stack aligns every layer from NVMe LBA geometry to Linux Layer-4 queueing:
 * **Dual-NVMe Fault & Bus Isolation:** Dedicated onboard M.2 M-Key PCIe Gen4 ×4 OS boot drive (`nvme1n1`, `512e` for EDK2 UEFI boot) physically separated from the PCIe Gen4 ×16-adapted `4Kn` (`4096B` LBA) data payload drive (`nvme0n1`) provisioned into a `vg_braker` Dual-LVM elastic pool (`XFS` for PostgreSQL + `Btrfs zstd:1` for NFSv4 + 25% online growth/CoW snapshot reserve).

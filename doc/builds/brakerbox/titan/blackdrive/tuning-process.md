@@ -4,6 +4,8 @@
 
 *End-to-End Bare-Metal Systems Methodology, Ablation Proofs & Root-Cause Postmortems on Milk-V Titan (UltraRISC UR-DP1000)*
 
+> The initial BrakerBox-Titan:BlackDrive build was tuned & tested by Google Gemini 4 Neon ExtraHigh agent via Zed + AGY ACP. Agent had full access to the Titan test node & x86 MuleBox to create synthetic loads.
+
 </div>
 
 ---
