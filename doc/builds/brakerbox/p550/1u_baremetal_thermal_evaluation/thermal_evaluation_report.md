@@ -33,17 +33,17 @@ A 10-minute full-system stress test simultaneously saturating all four SiFive P5
 
 | Parameter | Observed / Declared Configuration |
 |---|---|
-| **Hostname / Architecture** | `brakerbox-p550` (`riscv64`), SiFive HiFive Premier P550 / ESWIN EIC7700X |
-| **Chassis & Thermal Envelope** | **1U SilverStone `SST-RM100`** rackmount chassis; **$T_{\text{amb}} = 23.0 °C$** intake |
-| **Chassis Cooling (External)** | **3× stock 1U chassis fans @ 100% (FULL)**, manually controlled, **externally powered** (unmonitored by P550 `hwmon` and excluded from `INA226` `sys_power`) |
-| **On-Board Cooling (`hwmon0`)** | `eswin_fan_control` (`50b50000.fan_control`), regulated by `fancontrol.service` (`/etc/fancontrol`: `INTERVAL=5s`, `hwmon1/temp1_input` → `hwmon0/pwm1`, linear `25°C→25 PWM` to `60°C→255 PWM`) |
-| **OS / Kernel / Firmware** | Ubuntu 24.04.5 LTS, `Linux 6.12.33-1-premier #6 SMP PREEMPT_DYNAMIC`, Firmware `2024.01` |
-| **CPU Complex & Frequency** | 4× SiFive P550 (`rv64imafdch_zicsr_zifencei_zca_zcd_zba_zbb_sscofpmf`, `sv48`), `policy0` governor=`performance`, locked at `1400 MHz` (`24–1400 MHz` range) |
-| **Memory & HugePages** | `32.98 GB` (`31.45 GiB`) LPDDR5, `Swap: 0 B`, `4,608 × 2 MiB` (`9.0 GiB`) HugePages reserved for PostgreSQL 18 (`MemAvailable: 22.0 GiB` baseline) |
-| **NVMe Storage & Cooler (Tested)** | `nvme0n1`: Sandisk `WD_BLACK SN850X 2000GB` (`1.8 TiB` reported by `lsblk`), PCIe Gen3 x4 (`LnkSta: 8GT/s x4`, cap `16GT/s x4`), LVM+XFS at `/mnt/nvme_pgdata`; mounted in **`be quiet! MC1 Pro`** heatpipe M.2 cooler with fins aligned lengthwise to 1U airflow |
-| **Other Storage (Isolated)** | Root eMMC `mmcblk0` (`116.5 GiB`); 8× external USB 3.0 SATA HDDs via JMicron JMS567 bridges (2× external Btrfs RAID 10 vaults) — intentionally excluded |
-| **Sensor Topology (`hwmon`)** | `hwmon0`: `eswin_fan_control` · `hwmon1`: `50b00000.pvt` (`temp1_offset=15`) · `hwmon2`: `52360000.pvt` (`temp1_offset=15`) · `hwmon3`: `nvme` (`max=89.85°C`, `crit=93.85°C`) · `hwmon4`: `ina226` (`Rshunt=1000 uOhm`). `/sys/class/thermal/thermal_zone*` = **empty**. |
-| **Active Production Services** | `postgresql@18-main`, `nfs-ganesha`, `pigeoncoop`, `mosquitto`, `fancontrol`, `es-bmcd` (all `active` pre- and post-test) |
+| **Hostname / Architecture** | brakerbox-p550 (riscv64), SiFive HiFive Premier P550 / ESWIN EIC7700X |
+| **Chassis & Thermal Envelope** | **1U SilverStone SST-RM100** rackmount chassis; **$T_{\text{amb}} = 23.0 °C$** intake |
+| **Chassis Cooling (External)** | **3× stock 1U chassis fans @ 100% (FULL)**, manually controlled, **externally powered** (unmonitored by P550 hwmon and excluded from INA226 sys_power) |
+| **On-Board Cooling (hwmon0)** | eswin_fan_control (50b50000.fan_control), regulated by fancontrol.service (/etc/fancontrol: INTERVAL=5s, hwmon1/temp1_input → hwmon0/pwm1, linear 25°C→25 PWM to 60°C→255 PWM) |
+| **OS / Kernel / Firmware** | Ubuntu 24.04.5 LTS, Linux 6.12.33-1-premier #6 SMP PREEMPT_DYNAMIC, Firmware 2024.01 |
+| **CPU Complex & Frequency** | 4× SiFive P550 (rv64imafdch_zicsr_zifencei_zca_zcd_zba_zbb_sscofpmf, sv48), policy0 governor=performance, locked at 1400 MHz (24–1400 MHz range) |
+| **Memory & HugePages** | 32.98 GB (31.45 GiB) LPDDR5, Swap: 0 B, 4,608 × 2 MiB (9.0 GiB) HugePages reserved for PostgreSQL 18 (MemAvailable: 22.0 GiB baseline) |
+| **NVMe Storage & Cooler (Tested)** | nvme0n1: Sandisk WD_BLACK SN850X 2000GB (1.8 TiB reported by lsblk), PCIe Gen3 x4 (LnkSta: 8GT/s x4, cap 16GT/s x4), LVM+XFS at /mnt/nvme_pgdata; mounted in **be quiet! MC1 Pro** heatpipe M.2 cooler with fins aligned lengthwise to 1U airflow |
+| **Other Storage (Isolated)** | Root eMMC mmcblk0 (116.5 GiB); 8× external USB 3.0 SATA HDDs via JMicron JMS567 bridges (2× external Btrfs RAID 10 vaults) — intentionally excluded |
+| **Sensor Topology (hwmon)** | hwmon0: eswin_fan_control · hwmon1: 50b00000.pvt (temp1_offset=15) · hwmon2: 52360000.pvt (temp1_offset=15) · hwmon3: nvme (max=89.85°C, crit=93.85°C) · hwmon4: ina226 (Rshunt=1000 uOhm). /sys/class/thermal/thermal_zone\* = **empty**. |
+| **Active Production Services** | postgresql@18-main, nfs-ganesha, pigeoncoop, mosquitto, fancontrol, es-bmcd (all active pre- and post-test) |
 
 ---
 
@@ -53,9 +53,9 @@ All three stressors ran concurrently at `nice -n 5` while the 1 Hz Python teleme
 
 | Subsystem | Tool & Command Profile | Execution Summary |
 |---|---|---|
-| **CPU Compute (4 Cores)** | `stress-ng --cpu 4 --cpu-method matrixprod --timeout 600s` | `21,817 bogo ops` (`36.35 bogo ops/s` real, `1234.6s` user + `36.1s` sys), exit `0` |
-| **Memory (LPDDR5)** | `stress-ng --vm 2 --vm-bytes 4G --vm-method all --vm-keep --timeout 600s` | `34,881,460 bogo ops` (`57,613.2 bogo ops/s` real, `605.4s`), exit `0`; `MemAvailable` held at `17.73–18.26 GiB` |
-| **PCIe / NVMe I/O** | `fio --ioengine=io_uring --direct=1 --rw=randrw --rwmixread=80 --bs=64k --iodepth=32 --size=4G --runtime=600` on `/mnt/nvme_pgdata/.thermal_stress_scratch_*` | **Read:** `352.87 GB`, `560.87 MiB/s`, `8,974 IOPS` (lat mean `2.67 ms`, p95 `6.32 ms`, p99 `9.50 ms`)<br>**Write:** `88.27 GB`, `140.30 MiB/s`, `2,245 IOPS` (lat mean `3.57 ms`, p95 `8.45 ms`, p99 `11.99 ms`)<br>**Combined:** `701.17 MiB/s`, `11,219 IOPS`, exit `0`; scratch cleaned & verified |
+| **CPU Compute (4 Cores)** | stress-ng --cpu 4 --cpu-method matrixprod --timeout 600s | 21,817 bogo ops (36.35 bogo ops/s real, 1234.6s user + 36.1s sys), exit 0 |
+| **Memory (LPDDR5)** | stress-ng --vm 2 --vm-bytes 4G --vm-method all --vm-keep --timeout 600s | 34,881,460 bogo ops (57,613.2 bogo ops/s real, 605.4s), exit 0; MemAvailable held at 17.73–18.26 GiB |
+| **PCIe / NVMe I/O** | fio --ioengine=io_uring --direct=1 --rw=randrw --rwmixread=80 --bs=64k --iodepth=32 --size=4G --runtime=600 on /mnt/nvme_pgdata/.thermal_stress_scratch_\* | **Read:** 352.87 GB, 560.87 MiB/s, 8,974 IOPS (lat mean 2.67 ms, p95 6.32 ms, p99 9.50 ms)<br>**Write:** 88.27 GB, 140.30 MiB/s, 2,245 IOPS (lat mean 3.57 ms, p95 8.45 ms, p99 11.99 ms)<br>**Combined:** 701.17 MiB/s, 11,219 IOPS, exit 0; scratch cleaned & verified |
 
 ---
 
@@ -63,21 +63,21 @@ All three stressors ran concurrently at `nice -n 5` while the 1 Hz Python teleme
 
 ### 4.1 Phase-by-Phase Comparison
 
-| Metric | Quiescent Baseline (60s) | Full Stress — All (600s) | Stress Steady-State (Min 5–10) | Cooldown End (`t+120s`) | Stress Peak (All 600s) |
+| Metric | Quiescent Baseline (60s) | Full Stress — All (600s) | Stress Steady-State (Min 5–10) | Cooldown End (t+120s) | Stress Peak (All 600s) |
 |---|---:|---:|---:|---:|---:|
-| **SoC `PVT1` (`50b00000.pvt`)** | `41.12 °C` (`+18.12 °C`) | `45.03 °C` (`+22.03 °C`) | `45.41 °C` (`+22.41 °C`) | `41.30 °C` (`+18.30 °C`) | **`46.78 °C` (`+23.78 °C`)** |
-| **SoC `PVT2` (`52360000.pvt`)** | `41.58 °C` (`+18.58 °C`) | `45.38 °C` (`+22.38 °C`) | `45.89 °C` (`+22.89 °C`) | `42.23 °C` (`+19.23 °C`) | **`48.13 °C` (`+25.13 °C`)** |
-| **Die Delta (`PVT2 - PVT1`)** | `+0.46 °C` | `+0.35 °C` (`p95 +1.58`) | `+0.48 °C` | `+0.92 °C` | **`+2.27 °C`** |
-| **NVMe Composite (`hwmon3`)** | `29.85 °C` (`+6.85 °C`) | `32.43 °C` (`+9.43 °C`) | `33.30 °C` (`+10.30 °C`) | `30.85 °C` (`+7.85 °C`) | **`34.85 °C` (`+11.85 °C`)** |
-| **Board Power (`INA226`)* ** | `10.27 W` (`±0.08`) | `12.76 W` (`±0.45`) | `12.89 W` | `10.25 W` | **`14.13 W`** (`+512s`) |
-| **Board-to-Die $R_{\text{th},j-a}$ (`PVT1` / `PVT2`)** | `1.76` / `1.81 °C/W` | `1.73` / `1.75 °C/W` | `1.74` / `1.78 °C/W` | `1.79` / `1.88 °C/W` | — |
-| **12V Rail Voltage / Current** | `12.358 V` / `0.832 A` | `12.324 V` / `1.036 A` | `12.322 V` / `1.046 A` | `12.358 V` / `0.830 A` | `12.299 V` min (`-0.48%`) / `1.155 A` |
-| **`PVT1` / `PVT2` Core Voltage** | `792.3` / `789.8 mV` | `791.0` / `785.7 mV` | `790.9` / `785.2 mV` | `792` / `790 mV` | `788.0` (`-4.3`) / **`778.0 mV` (`-11.8 mV`)** |
-| **On-Board CPU Fan (filtered)** | `3,282 RPM` (`±50`) | `3,806 RPM` (`±105`) | `3,858 RPM` | `3,271 RPM` | **`4,035 RPM`** |
-| **CPU Fan PWM / Duty Cycle** | `131.4` (`51.5%`) | `156.0` (`61.2%`) | `158.6` (`62.2%`) | `132` (`51.8%`) | **`166` (`65.1%`)** |
-| **CPU Frequency (`policy0`)** | `1400.0 MHz` | `1400.0 MHz` (`±0.0`) | `1400.0 MHz` | `1400.0 MHz` | `1400.0 MHz` (0 throttle) |
-| **CPU Utilization (`busy%`)** | `2.06%` | `99.54%` (`med 100.0%`) | `99.95%` | `0.8%` | `100.0%` (`81.5%` usr / `18.1%` sys) |
-| **NVMe Throughput (R + W)** | `0.01 MiB/s` | `696.5 MiB/s` | `690.7 MiB/s` | `0.00 MiB/s` | `1,661.4 MiB/s` burst |
+| **SoC PVT1 (50b00000.pvt)** | 41.12 °C (+18.12 °C) | 45.03 °C (+22.03 °C) | 45.41 °C (+22.41 °C) | 41.30 °C (+18.30 °C) | **46.78 °C (+23.78 °C)** |
+| **SoC PVT2 (52360000.pvt)** | 41.58 °C (+18.58 °C) | 45.38 °C (+22.38 °C) | 45.89 °C (+22.89 °C) | 42.23 °C (+19.23 °C) | **48.13 °C (+25.13 °C)** |
+| **Die Delta (PVT2 - PVT1)** | +0.46 °C | +0.35 °C (p95 +1.58) | +0.48 °C | +0.92 °C | **+2.27 °C** |
+| **NVMe Composite (hwmon3)** | 29.85 °C (+6.85 °C) | 32.43 °C (+9.43 °C) | 33.30 °C (+10.30 °C) | 30.85 °C (+7.85 °C) | **34.85 °C (+11.85 °C)** |
+| **Board Power (INA226)* ** | 10.27 W (±0.08) | 12.76 W (±0.45) | 12.89 W | 10.25 W | **14.13 W** (+512s) |
+| **Board-to-Die $R_{\text{th},j-a}$ (PVT1 / PVT2)** | 1.76 / 1.81 °C/W | 1.73 / 1.75 °C/W | 1.74 / 1.78 °C/W | 1.79 / 1.88 °C/W | — |
+| **12V Rail Voltage / Current** | 12.358 V / 0.832 A | 12.324 V / 1.036 A | 12.322 V / 1.046 A | 12.358 V / 0.830 A | 12.299 V min (-0.48%) / 1.155 A |
+| **PVT1 / PVT2 Core Voltage** | 792.3 / 789.8 mV | 791.0 / 785.7 mV | 790.9 / 785.2 mV | 792 / 790 mV | 788.0 (-4.3) / **778.0 mV (-11.8 mV)** |
+| **On-Board CPU Fan (filtered)** | 3,282 RPM (±50) | 3,806 RPM (±105) | 3,858 RPM | 3,271 RPM | **4,035 RPM** |
+| **CPU Fan PWM / Duty Cycle** | 131.4 (51.5%) | 156.0 (61.2%) | 158.6 (62.2%) | 132 (51.8%) | **166 (65.1%)** |
+| **CPU Frequency (policy0)** | 1400.0 MHz | 1400.0 MHz (±0.0) | 1400.0 MHz | 1400.0 MHz | 1400.0 MHz (0 throttle) |
+| **CPU Utilization (busy%)** | 2.06% | 99.54% (med 100.0%) | 99.95% | 0.8% | 100.0% (81.5% usr / 18.1% sys) |
+| **NVMe Throughput (R + W)** | 0.01 MiB/s | 696.5 MiB/s | 690.7 MiB/s | 0.00 MiB/s | 1,661.4 MiB/s burst |
 
 *\*Values in parentheses for temperatures indicate rise above ambient ($\Delta T_{\text{amb}} = T - 23.0 °C$). `INA226` board power excludes the 3× externally powered `SST-RM100` chassis fans.*
 
@@ -85,29 +85,29 @@ All three stressors ran concurrently at `nice -n 5` while the 1 Hz Python teleme
 
 Using linear superposition of the measured peak rises ($\Delta T_{\text{PVT1}} = +23.8 °C$, $\Delta T_{\text{PVT2}} = +25.1 °C$, $\Delta T_{\text{NVMe}} = +11.9 °C$) — which is slightly conservative above `23 °C` because the on-board CPU fan ramps up further toward 100% PWM:
 
-| Intake $T_{\text{amb}}$ | Deployment Scenario | Projected Peak `PVT1` | Projected Peak `PVT2` | Projected Peak `NVMe` | Projected CPU Fan PWM | Thermal Margin Status |
+| Intake $T_{\text{amb}}$ | Deployment Scenario | Projected Peak PVT1 | Projected Peak PVT2 | Projected Peak NVMe | Projected CPU Fan PWM | Thermal Margin Status |
 |---:|---|---:|---:|---:|---:|---|
-| **`23 °C`** | **Measured Lab Baseline (Dallas indoor)** | **`46.8 °C`** | **`48.1 °C`** | **`34.9 °C`** | **`65.1%`** (`166/255`) | **PASS — Over-cooled** |
-| **`27 °C`** | ASHRAE Recommended Upper Bound | `50.8 °C` | `52.1 °C` | `38.9 °C` | `76.2%` (`194/255`) | **PASS — Ample headroom** |
-| **`30 °C`** | Warm Homelab / Unconditioned Rack | `53.8 °C` | `55.1 °C` | `41.9 °C` | `84.0%` (`214/255`) | **PASS — Below `MAXTEMP`** |
-| **`35 °C`** | ASHRAE A2 Max / Warm Garage Rack | `58.8 °C` | `60.1 °C` | `46.9 °C` | `96.9%` (`247/255`) | **PASS — CPU fan near 100%** |
-| **`40 °C`** | Hot Observatory / Edge Enclosure | `63.8 °C` | `65.1 °C` | `51.9 °C` | `100.0%` (`255/255`) | **PASS — Saturated PWM, safe die** |
-| **`45 °C`** | Extreme Summer Field Enclosure | `68.8 °C` | `70.1 °C` | `56.9 °C` | `100.0%` (`255/255`) | **MARGINAL — Watchdog mandatory** |
+| **23 °C** | **Measured Lab Baseline (Dallas indoor)** | **46.8 °C** | **48.1 °C** | **34.9 °C** | **65.1%** (166/255) | **PASS — Over-cooled** |
+| **27 °C** | ASHRAE Recommended Upper Bound | 50.8 °C | 52.1 °C | 38.9 °C | 76.2% (194/255) | **PASS — Ample headroom** |
+| **30 °C** | Warm Homelab / Unconditioned Rack | 53.8 °C | 55.1 °C | 41.9 °C | 84.0% (214/255) | **PASS — Below MAXTEMP** |
+| **35 °C** | ASHRAE A2 Max / Warm Garage Rack | 58.8 °C | 60.1 °C | 46.9 °C | 96.9% (247/255) | **PASS — CPU fan near 100%** |
+| **40 °C** | Hot Observatory / Edge Enclosure | 63.8 °C | 65.1 °C | 51.9 °C | 100.0% (255/255) | **PASS — Saturated PWM, safe die** |
+| **45 °C** | Extreme Summer Field Enclosure | 68.8 °C | 70.1 °C | 56.9 °C | 100.0% (255/255) | **MARGINAL — Watchdog mandatory** |
 
 ### 4.3 Minute-by-Minute Stress Progression
 
-| Stress Min | `PVT1` Mean (Max) | `PVT2` Mean (Max) | `NVMe` Mean | Board Power | CPU PWM | NVMe I/O | Notes |
+| Stress Min | PVT1 Mean (Max) | PVT2 Mean (Max) | NVMe Mean | Board Power | CPU PWM | NVMe I/O | Notes |
 |---:|---:|---:|---:|---:|---:|---:|---|
-| **Min 1** | `44.02 °C` (`45.20`) | `44.44 °C` (`45.65`) | `30.75 °C` | `12.73 W` | `148.6` | `640 MiB/s` | Initial thermal step response (`+3.5 °C` in 45s) |
-| **Min 2** | `44.54 °C` (`45.65`) | `44.87 °C` (`46.55`) | `30.97 °C` | `12.60 W` | `152.7` | `709 MiB/s` | Rapid convergence to initial plateau |
-| **Min 3** | `44.88 °C` (`45.65`) | `45.05 °C` (`46.33`) | `31.38 °C` | `12.69 W` | `154.8` | `681 MiB/s` | Equilibrium plateau #1 |
-| **Min 4** | `44.90 °C` (`45.88`) | `44.98 °C` (`46.33`) | `31.92 °C` | `12.51 W` | `155.2` | `678 MiB/s` | Flat die temp; NVMe slow soak (`+0.5°C/min`) |
-| **Min 5** | `44.90 °C` (`45.65`) | `45.00 °C` (`45.88`) | `32.60 °C` | `12.68 W` | `155.1` | `735 MiB/s` | Flat die temp |
-| **Min 6** | `44.68 °C` (`45.88`) | `44.82 °C` (`45.42`) | `32.88 °C` | `12.49 W` | `154.2` | `713 MiB/s` | Flat die temp |
-| **Min 7** | `44.90 °C` (`45.65`) | `45.01 °C` (`45.65`) | `33.32 °C` | `12.58 W` | `155.2` | `723 MiB/s` | NVMe equilibrium reached (`~33.4 °C`, `+10.4 °C ΔTamb`) |
-| **Min 8** | `45.47 °C` (`46.55`) | `46.07 °C` (`47.23`) | `33.42 °C` | `13.04 W` | `159.0` | `684 MiB/s` | High-power `vm-method` transition (`+0.55 W` step) |
-| **Min 9** | `46.01 °C` (`46.78`) | `46.96 °C` (`47.91`) | `33.33 °C` | `13.31 W` | `162.3` | `676 MiB/s` | Peak thermal/power phase (`V2` droop `-6.8 mV` avg) |
-| **Min 10** | `46.00 °C` (`46.78`) | `46.62 °C` (`48.13`) | `33.47 °C` | `13.04 W` | `163.3` | `676 MiB/s` | Peak `PVT2 48.13 °C` @ `s+543s`; returns to `12.75 W` after `s+570s` |
+| **Min 1** | 44.02 °C (45.20) | 44.44 °C (45.65) | 30.75 °C | 12.73 W | 148.6 | 640 MiB/s | Initial thermal step response (+3.5 °C in 45s) |
+| **Min 2** | 44.54 °C (45.65) | 44.87 °C (46.55) | 30.97 °C | 12.60 W | 152.7 | 709 MiB/s | Rapid convergence to initial plateau |
+| **Min 3** | 44.88 °C (45.65) | 45.05 °C (46.33) | 31.38 °C | 12.69 W | 154.8 | 681 MiB/s | Equilibrium plateau #1 |
+| **Min 4** | 44.90 °C (45.88) | 44.98 °C (46.33) | 31.92 °C | 12.51 W | 155.2 | 678 MiB/s | Flat die temp; NVMe slow soak (+0.5°C/min) |
+| **Min 5** | 44.90 °C (45.65) | 45.00 °C (45.88) | 32.60 °C | 12.68 W | 155.1 | 735 MiB/s | Flat die temp |
+| **Min 6** | 44.68 °C (45.88) | 44.82 °C (45.42) | 32.88 °C | 12.49 W | 154.2 | 713 MiB/s | Flat die temp |
+| **Min 7** | 44.90 °C (45.65) | 45.01 °C (45.65) | 33.32 °C | 12.58 W | 155.2 | 723 MiB/s | NVMe equilibrium reached (~33.4 °C, +10.4 °C ΔTamb) |
+| **Min 8** | 45.47 °C (46.55) | 46.07 °C (47.23) | 33.42 °C | 13.04 W | 159.0 | 684 MiB/s | High-power vm-method transition (+0.55 W step) |
+| **Min 9** | 46.01 °C (46.78) | 46.96 °C (47.91) | 33.33 °C | 13.31 W | 162.3 | 676 MiB/s | Peak thermal/power phase (V2 droop -6.8 mV avg) |
+| **Min 10** | 46.00 °C (46.78) | 46.62 °C (48.13) | 33.47 °C | 13.04 W | 163.3 | 676 MiB/s | Peak PVT2 48.13 °C @ s+543s; returns to 12.75 W after s+570s |
 
 ---
 
@@ -152,13 +152,13 @@ Using linear superposition of the measured peak rises ($\Delta T_{\text{PVT1}} =
 
 | Health Check | Pre-Test | Post-Test | Status |
 |---|---|---|---|
-| **NVMe `Data Units Read / Written`** | `72.56 GB` / `91.63 GB` | `427.17 GB` / `185.01 GB` (`+354.61 GB` R / `+93.38 GB` W) | **PASS** |
-| **NVMe `media_errors` / `err_log`** | `0` / `0` | `0` / `0` | **PASS** |
-| **NVMe Thermal Throttle T1/T2 / Warn Time** | `0` / `0` / `0` | `0` / `0` / `0` | **PASS** |
-| **NVMe `available_spare` / `percentage_used`** | `100%` / `0%` | `100%` / `0%` | **PASS** |
-| **Kernel `dmesg` Errors / Warnings Delta** | — | `0` new lines | **PASS** |
-| **Production Services (`pg18`, `nfs-ganesha`, `pigeoncoop`, `mosquitto`, `fancontrol`, `es-bmcd`)** | All `active` | All `active` | **PASS** |
-| **Scratch Directory Cleanup** | — | `SCRATCH_CLEAN` | **PASS** |
+| **NVMe Data Units Read / Written** | 72.56 GB / 91.63 GB | 427.17 GB / 185.01 GB (+354.61 GB R / +93.38 GB W) | **PASS** |
+| **NVMe media_errors / err_log** | 0 / 0 | 0 / 0 | **PASS** |
+| **NVMe Thermal Throttle T1/T2 / Warn Time** | 0 / 0 / 0 | 0 / 0 / 0 | **PASS** |
+| **NVMe available_spare / percentage_used** | 100% / 0% | 100% / 0% | **PASS** |
+| **Kernel dmesg Errors / Warnings Delta** | — | 0 new lines | **PASS** |
+| **Production Services (pg18, nfs-ganesha, pigeoncoop, mosquitto, fancontrol, es-bmcd)** | All active | All active | **PASS** |
+| **Scratch Directory Cleanup** | — | SCRATCH_CLEAN | **PASS** |
 
 ---
 

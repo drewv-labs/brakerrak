@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# DREW-V Labs // BrakerBox Golden Image First-Boot Provisioner
+# Path: brakerrak/src/images/common/brakerbox-firstboot.sh
+# Installed at: /usr/local/sbin/brakerbox-firstboot.sh
+#
+# Runs once on first boot of a freshly flashed BrakerRak appliance image
+# (guarded by ConditionPathExists=!/var/lib/brakerrak/.firstboot-done):
+#   1. Ensures a unique /etc/machine-id exists.
+#   2. Generates unique OpenSSH host keys before ssh.service binds.
+#   3. Dynamically expands the root GPT partition and ext4 filesystem to fill
+#      the installed OS drive (supports nvme0n1, nvme1n1, sdX, mmcblkX).
+#   4. Drops a login MOTD reminder until payload storage is initialized via
+#      `sudo brakerrak init-payload` (never silently wipes secondary drives).
+# ==============================================================================
+
+set -Eeuo pipefail
+
+STAMP_DIR="/var/lib/brakerrak"
+STAMP_FILE="${STAMP_DIR}/.firstboot-done"
+MOTD_PENDING="/etc/update-motd.d/99-brakerbox-payload-pending"
+
+log_fb() {
+    printf '[BRAKERBOX:FIRSTBOOT] %s\n' "$1"
+}
+
+if [[ $EUID -ne 0 ]]; then
+    printf '[BRAKERBOX:FIRSTBOOT:FATAL] Must run as root.\n' >&2
+    exit 1
+fi
+
+if [[ -f "$STAMP_FILE" ]]; then
+    log_fb "First-boot stamp already present (${STAMP_FILE}); skipping."
+    exit 0
+fi
+
+mkdir -p "$STAMP_DIR"
+chmod 0755 "$STAMP_DIR"
+
+# 1. Machine ID sanity (systemd-firstboot normally runs earlier, but guarantee non-empty)
+if [[ ! -s /etc/machine-id ]] && command -v systemd-machine-id-setup >/dev/null 2>&1; then
+    log_fb "Generating unique /etc/machine-id..."
+    systemd-machine-id-setup
+fi
+if [[ -s /etc/machine-id && -d /var/lib/dbus && ! -e /var/lib/dbus/machine-id ]]; then
+    ln -sf /etc/machine-id /var/lib/dbus/machine-id || true
+fi
+
+# 2. Unique OpenSSH host keys
+if ! compgen -G "/etc/ssh/ssh_host_*_key" >/dev/null 2>&1; then
+    if command -v ssh-keygen >/dev/null 2>&1; then
+        log_fb "Generating unique OpenSSH host keys..."
+        ssh-keygen -A
+    fi
+fi
+
+# 3. Dynamic root partition + ext4 expansion (never hardcode nvme0n1 vs nvme1n1)
+_expand_rootfs() {
+    local root_src="" root_fstype="" pkname="" partnum="" parent_disk="" gp_rc=0
+    root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
+    root_fstype="$(findmnt -no FSTYPE / 2>/dev/null || true)"
+
+    if [[ -z "$root_src" || ! -b "$root_src" ]]; then
+        log_fb "Root source '${root_src:-unknown}' is not a block device; skipping rootfs expansion."
+        return 0
+    fi
+
+    pkname="$(lsblk -no PKNAME "$root_src" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
+    partnum="$(lsblk -no PARTNUM "$root_src" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
+
+    if [[ -z "$pkname" || -z "$partnum" ]]; then
+        if [[ "$root_src" =~ ^(/dev/(?:nvme[0-9]+n[0-9]+|mmcblk[0-9]+))p([0-9]+)$ ]]; then
+            parent_disk="${BASH_REMATCH[1]}"
+            partnum="${BASH_REMATCH[2]}"
+        elif [[ "$root_src" =~ ^(/dev/[a-z]+)([0-9]+)$ ]]; then
+            parent_disk="${BASH_REMATCH[1]}"
+            partnum="${BASH_REMATCH[2]}"
+        fi
+    else
+        parent_disk="/dev/${pkname}"
+    fi
+
+    if [[ -z "$parent_disk" || ! -b "$parent_disk" || ! "$partnum" =~ ^[0-9]+$ ]]; then
+        log_fb "Could not resolve parent disk/partition for ${root_src}; skipping rootfs expansion."
+        return 0
+    fi
+
+    if command -v sgdisk >/dev/null 2>&1; then
+        log_fb "Relocating backup GPT header to end of ${parent_disk}..."
+        sgdisk -e "$parent_disk" >/dev/null 2>&1 || true
+    fi
+
+    if command -v growpart >/dev/null 2>&1; then
+        log_fb "Expanding ${parent_disk} partition ${partnum}..."
+        growpart "$parent_disk" "$partnum" || gp_rc=$?
+        # growpart exits 1 when partition is already at maximum size (NOCHANGE)
+        if (( gp_rc != 0 && gp_rc != 1 )); then
+            log_fb "WARN: growpart exited ${gp_rc} on ${parent_disk} p${partnum}; continuing."
+        fi
+    fi
+
+    if [[ "$root_fstype" == "ext4" ]] && command -v resize2fs >/dev/null 2>&1; then
+        log_fb "Resizing ext4 filesystem on ${root_src}..."
+        resize2fs "$root_src" || log_fb "WARN: resize2fs returned non-zero on ${root_src}; continuing."
+    fi
+}
+
+_expand_rootfs
+
+# 4. Drop payload-pending MOTD notice if payload storage is not yet mounted
+if ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
+    cat > "$MOTD_PENDING" <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BrakerBox Appliance — First-Boot Payload Setup Pending
+   1. Change the default password if still active:
+        passwd
+   2. Initialize your dedicated 4Kn NVMe payload drive (PG18 + NFS +
+      fresh PigeonCoop DB/MQTT secrets):
+        sudo brakerrak init-payload
+   3. Verify Day-1 Operational Readiness:
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+    chmod 0755 "$MOTD_PENDING"
+fi
+
+# 5. Record first-boot completion stamp atomically
+{
+    printf 'completed_utc=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf 'machine_id=%s\n' "$(cat /etc/machine-id 2>/dev/null || echo unknown)"
+    printf 'root_source=%s\n' "$(findmnt -no SOURCE / 2>/dev/null || echo unknown)"
+} > "${STAMP_FILE}.tmp"
+chmod 0644 "${STAMP_FILE}.tmp"
+mv -f "${STAMP_FILE}.tmp" "$STAMP_FILE"
+
+log_fb "First-boot initialization complete."

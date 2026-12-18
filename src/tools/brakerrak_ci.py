@@ -642,7 +642,7 @@ def collect_shell_targets(repo_root: Path) -> tuple[list[Path], list[str]]:
         else:
             errors.append(f"{root_script}: expected top-level shell script missing")
 
-    for subdir in ("src/scripts", "src/benchmarks"):
+    for subdir in ("src/scripts", "src/benchmarks", "src/images/common", "src/tools"):
         dir_path = repo_root / subdir
         if dir_path.is_dir():
             targets.extend(sorted(dir_path.glob("*.sh")))

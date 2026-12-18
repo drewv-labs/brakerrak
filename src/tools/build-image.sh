@@ -1,0 +1,1114 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# DREW-V Labs // BrakerRak Offline Appliance Image Capture, Sysprep & Audit Tool
+# Path: brakerrak/src/tools/build-image.sh
+#
+# Builds a scrubbed, shrunk, hygiene-audited, zstd-compressed BrakerRak golden
+# appliance image and stages it locally in ~/brakerrak-releases/ (never pushes
+# or uploads to GitHub).
+#
+# Supported Modes:
+#   1. Capture from an UNMOUNTED OS block device (e.g. Titan booted from USB-A):
+#        sudo src/tools/build-image.sh --source-dev /dev/nvme1n1
+#   2. Sysprep & shrink an existing raw .img file (copies first; source untouched):
+#        sudo src/tools/build-image.sh --source-img ./raw-os.img
+#   3. Standalone read-only hygiene audit of a rootfs directory or .img file:
+#        src/tools/build-image.sh --audit-only /path/to/rootfs_or_img
+# ==============================================================================
+
+set -Eeuo pipefail
+
+_SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+_REPO_ROOT=""
+[[ -n "$_SCRIPT_DIR" ]] && _REPO_ROOT="$(cd "${_SCRIPT_DIR}/../.." && pwd)"
+
+if [[ -n "$_REPO_ROOT" && -f "${_REPO_ROOT}/src/scripts/lib-common.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${_REPO_ROOT}/src/scripts/lib-common.sh"
+    brak_log_init "BRAKERRAK:IMG"
+else
+    log_brak()  { printf "\033[1;35m[BRAKERRAK:IMG]\033[0m %s\n" "$1"; }
+    log_ok()    { printf "\033[1;32m  [OK]\033[0m %s\n" "$1"; }
+    log_warn()  { printf "\033[1;33m[WARN]\033[0m %s\n" "$1" >&2; }
+    log_fatal() { printf "\033[1;31m[BRAKERRAK:FATAL]\033[0m %s\n" "$1" >&2; exit 1; }
+    brak_resolve_user() {
+        REAL_USER="${SUDO_USER:-$(id -un 2>/dev/null || echo root)}"
+        REAL_GRP="$(id -gn "$REAL_USER" 2>/dev/null || echo "$REAL_USER")"
+        REAL_HOME="${HOME:-/root}"
+        export REAL_USER REAL_GRP REAL_HOME
+    }
+fi
+
+brak_resolve_user
+
+usage() {
+    cat <<'EOF'
+Usage:
+  sudo src/tools/build-image.sh --source-dev <unmounted_dev> [options]
+  sudo src/tools/build-image.sh --source-img <raw_image.img> [options]
+  src/tools/build-image.sh --audit-only <rootfs_dir_or_img> [--extra-forbidden <regex>]
+  src/tools/build-image.sh --sysprep-dir <rootfs_dir> [options]
+
+Description:
+  Captures, syspreps (scrubs personal state, machine-id, SSH host keys, lab
+  CIDRs, secrets, and replaces human users with a generic UID 1000 account),
+  shrinks, audits read-only, and compresses a BrakerRak golden appliance image
+  staged locally in ~/brakerrak-releases/ (never uploads to GitHub).
+
+Options:
+      --source-dev <dev>          Unmounted source OS block device (compact sparse capture)
+      --source-img <path>         Source raw .img file (copied before mutation; original untouched)
+      --sysprep-dir <dir>         Run sysprep + audit directly against a staged rootfs directory
+      --audit-only <dir_or_img>   Run fail-closed read-only hygiene audit and exit
+      --out-dir <dir>             Local release staging directory (default: ~/brakerrak-releases)
+      --image-name <file.img>     Output raw image filename
+                                  (default: brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img)
+      --user <name>               Default appliance POSIX user at UID/GID 1000 (default: braker)
+      --password <pass>           Default password for --user (default: raktime!)
+      --password-file <path>      Read default password from first line of file
+      --hostname <name>           Default appliance hostname (default: brakerbox-titan)
+      --headroom-mib <MiB>        Free ext4 headroom after resize2fs -M (default: 1536)
+      --zstd-level <1..19>        zstd compression level (default: 19)
+      --split-threshold-mib <MiB> Warn / split threshold for GitHub 2 GiB cap (default: 1950)
+      --auto-split-7z             If .img.zst exceeds threshold, also build multi-part .img.7z.001..
+      --extra-forbidden <regex>   Additional forbidden regex asserted absent during audit (repeatable)
+      --keep-raw                  Retain trimmed uncompressed .img in --out-dir
+  -n, --dry-run                   Validate inputs and safety interlocks without modifying files/disks
+  -h, --help                      Show this help message and exit
+EOF
+}
+
+SOURCE_DEV=""
+SOURCE_IMG=""
+SYSPREP_DIR=""
+AUDIT_ONLY=""
+OUT_DIR="${BRAKERRAK_STAGING_DIR:-${REAL_HOME}/brakerrak-releases}"
+IMAGE_NAME="brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img"
+TARGET_USER="braker"
+TARGET_PASS="raktime!"
+PASSWORD_FILE=""
+TARGET_HOSTNAME="brakerbox-titan"
+HEADROOM_MIB="1536"
+ZSTD_LEVEL="19"
+SPLIT_THRESHOLD_MIB="1950"
+AUTO_SPLIT_7Z="false"
+KEEP_RAW="false"
+DRY_RUN="false"
+EXTRA_FORBIDDEN=()
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --source-dev)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--source-dev' requires a block device path."
+            SOURCE_DEV="$2"
+            shift 2
+            ;;
+        --source-dev=*)
+            SOURCE_DEV="${1#*=}"
+            shift
+            ;;
+        --source-img)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--source-img' requires a file path."
+            SOURCE_IMG="$2"
+            shift 2
+            ;;
+        --source-img=*)
+            SOURCE_IMG="${1#*=}"
+            shift
+            ;;
+        --sysprep-dir)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--sysprep-dir' requires a directory path."
+            SYSPREP_DIR="$2"
+            shift 2
+            ;;
+        --sysprep-dir=*)
+            SYSPREP_DIR="${1#*=}"
+            shift
+            ;;
+        --audit-only)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--audit-only' requires a directory or .img path."
+            AUDIT_ONLY="$2"
+            shift 2
+            ;;
+        --audit-only=*)
+            AUDIT_ONLY="${1#*=}"
+            shift
+            ;;
+        --out-dir)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--out-dir' requires a directory path."
+            OUT_DIR="$2"
+            shift 2
+            ;;
+        --out-dir=*)
+            OUT_DIR="${1#*=}"
+            shift
+            ;;
+        --image-name)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--image-name' requires a filename."
+            IMAGE_NAME="$2"
+            shift 2
+            ;;
+        --image-name=*)
+            IMAGE_NAME="${1#*=}"
+            shift
+            ;;
+        --user)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--user' requires a username."
+            TARGET_USER="$2"
+            shift 2
+            ;;
+        --user=*)
+            TARGET_USER="${1#*=}"
+            shift
+            ;;
+        --password)
+            [[ -z "${2:-}" ]] && log_fatal "Option '--password' requires a value."
+            TARGET_PASS="$2"
+            shift 2
+            ;;
+        --password=*)
+            TARGET_PASS="${1#*=}"
+            shift
+            ;;
+        --password-file)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--password-file' requires a file path."
+            PASSWORD_FILE="$2"
+            shift 2
+            ;;
+        --password-file=*)
+            PASSWORD_FILE="${1#*=}"
+            shift
+            ;;
+        --hostname)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--hostname' requires a hostname."
+            TARGET_HOSTNAME="$2"
+            shift 2
+            ;;
+        --hostname=*)
+            TARGET_HOSTNAME="${1#*=}"
+            shift
+            ;;
+        --headroom-mib)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--headroom-mib' requires an integer."
+            HEADROOM_MIB="$2"
+            shift 2
+            ;;
+        --headroom-mib=*)
+            HEADROOM_MIB="${1#*=}"
+            shift
+            ;;
+        --zstd-level)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--zstd-level' requires 1..19."
+            ZSTD_LEVEL="$2"
+            shift 2
+            ;;
+        --zstd-level=*)
+            ZSTD_LEVEL="${1#*=}"
+            shift
+            ;;
+        --split-threshold-mib)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--split-threshold-mib' requires an integer."
+            SPLIT_THRESHOLD_MIB="$2"
+            shift 2
+            ;;
+        --split-threshold-mib=*)
+            SPLIT_THRESHOLD_MIB="${1#*=}"
+            shift
+            ;;
+        --extra-forbidden)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--extra-forbidden' requires a regex."
+            EXTRA_FORBIDDEN+=("$2")
+            shift 2
+            ;;
+        --extra-forbidden=*)
+            EXTRA_FORBIDDEN+=("${1#*=}")
+            shift
+            ;;
+        --auto-split-7z)
+            AUTO_SPLIT_7Z="true"
+            shift
+            ;;
+        --keep-raw)
+            KEEP_RAW="true"
+            shift
+            ;;
+        -n|--dry-run)
+            DRY_RUN="true"
+            shift
+            ;;
+        -h|--help)
+            usage
+            exit 0
+            ;;
+        *)
+            log_fatal "Unknown argument: $1 (try --help)"
+            ;;
+    esac
+done
+
+OUT_DIR="${OUT_DIR/#\~/$REAL_HOME}"
+if [[ -n "$PASSWORD_FILE" ]]; then
+    [[ -r "$PASSWORD_FILE" ]] || log_fatal "Password file not readable: ${PASSWORD_FILE}"
+    TARGET_PASS="$(head -n 1 "$PASSWORD_FILE" | tr -d '\r\n')"
+fi
+
+[[ "$TARGET_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || log_fatal "Invalid POSIX username: '${TARGET_USER}'"
+[[ "$TARGET_HOSTNAME" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || log_fatal "Invalid RFC-1123 hostname: '${TARGET_HOSTNAME}'"
+[[ "$HEADROOM_MIB" =~ ^[0-9]+$ ]] || log_fatal "Invalid --headroom-mib: '${HEADROOM_MIB}'"
+if [[ ! "$ZSTD_LEVEL" =~ ^[0-9]+$ ]] || (( ZSTD_LEVEL < 1 || ZSTD_LEVEL > 19 )); then
+    log_fatal "Invalid --zstd-level: '${ZSTD_LEVEL}' (expected 1..19)"
+fi
+[[ "$SPLIT_THRESHOLD_MIB" =~ ^[0-9]+$ ]] || log_fatal "Invalid --split-threshold-mib: '${SPLIT_THRESHOLD_MIB}'"
+[[ "$IMAGE_NAME" == *.img && "$IMAGE_NAME" != */* ]] || log_fatal "--image-name must be a bare *.img filename: '${IMAGE_NAME}'"
+
+MODE_COUNT=0
+[[ -n "$SOURCE_DEV" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
+[[ -n "$SOURCE_IMG" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
+[[ -n "$SYSPREP_DIR" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
+[[ -n "$AUDIT_ONLY" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
+if (( MODE_COUNT != 1 )); then
+    log_fatal "Specify exactly one mode: --source-dev, --source-img, --sysprep-dir, or --audit-only (try --help)."
+fi
+
+FIRSTBOOT_SH="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.sh"
+FIRSTBOOT_SVC="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.service"
+
+# Track temporary mounts/loops for deterministic EXIT/INT/TERM cleanup
+_IMG_TMPDIRS=()
+_IMG_MOUNTS=()
+_IMG_LOOPS=()
+
+_img_cleanup() {
+    local i
+    for (( i=${#_IMG_MOUNTS[@]}-1; i>=0; i-- )); do
+        local mnt="${_IMG_MOUNTS[$i]}"
+        if [[ -n "$mnt" ]] && mountpoint -q "$mnt" 2>/dev/null; then
+            umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || true
+        fi
+    done
+    _IMG_MOUNTS=()
+
+    for (( i=${#_IMG_LOOPS[@]}-1; i>=0; i-- )); do
+        local lp="${_IMG_LOOPS[$i]}"
+        if [[ -n "$lp" ]]; then
+            losetup -d "$lp" 2>/dev/null || true
+        fi
+    done
+    _IMG_LOOPS=()
+
+    for (( i=${#_IMG_TMPDIRS[@]}-1; i>=0; i-- )); do
+        local td="${_IMG_TMPDIRS[$i]}"
+        if [[ -n "$td" && -d "$td" ]]; then
+            rm -rf "$td" 2>/dev/null || true
+        fi
+    done
+    _IMG_TMPDIRS=()
+}
+trap '_img_cleanup' EXIT
+trap '_img_cleanup; trap - EXIT INT; kill -INT $$' INT
+trap '_img_cleanup; trap - EXIT TERM; kill -TERM $$' TERM
+
+_hash_password_sha512() {
+    local plain="$1"
+    if command -v openssl >/dev/null 2>&1; then
+        printf '%s\n' "$plain" | openssl passwd -6 -stdin
+        return 0
+    fi
+    if command -v mkpasswd >/dev/null 2>&1; then
+        printf '%s\n' "$plain" | mkpasswd --method=sha-512 --stdin
+        return 0
+    fi
+    python3 - "$plain" <<'PY'
+import crypt, sys
+print(crypt.crypt(sys.argv[1], crypt.mksalt(crypt.METHOD_SHA512)))
+PY
+}
+
+# ==============================================================================
+# Core Sysprep Engine (Operates cleanly on any mounted or staged rootfs dir)
+# ==============================================================================
+_sysprep_rootfs() {
+    local root_dir="$1"
+    local pw_hash=""
+    pw_hash="$(_hash_password_sha512 "$TARGET_PASS")"
+    [[ -n "$pw_hash" ]] || log_fatal "Failed to compute SHA-512 shadow hash for ${TARGET_USER}."
+
+    log_brak "Sysprepping rootfs at ${root_dir} (user=${TARGET_USER}, hostname=${TARGET_HOSTNAME}, sudo=passworded)..."
+
+    # 1. Replace all human accounts (1000 <= UID < 65534) with TARGET_USER (UID/GID 1000, passworded sudo)
+    python3 - "$root_dir" "$TARGET_USER" "$pw_hash" <<'PY'
+import os, pathlib, shutil, sys, time
+
+root = pathlib.Path(sys.argv[1])
+target_user = sys.argv[2]
+pw_hash = sys.argv[3]
+today_days = int(time.time() // 86400)
+
+etc = root / "etc"
+passwd_p = etc / "passwd"
+shadow_p = etc / "shadow"
+group_p = etc / "group"
+gshadow_p = etc / "gshadow"
+
+for req in (passwd_p, shadow_p, group_p):
+    if not req.is_file():
+        raise SystemExit(f"Missing required system file: {req}")
+
+removed_users: set[str] = set()
+removed_gids: set[int] = set()
+new_passwd: list[str] = []
+
+for line in passwd_p.read_text(encoding="utf-8").splitlines():
+    if not line.strip():
+        continue
+    parts = line.split(":")
+    if len(parts) < 7:
+        new_passwd.append(line)
+        continue
+    uname = parts[0]
+    try:
+        uid = int(parts[2])
+        gid = int(parts[3])
+    except ValueError:
+        new_passwd.append(line)
+        continue
+    if (1000 <= uid < 65534) or uname == target_user:
+        removed_users.add(uname)
+        if 1000 <= gid < 65534:
+            removed_gids.add(gid)
+        continue
+    new_passwd.append(line)
+
+new_passwd.append(f"{target_user}:x:1000:1000:BrakerBox Admin:/home/{target_user}:/bin/bash")
+passwd_p.write_text("\n".join(new_passwd) + "\n", encoding="utf-8")
+
+new_shadow: list[str] = []
+for line in shadow_p.read_text(encoding="utf-8").splitlines():
+    if not line.strip():
+        continue
+    uname = line.split(":", 1)[0]
+    if uname in removed_users or uname == target_user:
+        continue
+    new_shadow.append(line)
+new_shadow.append(f"{target_user}:{pw_hash}:{today_days}:0:99999:7:::")
+shadow_p.write_text("\n".join(new_shadow) + "\n", encoding="utf-8")
+os.chmod(shadow_p, 0o640)
+
+supp_groups = {
+    "adm", "dialout", "cdrom", "floppy", "sudo", "audio",
+    "dip", "video", "plugdev", "render", "netdev",
+}
+new_group: list[str] = []
+for line in group_p.read_text(encoding="utf-8").splitlines():
+    if not line.strip():
+        continue
+    parts = line.split(":")
+    if len(parts) < 4:
+        new_group.append(line)
+        continue
+    gname = parts[0]
+    try:
+        gid = int(parts[2])
+    except ValueError:
+        new_group.append(line)
+        continue
+    if gname in removed_users or gname == target_user or gid in removed_gids or gid == 1000:
+        continue
+    members = [m for m in parts[3].split(",") if m and m not in removed_users and m != target_user]
+    if gname in supp_groups:
+        members.append(target_user)
+    parts[3] = ",".join(members)
+    new_group.append(":".join(parts))
+new_group.append(f"{target_user}:x:1000:")
+group_p.write_text("\n".join(new_group) + "\n", encoding="utf-8")
+
+if gshadow_p.is_file():
+    new_gshadow: list[str] = []
+    for line in gshadow_p.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        parts = line.split(":")
+        if len(parts) < 4:
+            new_gshadow.append(line)
+            continue
+        gname = parts[0]
+        if gname in removed_users or gname == target_user:
+            continue
+        members = [m for m in parts[3].split(",") if m and m not in removed_users and m != target_user]
+        if gname in supp_groups:
+            members.append(target_user)
+        parts[3] = ",".join(members)
+        new_gshadow.append(":".join(parts))
+    new_gshadow.append(f"{target_user}:*::")
+    gshadow_p.write_text("\n".join(new_gshadow) + "\n", encoding="utf-8")
+    os.chmod(gshadow_p, 0o640)
+
+# Purge all old home directories and recreate clean /home/<target_user>
+home_root = root / "home"
+home_root.mkdir(parents=True, exist_ok=True)
+for child in list(home_root.iterdir()):
+    if child.name == "lost+found":
+        continue
+    if child.is_dir() and not child.is_symlink():
+        shutil.rmtree(child)
+    else:
+        child.unlink(missing_ok=True)
+
+user_home = home_root / target_user
+user_home.mkdir(parents=True, exist_ok=True)
+skel = etc / "skel"
+if skel.is_dir():
+    for item in skel.iterdir():
+        dest = user_home / item.name
+        if item.is_dir():
+            shutil.copytree(item, dest, symlinks=True, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, dest)
+os.chmod(user_home, 0o750)
+if os.geteuid() == 0:
+    for cur_root, dirs, files in os.walk(user_home):
+        os.chown(cur_root, 1000, 1000)
+        for f in files:
+            os.lchown(os.path.join(cur_root, f), 1000, 1000)
+
+# Scrub personal / NOPASSWD sudoers drop-ins (standard public image uses passworded sudo)
+sudoers_d = etc / "sudoers.d"
+if sudoers_d.is_dir():
+    for sf in list(sudoers_d.iterdir()):
+        if sf.name == "README" or not sf.is_file():
+            continue
+        txt = sf.read_text(encoding="utf-8", errors="ignore")
+        if "NOPASSWD" in txt or any(u in txt for u in removed_users):
+            sf.unlink(missing_ok=True)
+PY
+
+    # 2. Hostname & /etc/hosts normalization
+    printf '%s\n' "$TARGET_HOSTNAME" > "${root_dir}/etc/hostname"
+    if [[ -f "${root_dir}/etc/hosts" ]]; then
+        python3 - "${root_dir}/etc/hosts" "$TARGET_HOSTNAME" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+hn = sys.argv[2]
+lines = p.read_text(encoding="utf-8").splitlines()
+out = []
+saw_127_0_1_1 = False
+for line in lines:
+    if re.match(r"^\s*127\.0\.1\.1\s+", line):
+        out.append(f"127.0.1.1\t{hn}")
+        saw_127_0_1_1 = True
+    else:
+        out.append(line)
+if not saw_127_0_1_1:
+    out.append(f"127.0.1.1\t{hn}")
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+    fi
+
+    # 3. Scrub /etc/brakerrak/node.env (keep role/tune, clear lab-specific values)
+    if [[ -f "${root_dir}/etc/brakerrak/node.env" ]]; then
+        python3 - "${root_dir}/etc/brakerrak/node.env" "$TARGET_HOSTNAME" "$TARGET_USER" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+updates = {
+    "TARGET_HOSTNAME": sys.argv[2],
+    "ADMIN_USER": sys.argv[3],
+    "LAB_SUBNET": "",
+    "NVME_DEV": "",
+}
+lines = p.read_text(encoding="utf-8").splitlines()
+seen = set()
+out = []
+for line in lines:
+    matched = False
+    for k, v in updates.items():
+        if re.match(rf"^\s*{re.escape(k)}\s*=", line):
+            out.append(f'{k}="{v}"')
+            seen.add(k)
+            matched = True
+            break
+    if not matched:
+        out.append(line)
+for k, v in updates.items():
+    if k not in seen:
+        out.append(f'{k}="{v}"')
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+    fi
+
+    # 4. Scrub LAN CIDRs from PostgreSQL pg_hba.conf and NFS-Ganesha ganesha.conf
+    if [[ -f "${root_dir}/etc/postgresql/18/main/pg_hba.conf" ]]; then
+        python3 - "${root_dir}/etc/postgresql/18/main/pg_hba.conf" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+rfclike = re.compile(
+    r"^\s*host(?:ssl|nossl)?\s+\S+\s+\S+\s+"
+    r"(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)"
+)
+out = []
+for line in p.read_text(encoding="utf-8").splitlines():
+    if "RVDK-MANAGED-CIDR" in line or "BRAKERRAK-MANAGED-CIDR" in line:
+        continue
+    if rfclike.match(line):
+        continue
+    out.append(line)
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+    fi
+
+    if [[ -f "${root_dir}/etc/ganesha/ganesha.conf" ]]; then
+        python3 - "${root_dir}/etc/ganesha/ganesha.conf" <<'PY'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+raw = p.read_text(encoding="utf-8")
+tmpl = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\1__BRAKERRAK_LAN_CIDR__;", raw)
+safe = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\1127.0.0.1;", raw)
+p.with_suffix(".conf.tmpl").write_text(tmpl, encoding="utf-8")
+p.write_text(safe, encoding="utf-8")
+PY
+    fi
+
+    # 5. Scrub PigeonCoop live secrets, leave tuned template
+    if [[ -d "${root_dir}/etc/pigeoncoop" ]]; then
+        rm -f "${root_dir}/etc/pigeoncoop/pigeoncoop.toml"
+        cat > "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl" <<'EOF'
+mesh_name      = "__MESH_NAME__"
+node_id        = "__NODE_ID__"
+tags           = ["coop", "databroker", "riscv64", "blackdrive"]
+self_observe   = true
+poll_interval  = "5s"
+spool_capacity = 10000
+
+[mqtt]
+mode          = "embedded"
+listen        = "0.0.0.0:1883"
+url           = "tcp://127.0.0.1:1883"
+username      = "coop_admin"
+password      = "__MQTT_ADMIN_PASSWORD__"
+edge_username = "edge_pigeoneer"
+edge_password = "__MQTT_EDGE_PASSWORD__"
+
+[database]
+url       = "postgres://ctd_ingestor:__INGEST_PASSWORD__@127.0.0.1:5432/pigeons_ctd"
+max_conns = 32
+min_conns = 4
+
+[ingest]
+queue_size     = 131072
+batch_size     = 4000
+flush_interval = "50ms"
+
+[ntfy]
+enabled = false
+url     = "http://127.0.0.1:2586/carrier-pigeons"
+
+[observers]
+os  = true
+net = true
+gpu = false
+npu = false
+
+[runners]
+enabled              = true
+allow_ephemeral      = false
+allowed_interpreters = ["sh", "bash", "python3"]
+max_timeout_sec      = 300
+EOF
+        chmod 0644 "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl"
+    fi
+
+    # 6. Strip secondary payload NVMe entries from /etc/fstab so clean single-drive boots succeed
+    if [[ -f "${root_dir}/etc/fstab" ]]; then
+        python3 - "${root_dir}/etc/fstab" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+drop_tokens = ("PGDATA_NVME", "NFS_VAULT", "/mnt/nvme_pgdata", "/mnt/nfs_vault", "vg_braker")
+out = [
+    line for line in p.read_text(encoding="utf-8").splitlines()
+    if not any(tok in line for tok in drop_tokens)
+]
+p.write_text("\n".join(out) + "\n", encoding="utf-8")
+PY
+    fi
+
+    # 7. Disable payload services until operator runs `sudo brakerrak init-payload`
+    rm -f \
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/postgresql.service" \
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/postgresql@18-main.service" \
+        "${root_dir}/etc/systemd/system/postgresql.service.wants/postgresql@18-main.service" \
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/nfs-ganesha.service" \
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/pigeoncoop.service"
+
+    # 8. Install & enable brakerbox-firstboot.service (re-runs once on first boot)
+    if [[ -f "$FIRSTBOOT_SH" && -f "$FIRSTBOOT_SVC" ]]; then
+        mkdir -p "${root_dir}/usr/local/sbin" "${root_dir}/etc/systemd/system/multi-user.target.wants"
+        cp "$FIRSTBOOT_SH" "${root_dir}/usr/local/sbin/brakerbox-firstboot.sh"
+        chmod 0755 "${root_dir}/usr/local/sbin/brakerbox-firstboot.sh"
+        cp "$FIRSTBOOT_SVC" "${root_dir}/etc/systemd/system/brakerbox-firstboot.service"
+        chmod 0644 "${root_dir}/etc/systemd/system/brakerbox-firstboot.service"
+        ln -sf "/etc/systemd/system/brakerbox-firstboot.service" \
+            "${root_dir}/etc/systemd/system/multi-user.target.wants/brakerbox-firstboot.service"
+    fi
+    rm -f "${root_dir}/var/lib/brakerrak/.firstboot-done"
+
+    # 9. Reset machine identity, SSH host keys, root secrets, logs & caches (keep RVDK PGDG .deb cache)
+    : > "${root_dir}/etc/machine-id"
+    chmod 0444 "${root_dir}/etc/machine-id" 2>/dev/null || chmod 0644 "${root_dir}/etc/machine-id"
+    rm -f "${root_dir}/var/lib/dbus/machine-id"
+    rm -f "${root_dir}/etc/ssh"/ssh_host_*
+    rm -f "${root_dir}/root/.ssh/authorized_keys" "${root_dir}/root/.bash_history"
+    rm -rf "${root_dir}/root/.config/pigeons" "${root_dir}/root/.brakerrak"
+    rm -rf "${root_dir}/var/lib/systemd/random-seed"
+    rm -rf "${root_dir}/var/lib/dhcp"/* "${root_dir}/etc/NetworkManager/system-connections"/*
+    rm -rf "${root_dir}/var/log/journal"/* "${root_dir}/var/log/ganesha"/* "${root_dir}/var/log/postgresql"/*
+    rm -rf "${root_dir}/tmp"/* "${root_dir}/var/tmp"/*
+    rm -f "${root_dir}/var/cache/apt/archives"/*.deb
+
+    log_ok "Completed rootfs sysprep for ${root_dir}"
+}
+
+# ==============================================================================
+# Fail-Closed Read-Only Hygiene Audit
+# ==============================================================================
+_audit_rootfs() {
+    local root_dir="$1"
+    log_brak "Running fail-closed hygiene audit against ${root_dir}..."
+
+    python3 - "$root_dir" "$TARGET_USER" "$TARGET_HOSTNAME" "${EXTRA_FORBIDDEN[@]}" <<'PY'
+import pathlib, re, sys
+
+root = pathlib.Path(sys.argv[1])
+target_user = sys.argv[2]
+target_hostname = sys.argv[3]
+extra_patterns = [re.compile(pat, re.IGNORECASE) for pat in sys.argv[4:]]
+
+errors: list[str] = []
+
+# 1. /etc/machine-id must exist and be 0 bytes
+mid = root / "etc" / "machine-id"
+if not mid.is_file():
+    errors.append("/etc/machine-id missing (must be empty 0-byte file)")
+elif mid.stat().st_size != 0:
+    errors.append(f"/etc/machine-id is {mid.stat().st_size} bytes (expected 0)")
+
+if (root / "var" / "lib" / "dbus" / "machine-id").exists():
+    errors.append("/var/lib/dbus/machine-id must be removed")
+
+# 2. No SSH host keys
+ssh_dir = root / "etc" / "ssh"
+if ssh_dir.is_dir():
+    for hk in sorted(ssh_dir.glob("ssh_host_*")):
+        errors.append(f"SSH host key left in image: /etc/ssh/{hk.name}")
+
+# 3. No authorized_keys or personal credential files
+for ak in (root / "root" / ".ssh" / "authorized_keys",):
+    if ak.exists():
+        errors.append("Root authorized_keys present")
+home_dir = root / "home"
+if home_dir.is_dir():
+    for child in sorted(home_dir.iterdir()):
+        if child.name == "lost+found":
+            continue
+        if child.name != target_user:
+            errors.append(f"Unexpected home directory: /home/{child.name}")
+        if (child / ".ssh" / "authorized_keys").exists():
+            errors.append(f"authorized_keys present in /home/{child.name}/.ssh")
+        if (child / ".brakerrak" / "bench-creds.env").exists():
+            errors.append(f"bench-creds.env present in /home/{child.name}")
+
+# 4. Account & passworded sudo checks
+passwd_p = root / "etc" / "passwd"
+shadow_p = root / "etc" / "shadow"
+group_p = root / "etc" / "group"
+
+found_target = False
+if passwd_p.is_file():
+    for line in passwd_p.read_text(encoding="utf-8").splitlines():
+        parts = line.split(":")
+        if len(parts) < 7:
+            continue
+        uname, _, uid_s, gid_s, _, uhome = parts[:6]
+        if not uid_s.isdigit():
+            continue
+        uid = int(uid_s)
+        if 1000 <= uid < 65534:
+            if uname == target_user:
+                found_target = True
+                if uid != 1000 or gid_s != "1000" or uhome != f"/home/{target_user}":
+                    errors.append(f"Target user {target_user} has wrong UID/GID/home: {uid_s}:{gid_s}:{uhome}")
+            else:
+                errors.append(f"Unexpected human account UID {uid}: {uname}")
+if not found_target:
+    errors.append(f"Target user '{target_user}' (UID 1000) missing from /etc/passwd")
+
+if shadow_p.is_file():
+    sh_map = {}
+    for line in shadow_p.read_text(encoding="utf-8").splitlines():
+        parts = line.split(":")
+        if len(parts) >= 2:
+            sh_map[parts[0]] = parts[1]
+    h = sh_map.get(target_user, "")
+    if not (h.startswith("$6$") or h.startswith("$y$") or h.startswith("$5$")):
+        errors.append(f"Target user '{target_user}' missing salted crypt hash in /etc/shadow")
+
+if group_p.is_file():
+    sudo_members: list[str] = []
+    for line in group_p.read_text(encoding="utf-8").splitlines():
+        parts = line.split(":")
+        if len(parts) >= 4 and parts[0] == "sudo":
+            sudo_members = [m for m in parts[3].split(",") if m]
+    if target_user not in sudo_members:
+        errors.append(f"Target user '{target_user}' is not a member of 'sudo' group")
+
+sudoers_d = root / "etc" / "sudoers.d"
+if sudoers_d.is_dir():
+    for sf in sorted(sudoers_d.iterdir()):
+        if sf.name == "README" or not sf.is_file():
+            continue
+        if "NOPASSWD" in sf.read_text(encoding="utf-8", errors="ignore"):
+            errors.append(f"NOPASSWD sudoers drop-in present (expected passworded sudo): /etc/sudoers.d/{sf.name}")
+
+# 5. Hostname & node.env
+hn_p = root / "etc" / "hostname"
+if hn_p.is_file() and hn_p.read_text(encoding="utf-8").strip() != target_hostname:
+    errors.append(f"/etc/hostname mismatch: got {hn_p.read_text(encoding='utf-8').strip()!r}, expected {target_hostname!r}")
+
+nenv_p = root / "etc" / "brakerrak" / "node.env"
+if nenv_p.is_file():
+    nenv_txt = nenv_p.read_text(encoding="utf-8")
+    if f'ADMIN_USER="{target_user}"' not in nenv_txt:
+        errors.append(f'/etc/brakerrak/node.env missing ADMIN_USER="{target_user}"')
+    if 'LAB_SUBNET=""' not in nenv_txt:
+        errors.append('/etc/brakerrak/node.env LAB_SUBNET must be empty ("")')
+
+# 6. No live PigeonCoop secrets or secondary NVMe fstab entries
+if (root / "etc" / "pigeoncoop" / "pigeoncoop.toml").exists():
+    errors.append("Live /etc/pigeoncoop/pigeoncoop.toml must be removed (use .tmpl)")
+if (root / "root" / ".config" / "pigeons").exists():
+    errors.append("/root/.config/pigeons must be removed")
+
+fstab_p = root / "etc" / "fstab"
+if fstab_p.is_file():
+    ft = fstab_p.read_text(encoding="utf-8")
+    for tok in ("PGDATA_NVME", "NFS_VAULT", "/mnt/nvme_pgdata", "/mnt/nfs_vault", "vg_braker"):
+        if tok in ft:
+            errors.append(f"/etc/fstab still references payload storage token: {tok}")
+
+# 7. No RFC1918 LAN CIDRs left in pg_hba.conf or ganesha.conf
+pg_hba = root / "etc" / "postgresql" / "18" / "main" / "pg_hba.conf"
+if pg_hba.is_file():
+    rfc_re = re.compile(r"^\s*host(?:ssl|nossl)?\s+\S+\s+\S+\s+(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)")
+    for ln in pg_hba.read_text(encoding="utf-8").splitlines():
+        if rfc_re.match(ln):
+            errors.append(f"LAN CIDR left in pg_hba.conf: {ln.strip()}")
+
+ganesha = root / "etc" / "ganesha" / "ganesha.conf"
+if ganesha.is_file():
+    if re.search(r"Clients\s*=\s*(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)", ganesha.read_text(encoding="utf-8")):
+        errors.append("LAN CIDR left in /etc/ganesha/ganesha.conf")
+
+# 8. Firstboot unit installed & payload services disabled
+if not (root / "usr" / "local" / "sbin" / "brakerbox-firstboot.sh").is_file():
+    errors.append("Missing /usr/local/sbin/brakerbox-firstboot.sh")
+if not (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / "brakerbox-firstboot.service").is_symlink():
+    errors.append("brakerbox-firstboot.service not enabled in multi-user.target.wants")
+for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.service"):
+    if (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / svc).exists():
+        errors.append(f"Payload service should be disabled in golden image: {svc}")
+
+# 9. Caller-supplied extra forbidden patterns across /etc, /home, /root
+if extra_patterns:
+    for scan_sub in ("etc", "home", "root"):
+        base = root / scan_sub
+        if not base.is_dir():
+            continue
+        for fp in base.rglob("*"):
+            if not fp.is_file() or fp.is_symlink():
+                continue
+            try:
+                raw = fp.read_bytes()
+            except OSError:
+                continue
+            if b"\x00" in raw or len(raw) > 2 * 1024 * 1024:
+                continue
+            txt = raw.decode("utf-8", errors="ignore")
+            for pat in extra_patterns:
+                if pat.search(txt):
+                    errors.append(f"Forbidden pattern '{pat.pattern}' matched in /{fp.relative_to(root)}")
+
+if errors:
+    print("[BRAKERRAK:AUDIT:FAILED]", file=sys.stderr)
+    for err in errors:
+        print(f"  - {err}", file=sys.stderr)
+    sys.exit(1)
+
+print("[BRAKERRAK:AUDIT:OK] All golden image hygiene assertions passed.")
+PY
+}
+
+# ==============================================================================
+# Helper: Identify Root Partition (last ext4 partition) on a loop/block device
+# ==============================================================================
+_find_ext4_root_part() {
+    local dev="$1"
+    local part="" fstype="" found=""
+    while IFS=' ' read -r part fstype; do
+        [[ -n "$part" ]] || continue
+        if [[ "$fstype" == "ext4" ]]; then
+            found="$part"
+        fi
+    done < <(lsblk -nrpo NAME,FSTYPE "$dev" 2>/dev/null | tail -n +2)
+    printf '%s\n' "$found"
+}
+
+_require_linux_root_tools() {
+    if [[ "$(uname -s)" != "Linux" ]]; then
+        log_fatal "Disk/image capture and loopback shrinking require Linux (use --audit-only or --sysprep-dir on macOS)."
+    fi
+    if [[ $EUID -ne 0 ]]; then
+        log_fatal "Loopback image capture and shrinking require root privileges (run with sudo)."
+    fi
+    local tool
+    for tool in losetup sgdisk lsblk blkid e2fsck resize2fs zstd sha256sum python3; do
+        command -v "$tool" >/dev/null 2>&1 || log_fatal "Missing required Linux tool: '${tool}'"
+    done
+}
+
+# ==============================================================================
+# Mode 1: Standalone Read-Only Audit (--audit-only)
+# ==============================================================================
+if [[ -n "$AUDIT_ONLY" ]]; then
+    if [[ -d "$AUDIT_ONLY" ]]; then
+        _audit_rootfs "$AUDIT_ONLY"
+        exit 0
+    elif [[ -f "$AUDIT_ONLY" ]]; then
+        _require_linux_root_tools
+        _loop="$(losetup --find --show -rP "$AUDIT_ONLY")"
+        _IMG_LOOPS+=("$_loop")
+        _rpart="$(_find_ext4_root_part "$_loop")"
+        [[ -n "$_rpart" && -b "$_rpart" ]] || log_fatal "No ext4 root partition found in ${AUDIT_ONLY}"
+        _mnt="$(mktemp -d /tmp/brak-audit.XXXXXX)"
+        _IMG_TMPDIRS+=("$_mnt")
+        mount -o ro,noload "$_rpart" "$_mnt"
+        _IMG_MOUNTS+=("$_mnt")
+        _audit_rootfs "$_mnt"
+        exit 0
+    else
+        log_fatal "--audit-only target does not exist: ${AUDIT_ONLY}"
+    fi
+fi
+
+# ==============================================================================
+# Mode 2: Directory Sysprep + Audit (--sysprep-dir)
+# ==============================================================================
+if [[ -n "$SYSPREP_DIR" ]]; then
+    [[ -d "$SYSPREP_DIR" ]] || log_fatal "--sysprep-dir not found: ${SYSPREP_DIR}"
+    if [[ "$DRY_RUN" == "true" ]]; then
+        log_ok "[DRY-RUN] Would sysprep & audit rootfs directory '${SYSPREP_DIR}' (user=${TARGET_USER}, hostname=${TARGET_HOSTNAME}, sudo=passworded)."
+        exit 0
+    fi
+    _sysprep_rootfs "$SYSPREP_DIR"
+    _audit_rootfs "$SYSPREP_DIR"
+    exit 0
+fi
+
+# ==============================================================================
+# Mode 3 & 4: Full Disk/Image Capture -> Sysprep -> Shrink -> Audit -> Stage
+# ==============================================================================
+if [[ -n "$SOURCE_DEV" ]]; then
+    [[ -b "$SOURCE_DEV" ]] || log_fatal "--source-dev is not a block device: ${SOURCE_DEV}"
+    if [[ "$(uname -s)" == "Linux" ]]; then
+        while IFS= read -r mnt_line; do
+            [[ -n "$mnt_line" ]] || continue
+            log_fatal "Safety Interlock: ${SOURCE_DEV} has active mount '${mnt_line}'. Boot from USB-A so the OS NVMe is 100% unmounted before capture!"
+        done < <(lsblk -nrpo MOUNTPOINTS "$SOURCE_DEV" 2>/dev/null || lsblk -nrpo MOUNTPOINT "$SOURCE_DEV" 2>/dev/null || true)
+    fi
+elif [[ -n "$SOURCE_IMG" ]]; then
+    [[ -f "$SOURCE_IMG" ]] || log_fatal "--source-img not found: ${SOURCE_IMG}"
+fi
+
+log_brak "BrakerRak Golden Image Build Plan:"
+log_brak "  Source       : ${SOURCE_DEV:-$SOURCE_IMG}"
+log_brak "  Staging Dir  : ${OUT_DIR} (local only; never uploaded to GitHub)"
+log_brak "  Output Image : ${IMAGE_NAME}.zst"
+log_brak "  Default User : ${TARGET_USER} (UID 1000, passworded sudo)"
+log_brak "  Hostname     : ${TARGET_HOSTNAME}"
+log_brak "  Headroom/Zst : +${HEADROOM_MIB} MiB ext4 headroom, zstd -${ZSTD_LEVEL}"
+
+if [[ "$DRY_RUN" == "true" ]]; then
+    log_ok "[DRY-RUN] All build-image interlocks passed; zero disks or files modified."
+    exit 0
+fi
+
+_require_linux_root_tools
+install -d -m 0755 "$OUT_DIR"
+WORK_IMG="${OUT_DIR}/.${IMAGE_NAME}.work"
+FINAL_RAW="${OUT_DIR}/${IMAGE_NAME}"
+FINAL_ZST="${FINAL_RAW}.zst"
+rm -f "$WORK_IMG"
+
+if [[ -n "$SOURCE_DEV" ]]; then
+    command -v rsync >/dev/null 2>&1 || log_fatal "Missing 'rsync' (required for compact sparse capture from --source-dev)."
+    command -v mkfs.ext4 >/dev/null 2>&1 || log_fatal "Missing 'mkfs.ext4' (required for compact sparse capture from --source-dev)."
+
+    SRC_ROOT_PART="$(_find_ext4_root_part "$SOURCE_DEV")"
+    [[ -n "$SRC_ROOT_PART" && -b "$SRC_ROOT_PART" ]] || log_fatal "No ext4 root partition found on ${SOURCE_DEV}"
+
+    SRC_MNT="$(mktemp -d /tmp/brak-srcmnt.XXXXXX)"
+    _IMG_TMPDIRS+=("$SRC_MNT")
+    mount -o ro "$SRC_ROOT_PART" "$SRC_MNT"
+    _IMG_MOUNTS+=("$SRC_MNT")
+
+    USED_MIB="$(df -Pm "$SRC_MNT" | awk 'NR==2 {print $3}')"
+    ROOT_UUID="$(blkid -s UUID -o value "$SRC_ROOT_PART")"
+    ROOT_LABEL="$(blkid -s LABEL -o value "$SRC_ROOT_PART" || true)"
+    ROOT_PARTNUM="$(lsblk -no PARTNUM "$SRC_ROOT_PART" | tr -d '[:space:]')"
+    ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$SRC_ROOT_PART" || true)"
+
+    # Inspect start sector of root partition so all prior boot/EFI partitions fit verbatim
+    ROOT_START_SEC="$(cat "/sys/class/block/$(basename "$SRC_ROOT_PART")/start")"
+    PREFIX_MIB=$(( (ROOT_START_SEC * 512 / 1048576) + 16 ))
+    TARGET_IMG_MIB=$(( PREFIX_MIB + USED_MIB + HEADROOM_MIB + 2048 ))
+
+    log_brak "Compact sparse capture: ${USED_MIB} MiB used on ${SRC_ROOT_PART} -> ${TARGET_IMG_MIB} MiB working image..."
+    truncate -s "${TARGET_IMG_MIB}M" "$WORK_IMG"
+
+    # Copy GPT + all pre-root partitions (EFI ESP, boot stubs) verbatim
+    dd if="$SOURCE_DEV" of="$WORK_IMG" bs=512 count="$ROOT_START_SEC" conv=notrunc status=none
+    sgdisk -e "$WORK_IMG" >/dev/null
+    sgdisk -d "$ROOT_PARTNUM" "$WORK_IMG" >/dev/null
+    sgdisk -n "${ROOT_PARTNUM}:${ROOT_START_SEC}:0" -t "${ROOT_PARTNUM}:8300" "$WORK_IMG" >/dev/null
+    if [[ -n "$ROOT_PARTUUID" ]]; then
+        sgdisk -u "${ROOT_PARTNUM}:${ROOT_PARTUUID}" "$WORK_IMG" >/dev/null
+    fi
+
+    DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
+    _IMG_LOOPS+=("$DST_LOOP")
+    DST_ROOT_PART="${DST_LOOP}p${ROOT_PARTNUM}"
+    [[ -b "$DST_ROOT_PART" ]] || log_fatal "Expected loopback root partition missing: ${DST_ROOT_PART}"
+
+    MKFS_ARGS=(-F -U "$ROOT_UUID")
+    [[ -n "$ROOT_LABEL" ]] && MKFS_ARGS+=(-L "$ROOT_LABEL")
+    mkfs.ext4 "${MKFS_ARGS[@]}" "$DST_ROOT_PART" >/dev/null
+
+    DST_MNT="$(mktemp -d /tmp/brak-dstmnt.XXXXXX)"
+    _IMG_TMPDIRS+=("$DST_MNT")
+    mount "$DST_ROOT_PART" "$DST_MNT"
+    _IMG_MOUNTS+=("$DST_MNT")
+
+    log_brak "Syncing rootfs files from ${SRC_ROOT_PART} -> ${DST_ROOT_PART}..."
+    rsync -aHAX --numeric-ids --exclude='/lost+found' "${SRC_MNT}/" "${DST_MNT}/"
+    umount "$SRC_MNT"
+
+    _sysprep_rootfs "$DST_MNT"
+    sync
+    umount "$DST_MNT"
+    losetup -d "$DST_LOOP"
+    _IMG_LOOPS=()
+else
+    log_brak "Cloning ${SOURCE_IMG} -> ${WORK_IMG} (source untouched)..."
+    cp --sparse=auto "$SOURCE_IMG" "$WORK_IMG"
+    DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
+    _IMG_LOOPS+=("$DST_LOOP")
+    DST_ROOT_PART="$(_find_ext4_root_part "$DST_LOOP")"
+    [[ -n "$DST_ROOT_PART" && -b "$DST_ROOT_PART" ]] || log_fatal "No ext4 root partition found in ${WORK_IMG}"
+    DST_MNT="$(mktemp -d /tmp/brak-dstmnt.XXXXXX)"
+    _IMG_TMPDIRS+=("$DST_MNT")
+    mount "$DST_ROOT_PART" "$DST_MNT"
+    _IMG_MOUNTS+=("$DST_MNT")
+    _sysprep_rootfs "$DST_MNT"
+    sync
+    umount "$DST_MNT"
+    losetup -d "$DST_LOOP"
+    _IMG_LOOPS=()
+fi
+
+# Shrink ext4 + GPT partition to minimal footprint + headroom + zerofree
+SHRINK_LOOP="$(losetup --find --show -P "$WORK_IMG")"
+_IMG_LOOPS+=("$SHRINK_LOOP")
+SHRINK_PART="$(_find_ext4_root_part "$SHRINK_LOOP")"
+SHRINK_PARTNUM="$(lsblk -no PARTNUM "$SHRINK_PART" | tr -d '[:space:]')"
+SHRINK_START_SEC="$(cat "/sys/class/block/$(basename "$SHRINK_PART")/start")"
+
+log_brak "Compacting ext4 filesystem on ${SHRINK_PART}..."
+e2fsck -fy "$SHRINK_PART" || true
+resize2fs -M "$SHRINK_PART"
+MIN_BLOCKS="$(dumpe2fs -h "$SHRINK_PART" 2>/dev/null | awk -F: '/^Block count:/ {gsub(/ /,"",$2); print $2}')"
+BLK_SIZE="$(dumpe2fs -h "$SHRINK_PART" 2>/dev/null | awk -F: '/^Block size:/ {gsub(/ /,"",$2); print $2}')"
+TARGET_EXT4_MIB=$(( (MIN_BLOCKS * BLK_SIZE / 1048576) + HEADROOM_MIB ))
+resize2fs "$SHRINK_PART" "${TARGET_EXT4_MIB}M"
+e2fsck -fy "$SHRINK_PART" || true
+
+if command -v zerofree >/dev/null 2>&1; then
+    log_brak "Zeroing free ext4 blocks (zerofree)..."
+    zerofree "$SHRINK_PART"
+fi
+
+# Fail-closed read-only hygiene audit BEFORE compressing
+AUDIT_MNT="$(mktemp -d /tmp/brak-roaudit.XXXXXX)"
+_IMG_TMPDIRS+=("$AUDIT_MNT")
+mount -o ro,noload "$SHRINK_PART" "$AUDIT_MNT"
+_IMG_MOUNTS+=("$AUDIT_MNT")
+_audit_rootfs "$AUDIT_MNT"
+umount "$AUDIT_MNT"
+
+PART_TYPE="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition GUID code:/ {print $4}')"
+PART_GUID="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition unique GUID:/ {print $4}')"
+losetup -d "$SHRINK_LOOP"
+_IMG_LOOPS=()
+
+NEW_PART_SECTORS=$(( (TARGET_EXT4_MIB + 8) * 2048 ))
+NEW_END_SEC=$(( SHRINK_START_SEC + NEW_PART_SECTORS - 1 ))
+NEW_TOTAL_BYTES=$(( (NEW_END_SEC + 64) * 512 ))
+
+sgdisk -d "$SHRINK_PARTNUM" "$WORK_IMG" >/dev/null
+sgdisk -n "${SHRINK_PARTNUM}:${SHRINK_START_SEC}:${NEW_END_SEC}" "$WORK_IMG" >/dev/null
+[[ -n "$PART_TYPE" ]] && sgdisk -t "${SHRINK_PARTNUM}:${PART_TYPE}" "$WORK_IMG" >/dev/null || true
+[[ -n "$PART_GUID" ]] && sgdisk -u "${SHRINK_PARTNUM}:${PART_GUID}" "$WORK_IMG" >/dev/null || true
+truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
+sgdisk -e "$WORK_IMG" >/dev/null
+
+mv -f "$WORK_IMG" "$FINAL_RAW"
+log_ok "Prepared audited raw image: ${FINAL_RAW} ($(( NEW_TOTAL_BYTES / 1048576 )) MiB)"
+
+log_brak "Compressing with zstd -${ZSTD_LEVEL} -T0..."
+zstd "-${ZSTD_LEVEL}" -T0 -f -o "$FINAL_ZST" "$FINAL_RAW"
+ZST_SHA="$(sha256sum "$FINAL_ZST" | awk '{print $1}')"
+printf '%s  %s\n' "$ZST_SHA" "$(basename "$FINAL_ZST")" > "${FINAL_ZST}.sha256"
+ZST_BYTES="$(wc -c < "$FINAL_ZST" | tr -dc '0-9')"
+ZST_MIB=$(( ZST_BYTES / 1048576 ))
+
+if (( ZST_MIB > SPLIT_THRESHOLD_MIB )); then
+    log_warn "${FINAL_ZST} is ${ZST_MIB} MiB (> ${SPLIT_THRESHOLD_MIB} MiB threshold for GitHub's 2.0 GiB release asset cap)."
+    if [[ "$AUTO_SPLIT_7Z" == "true" ]] && command -v 7z >/dev/null 2>&1 && [[ -f "$FINAL_RAW" ]]; then
+        log_brak "Building multi-part 1800 MiB 7z archive for GitHub Releases..."
+        7z a -t7z -mx=7 -v1800m "${FINAL_RAW}.7z" "$FINAL_RAW"
+        for part in "${FINAL_RAW}.7z."*; do
+            sha256sum "$part" > "${part}.sha256"
+        done
+    fi
+fi
+
+if [[ "$KEEP_RAW" != "true" ]]; then
+    rm -f "$FINAL_RAW"
+fi
+
+if [[ -n "${REAL_USER:-}" && "$REAL_USER" != "root" ]]; then
+    chown "${REAL_USER}:${REAL_GRP:-$REAL_USER}" "$OUT_DIR" "$FINAL_ZST" "${FINAL_ZST}.sha256" 2>/dev/null || true
+    [[ -f "$FINAL_RAW" ]] && chown "${REAL_USER}:${REAL_GRP:-$REAL_USER}" "$FINAL_RAW" 2>/dev/null || true
+    for part in "${FINAL_RAW}.7z."*; do
+        [[ -f "$part" ]] && chown "${REAL_USER}:${REAL_GRP:-$REAL_USER}" "$part" 2>/dev/null || true
+    done
+fi
+
+log_ok "Staged locally (NOT pushed to GitHub):"
+printf "  Image   : %s (%s MiB)\n" "$FINAL_ZST" "$ZST_MIB"
+printf "  SHA-256 : %s\n" "$ZST_SHA"
+printf "  Sidecar : %s.sha256\n" "$FINAL_ZST"
+printf "\nLocal test-flash command:\n"
+printf "  brakerrak flash titan-blackdrive nvme <disk> --from-staging --ssh-key auto\n"
+printf "  brakerrak flash titan-blackdrive usb  <disk> --from-staging\n"
+printf "\nOnce validated, pin in src/images/brakerbox/titan-blackdrive/media.json:\n"
+printf '  "sha256": "%s"\n' "$ZST_SHA"

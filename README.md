@@ -44,14 +44,14 @@ Powered by 120 Tensix RISC-V compute tiles (600 RV32 baby harts driving 120 AI c
 
 Flip any supported RISC-V node statelessly between production data brokering, discrete GPU/Blackhole AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, or hot-swappable development & isolated benchmarking via `brakerrak --role <persona> [--tune <profile>]`:
 
-| Role (`--role`) | Default `--tune` | PostgreSQL 18.7 (`io_uring`) | Mosquitto MQTT (`:1883`) | NFSv4 Vault Server (`ganesha` / `kernel`) | CarrierPigeons Role | Purpose |
+| Role (--role) | Default --tune | PostgreSQL 18.7 (io_uring) | Mosquitto MQTT (:1883) | NFSv4 Vault Server (ganesha / kernel) | CarrierPigeons Role | Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **brakerbox** | `data` | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated `lv_nfsvault` Btrfs LV when `WITH_RAID=false`) | `pigeoncoop+pigeoneer` | Prod Data Broker & CTD Vault |
-| **babbagebox** | `ai` *(or `ai:<accel>`)* | Disabled by Default (`--with-pg` opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | `pigcan+pigeoneer` | Prod Heavy AI / Discrete Accelerator Workhorse + PigeonCannon |
-| **billybox** | `ai` *(or `ai:<accel>`)* | Disabled by Default (`--with-pg` opt-in; full Edge NPU memory headroom) | Disabled | Disabled | `pigeoneer` | Prod Edge AI / NPU Inference Node |
-| **thingbox** | `iot` | Disabled (`riscv32`/`sd` target) | Disabled | Disabled | `pigeoneer` | Prod Per-Unit Edge IoT/Sensor Kit |
-| **devbox** | `base` *(hot-swappable across all 8 tunes)* | Disabled on `base`/`ai*`/`iot`; **Auto-Enabled under `--tune data`** on `riscv64` (`--with-pg` opt-in elsewhere) | Disabled by Default (`--with-mqtt` opt-in) | Disabled by Default (`--with-nfs` opt-in) | `pigeoneer` | Unified Hot-Swappable RISC-V Dev, RVDK Release-Build & Isolated Benchmark Node |
-| **mulebox** | `base` *(hot-swappable across all 8 tunes)* | Disabled on `base`/`ai*`/`iot`; **Auto-Enabled under `--tune data`** (`--with-pg` opt-in elsewhere) | Disabled by Default (`--with-mqtt` opt-in) | Disabled by Default (`--with-nfs` opt-in) | `pigeoneer` | Non-RISC-V (`amd64` / `arm64`) Supplemental & Support `DevBox` (Ecosystem Gaps e.g. `.hef` Compilation & Contextual Cross-ISA Baseline Parity Studies) |
+| **brakerbox** | data | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated lv_nfsvault Btrfs LV when WITH_RAID=false) | pigeoncoop+pigeoneer | Prod Data Broker & CTD Vault |
+| **babbagebox** | ai *(or ai:\<accel\>)* | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | pigcan+pigeoneer | Prod Heavy AI / Discrete Accelerator Workhorse + PigeonCannon |
+| **billybox** | ai *(or ai:\<accel\>)* | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | pigeoneer | Prod Edge AI / NPU Inference Node |
+| **thingbox** | iot | Disabled (riscv32/sd target) | Disabled | Disabled | pigeoneer | Prod Per-Unit Edge IoT/Sensor Kit |
+| **devbox** | base *(hot-swappable across all 8 tunes)* | Disabled on base/ai\*/iot; **Auto-Enabled under --tune data** on riscv64 (--with-pg opt-in elsewhere) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default (--with-nfs opt-in) | pigeoneer | Unified Hot-Swappable RISC-V Dev, RVDK Release-Build & Isolated Benchmark Node |
+| **mulebox** | base *(hot-swappable across all 8 tunes)* | Disabled on base/ai\*/iot; **Auto-Enabled under --tune data** (--with-pg opt-in elsewhere) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default (--with-nfs opt-in) | pigeoneer | Non-RISC-V (amd64 / arm64) Supplemental & Support DevBox (Ecosystem Gaps e.g. .hef Compilation & Contextual Cross-ISA Baseline Parity Studies) |
 
 > **Brownfield Alias Compatibility:** Retired `*bench` role names (`brakerbench`, `babbagebench`, `billybench`, `thingbench`, `devbench`) continue to work transparently as deprecated aliases that map to `--role devbox` paired with their corresponding `--tune` profile (`data`, `ai`, `iot`, or `base`) and atomically upgrade `/etc/brakerrak/node.env` on Pass 2.
 
@@ -59,16 +59,16 @@ Flip any supported RISC-V node statelessly between production data brokering, di
 
 Workload-specific tuning (`rvdk deeptune`) runs automatically for all non-`base` profiles (pass `--no-deeptune` to suppress during forge). Qualified `ai:<accel>` profiles enforce a strict **pre-flight fail-fast hardware gate** before mutating `/etc/brakerrak/node.env`:
 
-| `--tune` Profile | `rvdk deeptune` Base | Accelerator Sub-Target | Role Compatibility | Behavior |
+| --tune Profile | rvdk deeptune Base | Accelerator Sub-Target | Role Compatibility | Behavior |
 | :--- | :--- | :--- | :--- | :--- |
-| **`base`** | *(skipped — agnostic OS)* | *(none)* | `devbox`, `mulebox` | Clean, workload-agnostic OS baseline (`devbox` / `mulebox` default). Skips DeepTune, accelerator runtimes, and optional NVMe gating when PG/NFS are off. |
-| **`data`** | `--tune data` | *(none)* | `brakerbox`, `devbox` *(riscv64)*, `mulebox` | PostgreSQL 18.7 `io_uring` + 4Kn storage-focused DeepTune. Auto-enables PostgreSQL on `devbox` (`riscv64`) and `mulebox`; ignores AI accelerators. |
-| **`iot`** | `--tune iot` | *(none)* | `thingbox`, `devbox`, `mulebox` | Flash/sensor-friendly tickless DeepTune; ignores AI accelerators. |
-| **`ai`** | `--tune ai` | *(lazy auto-detect)* | `babbagebox`, `billybox`, `devbox`, `mulebox` | AI OS DeepTune + lazy accelerator detection (`blackhole` -> `hailo` -> `gpu` -> `native`). Warns without aborting forge if no accelerator is seated. |
-| **`ai:blackhole`** | `--tune ai` | `blackhole` | `babbagebox`, `billybox`, `devbox` *(riscv64)*, `mulebox` | Explicit Tenstorrent Blackhole (`0x1e52`) tuning + ORT (`ORT-D1_TENSTORRENT_RUNTIME`). **Fails fast** pre-flight if Blackhole PCIe silicon is absent. |
-| **`ai:hailo`** | `--tune ai` | `hailo` | `babbagebox`, `billybox`, `devbox` *(riscv64)*, `mulebox` | Explicit Hailo-8/8L/10H (`0x1e60`) tuning (`rvdk mods/hailo`) + ORT (`ORT-D1_HAILO_RUNTIME`). **Fails fast** pre-flight if Hailo PCIe NPU is absent. |
-| **`ai:gpu`** | `--tune ai` | `gpu` | `babbagebox`, `billybox`, `devbox` *(riscv64)*, `mulebox` | Explicit discrete PCIe GPU (`0x1002` / `0x10de` / `0x8086` display/3D class) tuning + ORT (`ORT-D1_GPU_RUNTIME`). **Fails fast** pre-flight if no discrete GPU is seated. |
-| **`ai:native`** | `--tune ai` | `native` | `babbagebox`, `billybox`, `devbox`, `mulebox` | Explicit onboard/SoC-integrated NPU or vector engine tuning + ORT (`ORT-03_NATIVE_NPU`, `ORT-D1_NATIVE_NPU_RUNTIME`). **Fails fast** pre-flight on SoCs without native AI acceleration. |
+| **base** | *(skipped — agnostic OS)* | *(none)* | devbox, mulebox | Clean, workload-agnostic OS baseline (devbox / mulebox default). Skips DeepTune, accelerator runtimes, and optional NVMe gating when PG/NFS are off. |
+| **data** | --tune data | *(none)* | brakerbox, devbox *(riscv64)*, mulebox | PostgreSQL 18.7 io_uring + 4Kn storage-focused DeepTune. Auto-enables PostgreSQL on devbox (riscv64) and mulebox; ignores AI accelerators. |
+| **iot** | --tune iot | *(none)* | thingbox, devbox, mulebox | Flash/sensor-friendly tickless DeepTune; ignores AI accelerators. |
+| **ai** | --tune ai | *(lazy auto-detect)* | babbagebox, billybox, devbox, mulebox | AI OS DeepTune + lazy accelerator detection (blackhole -> hailo -> gpu -> native). Warns without aborting forge if no accelerator is seated. |
+| **ai:blackhole** | --tune ai | blackhole | babbagebox, billybox, devbox *(riscv64)*, mulebox | Explicit Tenstorrent Blackhole (0x1e52) tuning + ORT (ORT-D1_TENSTORRENT_RUNTIME). **Fails fast** pre-flight if Blackhole PCIe silicon is absent. |
+| **ai:hailo** | --tune ai | hailo | babbagebox, billybox, devbox *(riscv64)*, mulebox | Explicit Hailo-8/8L/10H (0x1e60) tuning (rvdk mods/hailo) + ORT (ORT-D1_HAILO_RUNTIME). **Fails fast** pre-flight if Hailo PCIe NPU is absent. |
+| **ai:gpu** | --tune ai | gpu | babbagebox, billybox, devbox *(riscv64)*, mulebox | Explicit discrete PCIe GPU (0x1002 / 0x10de / 0x8086 display/3D class) tuning + ORT (ORT-D1_GPU_RUNTIME). **Fails fast** pre-flight if no discrete GPU is seated. |
+| **ai:native** | --tune ai | native | babbagebox, billybox, devbox, mulebox | Explicit onboard/SoC-integrated NPU or vector engine tuning + ORT (ORT-03_NATIVE_NPU, ORT-D1_NATIVE_NPU_RUNTIME). **Fails fast** pre-flight on SoCs without native AI acceleration. |
 
 ### 3. Silicon Targets (`src/soc-drawer/`)
 

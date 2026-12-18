@@ -12,6 +12,8 @@ As living documents, these build docs will continuously be updated to reflect th
 
 ### BrakerBox:
 
+- **[BrakerBox-Titan:BlackDrive](brakerbox/titan/blackdrive/build.md):** High-velocity dual-NVMe Milk-V Titan (`UltraRISC UR-DP1000`, 8× 4-Wide OoO `UR-CP100` @ `2.0 GHz`, `32GB` RAM) edge data broker pairing an onboard M.2 PCIe Gen4 ×4 OS SSD with a dedicated PCIe-adapted `4Kn` Dual-LVM payload SSD (`XFS` + `Btrfs zstd:1`), PostgreSQL 18.7 `io_uring`, tuned NFS-Ganesha 4.3, `PigeonCoop` unified CTD hub (`24k` events/sec zero-drop), PLIC IRQ isolation, and Layer-4 `tc htb + fq_codel` QoS.
+
 - **[BrakerBox-P550:BlackDrive](brakerbox/p550/blackdrive/build.md):** High throughput SiFive HiFive Premier P550 data broker node that boots from onboard eMMC and pairs M.2 NVMe + USB RAID drives using optimized disk formats, PostgreSQL 18.7 `io_uring`, NFS-Ganesha, and MQTT. Powered by CarrierPigeons continuous telemetric documentation mesh & tuned by RVDK (riscv-data-kit), the Premier P550 makes for an exceptionally powerful data engine or state machine at the edge or in the homelab.
 
 - **[BrakerBox-VF2:BlackDrive](brakerbox/vf2/blackdrive/build.md):** At about $100, you'd be foolish to overlook StarFive's VisionFive 2 as a dedicated data systems machine. Despite the four SiFive U74 2-Wide In-Order cores @ 1.5GHz and LPDDR4 memory, the 8GB RAM model booting from SD card and partitioned M.2 NVMe SSD dedicated to PSQL + NFS-Ganesha drive is a scrappy little data workhorse for smaller projects.

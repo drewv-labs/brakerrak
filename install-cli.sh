@@ -299,7 +299,9 @@ chmod +x \
     "${ENGINE_DIR}/forge.sh" \
     "${ENGINE_DIR}/install-cli.sh" \
     "${ENGINE_DIR}"/src/scripts/*.sh \
-    "${ENGINE_DIR}"/src/benchmarks/*.sh 2>/dev/null || true
+    "${ENGINE_DIR}"/src/benchmarks/*.sh \
+    "${ENGINE_DIR}"/src/images/common/*.sh \
+    "${ENGINE_DIR}"/src/tools/*.sh 2>/dev/null || true
 
 # Sync clean-room Python runtime (.venv) when uv + pyproject.toml + uv.lock are present
 UV_BIN=""
@@ -418,6 +420,8 @@ if [[ "$QUIET_MODE" == "false" ]]; then
    sudo brakerrak bench [seed|showdown|analyze] # Run PG18 io_uring torture benchmarks & PyArrow analysis
    sudo brakerrak verify [--use-pkg-cache]  # Run 5-stage convergence & idempotency harness
    sudo brakerrak reset --confirm-destroy   # Roll back NVMe to factory 512e & Day-0 state
+   brakerrak flash [list|<build> ...]       # Flash BrakerRak appliance images via RVDK flasher
+   sudo brakerrak init-payload              # Initialize 4Kn payload NVMe + PG18 + PigeonCoop on flashed image
    brakerrak branch                         # Print short git commit hash of active BrakerRak engine
    sudo brakerrak update [--force]          # Pull latest RVDK + BrakerRak engines from GitHub
 ======================================================================

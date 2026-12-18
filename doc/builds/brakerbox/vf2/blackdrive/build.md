@@ -22,15 +22,15 @@ When provisioned with `--role brakerbox` (`BrakerBox-VF2`), this target also off
 
 | Subsystem | Specification | Notes |
 | :--- | :--- | :--- |
-| **Board / SoC** | StarFive VisionFive 2 (`StarFive JH7110`) | Compact SBC (`100mm × 72mm`), Dual RGMII GbE (`eth0` / `eth1`) |
-| **CPU Complex** | 4x SiFive U74 Cores @ 1.5GHz (+ 1x S7 Monitor Core) | 8-stage, 2-Wide Dual-Issue In-Order (`InO`), `rv64imafdc_zicsr_zifencei_zba_zbb` |
-| **Cache Hierarchy** | 32KB L1I + 32KB L1D / 2MB Shared L2 (`CCACHE`) | Coherent L2 cache controller w/ hardware PMU event counters |
+| **Board / SoC** | StarFive VisionFive 2 (StarFive JH7110) | Compact SBC (100mm × 72mm), Dual RGMII GbE (eth0 / eth1) |
+| **CPU Complex** | 4x SiFive U74 Cores @ 1.5GHz (+ 1x S7 Monitor Core) | 8-stage, 2-Wide Dual-Issue In-Order (InO), rv64imafdc_zicsr_zifencei_zba_zbb |
+| **Cache Hierarchy** | 32KB L1I + 32KB L1D / 2MB Shared L2 (CCACHE) | Coherent L2 cache controller w/ hardware PMU event counters |
 | **System Memory** | 8GB LPDDR4-2800 (4GB variant supported) | 32-bit bus, soldered on PCB (see §3.C memory profiles) |
-| **Boot / Root OS** | 16MB QSPI NOR (`SPL` + `U-Boot`) + microSD / eMMC | Debian Headless (`riscv64`, `multi-user.target` headless strip) |
-| **Tier 0 (Hot NVMe)** | 2TB `WD_BLACK SN750` (`nvme0n1`) | Underside M.2 M-Key (`2280`), PCIe Gen2 x1 (`5.0 GT/s`), native `4096B` (`4Kn`) LBA |
-| **Optional RAID Tiers** | Configurable via `RAID_ARRAYS_JSON` (`--with-raid`) | External USB 3.0 4-Bay JBOD (native kernel `Btrfs RAID 10`, `compress=zstd:3,nofail`) |
-| **Thermal Armor** | `youyeetoo` Passive Finned Aluminum Enclosure | Under-PCB shelf cutouts for direct airflow across underside M.2 NVMe |
-| **Chassis & Cooling** | 1U Vented Honeycomb Shelf (`Slot-A`) + USB-C PD | 5x 40mm front-intake PWM fans controlled via Noctua `NA-FC1` |
+| **Boot / Root OS** | 16MB QSPI NOR (SPL + U-Boot) + microSD / eMMC | Debian Headless (riscv64, multi-user.target headless strip) |
+| **Tier 0 (Hot NVMe)** | 2TB WD_BLACK SN750 (nvme0n1) | Underside M.2 M-Key (2280), PCIe Gen2 x1 (5.0 GT/s), native 4096B (4Kn) LBA |
+| **Optional RAID Tiers** | Configurable via RAID_ARRAYS_JSON (--with-raid) | External USB 3.0 4-Bay JBOD (native kernel Btrfs RAID 10, compress=zstd:3,nofail) |
+| **Thermal Armor** | youyeetoo Passive Finned Aluminum Enclosure | Under-PCB shelf cutouts for direct airflow across underside M.2 NVMe |
+| **Chassis & Cooling** | 1U Vented Honeycomb Shelf (Slot-A) + USB-C PD | 5x 40mm front-intake PWM fans controlled via Noctua NA-FC1 |
 
 ### PCIe 2.0 & VL805 USB 3.0 Bus Topology Note
 The StarFive `JH7110` SoC exposes two independent single-lane **PCIe Gen2 x1 (`5.0 GT/s` / ~450 MB/s)** controllers:

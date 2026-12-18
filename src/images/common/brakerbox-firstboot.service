@@ -1,0 +1,15 @@
+[Unit]
+Description=BrakerBox Appliance First-Boot Provisioner (SSH host keys & rootfs expansion)
+ConditionPathExists=!/var/lib/brakerrak/.firstboot-done
+After=local-fs.target systemd-remount-fs.service
+Before=ssh.service sshd.service network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/brakerbox-firstboot.sh
+RemainAfterExit=yes
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

@@ -24,16 +24,16 @@ The BrakerBox-P550 also offers support for `custom RAID storage tiers`, `Mosquit
 
 | Subsystem | Specification | Notes |
 | :--- | :--- | :--- |
-| **Board / SoC** | SiFive HiFive Premier P550 (`ESWIN EIC7700X`) | Mini-DTX (`203mm × 170mm`), STM32 Out-of-Band BMC |
-| **CPU Complex** | 4x SiFive Performance P550 Cores @ 1.4GHz | 13-stage, 3-Wide OoO, `rv64imafdc_zicsr_zifencei_zba_zbb` |
+| **Board / SoC** | SiFive HiFive Premier P550 (ESWIN EIC7700X) | Mini-DTX (203mm × 170mm), STM32 Out-of-Band BMC |
+| **CPU Complex** | 4x SiFive Performance P550 Cores @ 1.4GHz | 13-stage, 3-Wide OoO, rv64imafdc_zicsr_zifencei_zba_zbb |
 | **Cache Hierarchy** | 32KB L1I + 32KB L1D / 256KB Private L2 / 4MB Shared L3 | SECDED ECC on L3 Cache |
 | **System Memory** | 32GB LPDDR5-6400 | Soldered on SOM |
-| **Boot / Root OS** | 128GB Soldered eMMC (`mmcblk0`) | Ubuntu 24.04 LTS (`multi-user.target` headless strip) |
-| **Tier 0 (Hot NVMe)** | 2TB `WD_BLACK SN850X` (`nvme0n1`) + `be quiet! MC1` Heatsink | PCIe Gen3 x4 (`8.0 GT/s`), formatted to native `4096B` (`4Kn`) LBA |
-| **PCIe Riser Assembly** | StarTech `PEX4M2E1` + Folded Twin-Axial PCIe x4 Ribbon Riser | Anchored to chassis floor via ATX standoff + elastomer isolation bumpers |
-| **Tier 1 (Warm Vault)** | `WarmVault` — SilverStone 4-Bay USB 3.2 Gen 1 JBOD (External Bay 1) | 4x 12TB WD Red Plus CMR (native kernel `Btrfs RAID 10`, `compress=zstd:3,nofail`, `/mnt/warm_vault`) |
-| **Tier 2 (Cold Archive)** | `ColdVault` — SilverStone 4-Bay USB 3.2 Gen 1 JBOD (External Bay 2) | 4x 6TB WD Blue (native kernel `Btrfs RAID 10`, `compress=zstd:3,nofail`, `/mnt/cold_vault`) |
-| **Chassis & Power** | SilverStone `SST-RM100` (1U) + PicoPSU / Internal 12V Brick | 3x 40mm chassis fans controlled via Noctua NA-FC1 |
+| **Boot / Root OS** | 128GB Soldered eMMC (mmcblk0) | Ubuntu 24.04 LTS (multi-user.target headless strip) |
+| **Tier 0 (Hot NVMe)** | 2TB WD_BLACK SN850X (nvme0n1) + be quiet! MC1 Heatsink | PCIe Gen3 x4 (8.0 GT/s), formatted to native 4096B (4Kn) LBA |
+| **PCIe Riser Assembly** | StarTech PEX4M2E1 + Folded Twin-Axial PCIe x4 Ribbon Riser | Anchored to chassis floor via ATX standoff + elastomer isolation bumpers |
+| **Tier 1 (Warm Vault)** | WarmVault — SilverStone 4-Bay USB 3.2 Gen 1 JBOD (External Bay 1) | 4x 12TB WD Red Plus CMR (native kernel Btrfs RAID 10, compress=zstd:3,nofail, /mnt/warm_vault) |
+| **Tier 2 (Cold Archive)** | ColdVault — SilverStone 4-Bay USB 3.2 Gen 1 JBOD (External Bay 2) | 4x 6TB WD Blue (native kernel Btrfs RAID 10, compress=zstd:3,nofail, /mnt/cold_vault) |
+| **Chassis & Power** | SilverStone SST-RM100 (1U) + PicoPSU / Internal 12V Brick | 3x 40mm chassis fans controlled via Noctua NA-FC1 |
 
 ### USB Root Hub Topology Note
 All external USB 3.2 Gen 1 ports on the HF106 carrier board sit behind a single **Synopsys DesignWare USB 3.0 Root Hub (`5000M` / ~450 MB/s shared bandwidth)**. High-concurrency transactional workloads (`PGDATA` and WAL) are strictly pinned to the PCIe Gen3 x4 `WD_BLACK SN850X` (`nvme0n1`), while `WarmVault` and `ColdVault` serve warm/cold tablespaces and bulk archives over the rear teal USB 3.2 Gen 1 ports.
@@ -70,7 +70,7 @@ Factory `WD_BLACK SN850X` drives ship in emulated `512e` (`512`-byte logical sec
 
 Evaluated on a 50-million-row (`11 GB`, `1,351,353` pages) table on a `4Kn`-formatted `WD_BLACK SN850X` (`PCIe Gen3 x4`, `shared_buffers = 8GB` in `~4,352 × 2MB Sv39` HugePages) after cold-cache drop (`drop_caches = 3`):
 
-| Workload & Metric | `sync` | `worker` | `io_uring` | `io_uring` + `O_DIRECT` |
+| Workload & Metric | sync | worker | io_uring | io_uring + O_DIRECT |
 | :--- | :--- | :--- | :--- | :--- |
 | **Seq Scan Wall Time** | 15022 ms | 12776 ms | 13174 ms | — |
 | **Seq Scan Backend I/O Wait** | 4017 ms | 112 ms | 32 ms | — |

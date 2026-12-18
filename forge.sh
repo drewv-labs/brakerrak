@@ -16,6 +16,8 @@
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
 #   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune <profile>] [--force-rebuild-pg] [--noprogbar]
 #   sudo brakerrak reset --confirm-destroy [--keep-pg-cache] [--skip-raid-wipe] [--purge-config]
+#   brakerrak flash <build> <medium> <disk> [options]
+#   sudo brakerrak init-payload [--nvme-dev <dev>] [--subnet <CIDR>] [--hostname <name>]
 #   brakerrak branch
 #   sudo brakerrak update [--force] [--skip-rvdk]
 # ==============================================================================
@@ -57,6 +59,8 @@ Subcommands:
   bench [seed|showdown|analyze]       Run PG18 io_uring torture benchmarks & PyArrow telemetry analysis
   verify [forge-options]              Run end-to-end convergence & Pass-2 idempotency harness
   reset --confirm-destroy [options]   Roll back NVMe to factory 512e & Day-0 state
+  flash [list|<build> <medium> <disk>] Flash BrakerRak appliance images via RVDK host flasher
+  init-payload [options]              Activate 4Kn NVMe Dual-LVM, PG18 & PigeonCoop on flashed image
   branch                              Print the short git commit hash of the active BrakerRak engine
   update [--force] [--skip-rvdk]      Pull latest RVDK + BrakerRak engine from GitHub
   ssh-install [dir] <user@host>       Push local BrakerRak engine over SSH & install CLI on target node
@@ -256,6 +260,34 @@ EOF
                 fi
                 shift
                 exec "$_RVDK_EARLY" cpugov "$@"
+            fi
+            ;;
+        flash)
+            _FLASH_ROOT="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
+            _FLASH_SCRIPT="${_FLASH_ROOT}/src/scripts/flash.sh"
+            if [[ ! -f "$_FLASH_SCRIPT" ]]; then
+                echo "[BRAKERRAK:FATAL] Flash wrapper script not found: ${_FLASH_SCRIPT}" >&2
+                exit 1
+            fi
+            shift
+            exec bash "$_FLASH_SCRIPT" "$@"
+            ;;
+        init-payload)
+            _ip_unpriv="false"
+            for _ipa in "${@:2}"; do
+                case "$_ipa" in
+                    -h|--help|help|-n|--dry-run) _ip_unpriv="true" ;;
+                esac
+            done
+            if [[ "$_ip_unpriv" == "true" ]]; then
+                _IP_ROOT="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
+                _IP_SCRIPT="${_IP_ROOT}/src/images/common/brakerbox-init-payload.sh"
+                if [[ ! -f "$_IP_SCRIPT" ]]; then
+                    echo "[BRAKERRAK:FATAL] Payload initializer script not found: ${_IP_SCRIPT}" >&2
+                    exit 1
+                fi
+                shift
+                exec bash "$_IP_SCRIPT" "$@"
             fi
             ;;
         ssh-install)
@@ -646,7 +678,7 @@ _brak_fetch_and_exec_script() {
 ACTION="forge"
 if [[ $# -gt 0 ]]; then
     case "$1" in
-        forge|deeptune|deep-tune|storage|cpugov|ort|bench|verify|reset|update|self-update)
+        forge|deeptune|deep-tune|storage|cpugov|ort|bench|verify|reset|init-payload|update|self-update)
             ACTION="$1"
             shift
             ;;
@@ -771,7 +803,7 @@ fi
 # Refresh CLI symlinks on forge, if missing, or if pointing into a legacy ~/.brakerrak/engine path
 _cur_bin_target="$(readlink -f /usr/local/bin/brakerrak 2>/dev/null || true)"
 if [[ $EUID -eq 0 ]] && [[ "$ACTION" == "forge" || ! -L /usr/local/bin/brakerrak || "$_cur_bin_target" == */.brakerrak/engine/* ]]; then
-    chmod +x "${LOCAL_ROOT}/forge.sh" "${LOCAL_ROOT}/install-cli.sh" "${LOCAL_ROOT}"/src/scripts/*.sh "${LOCAL_ROOT}"/src/benchmarks/*.sh 2>/dev/null || true
+    chmod +x "${LOCAL_ROOT}/forge.sh" "${LOCAL_ROOT}/install-cli.sh" "${LOCAL_ROOT}"/src/scripts/*.sh "${LOCAL_ROOT}"/src/benchmarks/*.sh "${LOCAL_ROOT}"/src/images/common/*.sh "${LOCAL_ROOT}"/src/tools/*.sh 2>/dev/null || true
     install -d -m 0755 /usr/local/bin
     ln -sf "${LOCAL_ROOT}/forge.sh" /usr/local/bin/brakerrak
     if [[ "$(uname -s)" == "Linux" && -d /usr/bin ]]; then
@@ -1236,6 +1268,9 @@ case "$ACTION" in
         ;;
     reset)
         exec bash "${LOCAL_ROOT}/src/scripts/reset-day0.sh" "$@"
+        ;;
+    init-payload)
+        exec bash "${LOCAL_ROOT}/src/images/common/brakerbox-init-payload.sh" "$@"
         ;;
 esac
 
