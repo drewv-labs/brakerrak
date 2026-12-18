@@ -4,7 +4,7 @@
 
 *Optimized SiFive HiFive Premier P550 Data Broker Build*
 
-<img src="../assets/brakerbox-p550-ai-styled.jpg" alt="BrakerBox-P550" width="600"/>
+<img src="../../../../assets/brakerbox-p550-ai-styled.jpg" alt="BrakerBox-P550" width="600"/>
 
 </div>
 
@@ -111,7 +111,7 @@ sudo brakerrak verify
 
 <div align="center">
 
-<img src="../assets/brakerbox-p550-topdown.jpg" alt="BrakerBox-P550-TopDown" width="600">  
+<img src="../../../../assets/brakerbox-p550-topdown.jpg" alt="BrakerBox-P550-TopDown" width="600">  
 
 </div>
 
