@@ -380,8 +380,8 @@ if [[ -f "$PG_HBA" && "$LAB_SUBNET" != "127.0.0.1/32" ]]; then
     chmod 0640 "$PG_HBA"
 fi
 
-systemctl enable --now postgresql@18-main
-log_ok "Started postgresql@18-main"
+systemctl enable --now postgresql@18-main postgresql.service
+log_ok "Started postgresql@18-main & postgresql.service"
 
 # 5. Configure NFS-Ganesha LAN export & start
 GANESHA_CONF="/etc/ganesha/ganesha.conf"
@@ -401,22 +401,35 @@ fi
 COOP_BIN="/usr/local/bin/pigeoncoop"
 COOP_CONF="/etc/pigeoncoop/pigeoncoop.toml"
 COOP_TMPL="/etc/pigeoncoop/pigeoncoop.toml.tmpl"
+PIGEONS_ROOT_CONF="/root/.config/pigeons/pigeons.toml"
 if [[ -x "$COOP_BIN" ]]; then
     if [[ -f "$COOP_CONF" && "$ROTATE_SECRETS" != "true" ]]; then
         log_skip "PigeonCoop configuration already exists (${COOP_CONF}); pass --rotate-secrets to regenerate."
     else
+        ADMIN_PASS="$(openssl rand -hex 24)"
         INGEST_PASS="$(openssl rand -hex 24)"
         RO_PASS="$(openssl rand -hex 24)"
         MATH_PASS="$(openssl rand -hex 24)"
         MQTT_ADMIN_PASS="$(openssl rand -hex 24)"
         MQTT_EDGE_PASS="$(openssl rand -hex 24)"
 
-        su - postgres -c "psql -v ON_ERROR_STOP=1 -tc \"SELECT 1 FROM pg_database WHERE datname = 'pigeons_ctd'\" | grep -q 1 || createdb pigeons_ctd"
+        su - postgres -c "psql -v ON_ERROR_STOP=1 -c \"DO \\\$\\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pigeoncoop_admin') THEN CREATE ROLE pigeoncoop_admin LOGIN SUPERUSER; END IF; END \\\$\\\$; ALTER ROLE pigeoncoop_admin WITH LOGIN SUPERUSER PASSWORD '${ADMIN_PASS}';\""
+        su - postgres -c "psql -v ON_ERROR_STOP=1 -tc \"SELECT 1 FROM pg_database WHERE datname = 'pigeons_ctd'\" | grep -q 1 || createdb -O pigeoncoop_admin pigeons_ctd"
+        su - postgres -c "psql -v ON_ERROR_STOP=1 -c \"ALTER DATABASE pigeons_ctd OWNER TO pigeoncoop_admin;\""
         su - postgres -c "psql -v ON_ERROR_STOP=1 -d pigeons_ctd -c \"DO \\\$\\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='ctd_ingestor') THEN CREATE ROLE ctd_ingestor LOGIN; END IF; END \\\$\\\$; ALTER ROLE ctd_ingestor WITH PASSWORD '${INGEST_PASS}';\""
         su - postgres -c "psql -v ON_ERROR_STOP=1 -d pigeons_ctd -c \"DO \\\$\\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='pigeoncare_ro') THEN CREATE ROLE pigeoncare_ro LOGIN; END IF; END \\\$\\\$; ALTER ROLE pigeoncare_ro WITH PASSWORD '${RO_PASS}';\""
         su - postgres -c "psql -v ON_ERROR_STOP=1 -d pigeons_ctd -c \"DO \\\$\\\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='usr_pigeonmath') THEN CREATE ROLE usr_pigeonmath LOGIN; END IF; END \\\$\\\$; ALTER ROLE usr_pigeonmath WITH PASSWORD '${MATH_PASS}';\""
 
-        install -d -m 0750 /etc/pigeoncoop
+        COOP_GROUP="root"
+        COOP_MODE="0600"
+        if getent group pigeoncoop >/dev/null 2>&1; then
+            COOP_GROUP="pigeoncoop"
+            COOP_MODE="0640"
+        fi
+        install -d -m 0750 -o root -g "$COOP_GROUP" /etc/pigeoncoop
+        if getent passwd pigeoncoop >/dev/null 2>&1; then
+            install -d -m 0750 -o pigeoncoop -g "$COOP_GROUP" /var/lib/pigeoncoop
+        fi
         if [[ -f "$COOP_TMPL" ]]; then
             python3 - "$COOP_TMPL" "$COOP_CONF" "$MESH_NAME" "$ACTIVE_HOSTNAME" "$INGEST_PASS" "$MQTT_ADMIN_PASS" "$MQTT_EDGE_PASS" <<'PY'
 import pathlib, sys
@@ -478,21 +491,47 @@ allowed_interpreters = ["sh", "bash", "python3"]
 max_timeout_sec      = 300
 EOF
         fi
-        chmod 0600 "$COOP_CONF"
-        chown root:root "$COOP_CONF"
+        chmod "$COOP_MODE" "$COOP_CONF"
+        chown "root:${COOP_GROUP}" "$COOP_CONF"
+
+        install -d -m 0700 /root/.config/pigeons
+        cat > "$PIGEONS_ROOT_CONF" <<EOF
+# Managed by BrakerRak (init-payload) — root-only Pigeons control-plane config
+broker_url            = "tcp://127.0.0.1:1883"
+database_url          = "postgres://pigeoncoop_admin:${ADMIN_PASS}@127.0.0.1:5432/pigeons_ctd"
+readonly_database_url = "postgres://pigeoncare_ro:${RO_PASS}@127.0.0.1:5432/pigeons_ctd"
+math_database_url     = "postgres://usr_pigeonmath:${MATH_PASS}@127.0.0.1:5432/pigeons_ctd"
+operator              = "root"
+
+[mqtt]
+username = "coop_admin"
+password = "${MQTT_ADMIN_PASS}"
+EOF
+        chmod 0600 "$PIGEONS_ROOT_CONF"
+        chown root:root "$PIGEONS_ROOT_CONF"
 
         if command -v pigeons >/dev/null 2>&1; then
-            pigeons coop migrate --config "$COOP_CONF" || true
-            pigeons coop provision-roles --config "$COOP_CONF" \
+            pigeons coop migrate --config "$PIGEONS_ROOT_CONF"
+            pigeons coop provision-roles --config "$PIGEONS_ROOT_CONF" \
                 --ingest-password "$INGEST_PASS" \
                 --readonly-password "$RO_PASS" \
-                --math-password "$MATH_PASS" || true
+                --math-password "$MATH_PASS"
         fi
-        log_ok "Generated fresh PigeonCoop credentials in ${COOP_CONF} (0600)"
+        log_ok "Generated fresh PigeonCoop credentials in ${COOP_CONF} (${COOP_MODE} root:${COOP_GROUP}) & ${PIGEONS_ROOT_CONF} (0600)"
+    fi
+
+    if [[ -f "$COOP_CONF" ]] && getent group pigeoncoop >/dev/null 2>&1; then
+        chown root:pigeoncoop /etc/pigeoncoop "$COOP_CONF"
+        chmod 0750 /etc/pigeoncoop
+        chmod 0640 "$COOP_CONF"
+        if getent passwd pigeoncoop >/dev/null 2>&1; then
+            install -d -m 0750 -o pigeoncoop -g pigeoncoop /var/lib/pigeoncoop
+        fi
     fi
 
     if systemctl list-unit-files pigeoncoop.service >/dev/null 2>&1; then
         systemctl enable --now pigeoncoop.service
+        systemctl restart pigeoncoop.service 2>/dev/null || true
         log_ok "Started pigeoncoop.service"
     fi
 fi

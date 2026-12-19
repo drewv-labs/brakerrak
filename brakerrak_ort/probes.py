@@ -471,6 +471,9 @@ def inspect_postgres_state(probe: SystemProbe) -> dict[str, Any]:
     psql_ver = psql_res.stdout if (psql_res.ok and psql_res.stdout) else "not_installed"
     svc_res = probe.run_cmd(["systemctl", "is-active", "postgresql"])
     service_active = svc_res.stdout.strip() == "active"
+    if not service_active:
+        inst_res = probe.run_cmd(["systemctl", "is-active", "postgresql@18-main"])
+        service_active = inst_res.stdout.strip() == "active"
 
     pg_settings: dict[str, str] = {}
     tablespaces: list[str] = []
