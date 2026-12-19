@@ -31,29 +31,27 @@ Operating as a versatile userspace NFS system, **NFS-Ganesha** is the BrakerRak 
 > Current **Hardware Accelerator Focus Anchors** represent phase 1 development anchors while project matures to ensure performance observations are captured accurately across silicon in a controlled manner with ongoing hardware accelerator support expansion to come.
 
 **[Hailo AI Accelerators](https://hailo.ai/products/ai-accelerators/)**<br>
-The **Hailo-8** (26 TOPS) and **Hailo-8L** (13 TOPS) M.2 NVMe NPU modules provide astounding power per watt making them world-class accelerators for int8 or int4 operations. The *Hailo-10H* is rated at 40 TOPS int4 (20 TOPS int8) with 8gb onboard memory. As such, the *Hailo* *8* and *10* series modules are the NPU Accelerator Focus Anchor.   
+The **Hailo-8** (26 TOPS) and **Hailo-8L** (13 TOPS) M.2 NVMe NPU modules provide astounding power per watt making them solid accelerators for int8 or int4 operations when power and/or temp profiles are constrained. The *Hailo-10H* is rated at 40 TOPS int4 (20 TOPS int8) with 8gb onboard memory. As such, the *Hailo* *8* and *10* series modules are the NPU Accelerator Focus Anchor.   
 
 **[Tenstorrent Blackhole p150 Accelerators](https://tenstorrent.com/hardware/cards)**<br>
-Powered by 120 Tensix RISC-V compute tiles (600 RV32 baby harts driving 120 AI coprocessors) plus 16 coherent SiFive X280 RV64 harts & 32GB GDDR6 onboard memory, **Tenstorrent's Blackhole p150** card will serve as the PCIe GPU Accelerator Focus Anchor. Note: *p150a* (active cooled) units used in development.
+Powered by 120 Tensix RISC-V compute tiles (600 RV32 baby harts driving 120 AI coprocessors) plus 16 coherent SiFive X280 RV64 harts & 32GB GDDR6 onboard memory, **Tenstorrent's Blackhole p150** card will serve as the PCIe ASIC Accelerator Focus Anchor. Note: *p150a* (active cooled) units used in development.
 
 ---
 
 ## Dual-Axis Architecture: Roles x Tunes x Targets
 
-### 1. Canonical Role Personas (`src/roles/` & `/etc/brakerrak/node.env`)
+### 1. Canonical [Role Personas](https://github.com/drewv-labs/brakerrak/blob/main/doc/role-personas-tributes.md) (`src/roles/` & `/etc/brakerrak/node.env`)
 
-Flip any supported RISC-V node statelessly between production data brokering, discrete GPU/Blackhole AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, or hot-swappable development & isolated benchmarking via `brakerrak --role <persona> [--tune <profile>]`:
+Flip any supported RISC-V node statelessly between production data brokering, discrete Blackhole/GPU AI compute, Edge NPU inference, ESP32-P4 edge sensor telemetry, or hot-swappable development & isolated benchmarking via `brakerrak --role <persona> [--tune <profile>]`:
 
 | Role (--role) | Default --tune | PostgreSQL 18.7 (io_uring) | Mosquitto MQTT (:1883) | NFSv4 Vault Server (ganesha / kernel) | CarrierPigeons Role | Purpose |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **brakerbox** | data | Active + Warm/Cold RAID Tablespaces | Enabled (Persisted on 4Kn NVMe) | Exports RAID Vaults (or Dedicated lv_nfsvault Btrfs LV when WITH_RAID=false) | pigeoncoop+pigeoneer | Prod Data Broker & CTD Vault |
-| **babbagebox** | ai *(or ai:\<accel\>)* | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | pigcan+pigeoneer | Prod Heavy AI / Discrete Accelerator Workhorse + PigeonCannon |
-| **billybox** | ai *(or ai:\<accel\>)* | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | pigeoneer | Prod Edge AI / NPU Inference Node |
+| **babbagebox** | ai *(or ai:\<accel\>)* | Disabled by Default (--with-pg opt-in; frees RAM/HugePages for Blackhole/GPU) | Disabled | Disabled | pigeoneer | Prod Heavy AI / Discrete Accelerator Workhorse |
+| **blaisebox** | ai *(or ai:\<accel\>)* | Disabled by Default (--with-pg opt-in; full Edge NPU memory headroom) | Disabled | Disabled | pigeoneer | Prod Edge AI / NPU Inference Node |
 | **thingbox** | iot | Disabled (riscv32/sd target) | Disabled | Disabled | pigeoneer | Prod Per-Unit Edge IoT/Sensor Kit |
 | **devbox** | base *(hot-swappable across all 8 tunes)* | Disabled on base/ai\*/iot; **Auto-Enabled under --tune data** on riscv64 (--with-pg opt-in elsewhere) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default (--with-nfs opt-in) | pigeoneer | Unified Hot-Swappable RISC-V Dev, RVDK Release-Build & Isolated Benchmark Node |
 | **mulebox** | base *(hot-swappable across all 8 tunes)* | Disabled on base/ai\*/iot; **Auto-Enabled under --tune data** (--with-pg opt-in elsewhere) | Disabled by Default (--with-mqtt opt-in) | Disabled by Default (--with-nfs opt-in) | pigeoneer | Non-RISC-V (amd64 / arm64) Supplemental & Support DevBox (Ecosystem Gaps e.g. .hef Compilation & Contextual Cross-ISA Baseline Parity Studies) |
-
-> **Brownfield Alias Compatibility:** Retired `*bench` role names (`brakerbench`, `babbagebench`, `billybench`, `thingbench`, `devbench`) continue to work transparently as deprecated aliases that map to `--role devbox` paired with their corresponding `--tune` profile (`data`, `ai`, `iot`, or `base`) and atomically upgrade `/etc/brakerrak/node.env` on Pass 2.
 
 ### 2. Hierarchical `--tune` Profiles (`RVDK_TUNE_PROFILE`)
 
@@ -64,11 +62,11 @@ Workload-specific tuning (`rvdk deeptune`) runs automatically for all non-`base`
 | **base** | *(skipped — agnostic OS)* | *(none)* | devbox, mulebox | Clean, workload-agnostic OS baseline (devbox / mulebox default). Skips DeepTune, accelerator runtimes, and optional NVMe gating when PG/NFS are off. |
 | **data** | --tune data | *(none)* | brakerbox, devbox *(riscv64)*, mulebox | PostgreSQL 18.7 io_uring + 4Kn storage-focused DeepTune. Auto-enables PostgreSQL on devbox (riscv64) and mulebox; ignores AI accelerators. |
 | **iot** | --tune iot | *(none)* | thingbox, devbox, mulebox | Flash/sensor-friendly tickless DeepTune; ignores AI accelerators. |
-| **ai** | --tune ai | *(lazy auto-detect)* | babbagebox, billybox, devbox, mulebox | AI OS DeepTune + lazy accelerator detection (blackhole -> hailo -> gpu -> native). Warns without aborting forge if no accelerator is seated. |
-| **ai:blackhole** | --tune ai | blackhole | babbagebox, billybox, devbox *(riscv64)*, mulebox | Explicit Tenstorrent Blackhole (0x1e52) tuning + ORT (ORT-D1_TENSTORRENT_RUNTIME). **Fails fast** pre-flight if Blackhole PCIe silicon is absent. |
-| **ai:hailo** | --tune ai | hailo | babbagebox, billybox, devbox *(riscv64)*, mulebox | Explicit Hailo-8/8L/10H (0x1e60) tuning (rvdk mods/hailo) + ORT (ORT-D1_HAILO_RUNTIME). **Fails fast** pre-flight if Hailo PCIe NPU is absent. |
-| **ai:gpu** | --tune ai | gpu | babbagebox, billybox, devbox *(riscv64)*, mulebox | Explicit discrete PCIe GPU (0x1002 / 0x10de / 0x8086 display/3D class) tuning + ORT (ORT-D1_GPU_RUNTIME). **Fails fast** pre-flight if no discrete GPU is seated. |
-| **ai:native** | --tune ai | native | babbagebox, billybox, devbox, mulebox | Explicit onboard/SoC-integrated NPU or vector engine tuning + ORT (ORT-03_NATIVE_NPU, ORT-D1_NATIVE_NPU_RUNTIME). **Fails fast** pre-flight on SoCs without native AI acceleration. |
+| **ai** | --tune ai | *(lazy auto-detect)* | babbagebox, blaisebox, devbox, mulebox | AI OS DeepTune + lazy accelerator detection (blackhole -> hailo -> gpu -> native). Warns without aborting forge if no accelerator is seated. |
+| **ai:blackhole** | --tune ai | blackhole | babbagebox, blaisebox, devbox *(riscv64)*, mulebox | Explicit Tenstorrent Blackhole (0x1e52) tuning + ORT (ORT-D1_TENSTORRENT_RUNTIME). **Fails fast** pre-flight if Blackhole PCIe silicon is absent. |
+| **ai:hailo** | --tune ai | hailo | babbagebox, blaisebox, devbox *(riscv64)*, mulebox | Explicit Hailo-8/8L/10H (0x1e60) tuning (rvdk mods/hailo) + ORT (ORT-D1_HAILO_RUNTIME). **Fails fast** pre-flight if Hailo PCIe NPU is absent. |
+| **ai:gpu** | --tune ai | gpu | babbagebox, blaisebox, devbox *(riscv64)*, mulebox | Explicit discrete PCIe GPU (0x1002 / 0x10de / 0x8086 display/3D class) tuning + ORT (ORT-D1_GPU_RUNTIME). **Fails fast** pre-flight if no discrete GPU is seated. |
+| **ai:native** | --tune ai | native | babbagebox, blaisebox, devbox, mulebox | Explicit onboard/SoC-integrated NPU or vector engine tuning + ORT (ORT-03_NATIVE_NPU, ORT-D1_NATIVE_NPU_RUNTIME). **Fails fast** pre-flight on SoCs without native AI acceleration. |
 
 ### 3. Silicon Targets (`src/soc-drawer/`)
 
@@ -159,9 +157,9 @@ curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role brakerbox
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox --tune data
 
-# Converge BabbageBox / BillyBox / DevBox AI targets (lazy auto-detect or fail-fast explicit accelerator)
+# Converge BabbageBox / BlaiseBox / DevBox AI targets (lazy auto-detect or fail-fast explicit accelerator)
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role babbagebox --tune ai:blackhole
-curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role billybox --tune ai:native
+curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role blaisebox --tune ai:native
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- --role devbox --tune ai:hailo
 
 # Converge a non-RISC-V MuleBox support/parity baseline node (e.g. amd64 .hef builder or Blackhole/GPU parity baseline)
@@ -184,7 +182,7 @@ sudo brakerrak --role devbox --tune ai:blackhole
 sudo brakerrak --role devbox --tune ai:gpu
 sudo brakerrak --role devbox --tune ai:native
 sudo brakerrak --role babbagebox --tune ai:blackhole
-sudo brakerrak --role billybox --tune ai:native
+sudo brakerrak --role blaisebox --tune ai:native
 sudo brakerrak --role mulebox --target amd64
 sudo brakerrak --role mulebox --target amd64 --tune ai:blackhole
 sudo brakerrak --role brakerbox --with-tailscale --ts-ssh

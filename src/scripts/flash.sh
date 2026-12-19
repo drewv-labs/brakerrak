@@ -80,8 +80,8 @@ _normalize_build_slug() {
     local lc=""
     lc="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')"
     case "$lc" in
-        titan-blackdrive|brakerbox-titan-blackdrive|titan:blackdrive|brakerbox-titan:blackdrive|blackdrive-titan|brakerbox/titan-blackdrive)
-            printf 'brakerbox/titan-blackdrive\n'
+        titan-dualdrive|brakerbox-titan-dualdrive|titan:dualdrive|brakerbox-titan:dualdrive|dualdrive-titan|brakerbox/titan-dualdrive)
+            printf 'brakerbox/titan-dualdrive\n'
             ;;
         *)
             printf '%s\n' "$raw"
@@ -97,7 +97,7 @@ Usage:
   brakerrak flash <build> <medium> <disk_number_or_path> [options]
 
 Description:
-  Flash BrakerRak golden appliance images (e.g. BrakerBox-Titan:BlackDrive) to
+  Flash BrakerRak golden appliance images (e.g. BrakerBox-Titan:DualDrive) to
   NVMe or bootable USB media by wrapping RVDK's verified host flasher engine.
 
 BrakerRak Options:
@@ -119,9 +119,9 @@ RVDK Pass-Through Options:
 
 Examples:
   brakerrak flash list
-  brakerrak flash titan-blackdrive nvme /dev/disk4 --from-staging --ssh-key auto
-  brakerrak flash titan-blackdrive usb /dev/disk4 --image ~/brakerrak-releases/brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img.zst
-  brakerrak flash titan-blackdrive nvme /dev/nvme1n1 --allow-non-removable --dry-run
+  brakerrak flash titan-dualdrive nvme /dev/disk4 --from-staging --ssh-key auto
+  brakerrak flash titan-dualdrive usb /dev/disk4 --image ~/brakerrak-releases/brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst
+  brakerrak flash titan-dualdrive nvme /dev/nvme1n1 --allow-non-removable --dry-run
 EOF
 }
 
@@ -198,7 +198,7 @@ PY
         if [[ -f "${staging_dir}/${base_img}.7z.001" ]]; then
             candidate="${staging_dir}/${base_img}.7z.001"
         else
-            log_fatal "Staged image not found: ${candidate} (build it first with src/tools/build-image.sh)."
+            log_fatal "Staged image not found: ${candidate} (build it first with 'sudo brakerrak build-image')."
         fi
     fi
 

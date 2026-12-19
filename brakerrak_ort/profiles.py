@@ -64,6 +64,61 @@ class RoleDefaults:
 
 
 @dataclass(frozen=True)
+class EditionSpec:
+    """Metadata for a BrakerRak Build Edition tune (maps cleanly onto generic RVDK base tunes)."""
+
+    slug: str
+    owner_role: str
+    rvdk_tune: str
+
+
+EDITION_SPECS: dict[str, EditionSpec] = {
+    "blackdrive": EditionSpec(slug="blackdrive", owner_role="brakerbox", rvdk_tune="data"),
+    "dualdrive": EditionSpec(slug="dualdrive", owner_role="brakerbox", rvdk_tune="data"),
+    "blackvault": EditionSpec(slug="blackvault", owner_role="brakerbox", rvdk_tune="data"),
+    "decanic": EditionSpec(slug="decanic", owner_role="brakerbox", rvdk_tune="data"),
+    "inferbase": EditionSpec(slug="inferbase", owner_role="brakerbox", rvdk_tune="data"),
+    "rockdrive": EditionSpec(slug="rockdrive", owner_role="brakerbox", rvdk_tune="data"),
+    "rockvault": EditionSpec(slug="rockvault", owner_role="brakerbox", rvdk_tune="data"),
+    "blackhole": EditionSpec(slug="blackhole", owner_role="babbagebox", rvdk_tune="ai:blackhole"),
+    "hailohive": EditionSpec(slug="hailohive", owner_role="babbagebox", rvdk_tune="ai:hailo"),
+    "hailo8l": EditionSpec(slug="hailo8l", owner_role="blaisebox", rvdk_tune="ai:hailo"),
+    "hailo8": EditionSpec(slug="hailo8", owner_role="blaisebox", rvdk_tune="ai:hailo"),
+    "hailo10h": EditionSpec(slug="hailo10h", owner_role="blaisebox", rvdk_tune="ai:hailo"),
+    "a100": EditionSpec(slug="a100", owner_role="blaisebox", rvdk_tune="ai:native"),
+    "kyx1": EditionSpec(slug="kyx1", owner_role="blaisebox", rvdk_tune="ai:native"),
+    "rockai": EditionSpec(slug="rockai", owner_role="blaisebox", rvdk_tune="ai:native"),
+}
+
+EDITION_ALIASES: dict[str, str] = {
+    "blackdrive": "blackdrive",
+    "singledrive": "blackdrive",
+    "dualdrive": "dualdrive",
+    "blackdrive+": "dualdrive",
+    "blackvault": "blackvault",
+    "decanic": "decanic",
+    "10gbe": "decanic",
+    "inferbase": "inferbase",
+    "rockdrive": "rockdrive",
+    "rockvault": "rockvault",
+    "blackhole": "blackhole",
+    "p150a": "blackhole",
+    "hailohive": "hailohive",
+    "hailo8l": "hailo8l",
+    "hailo-8l": "hailo8l",
+    "hailo8": "hailo8",
+    "hailo-8": "hailo8",
+    "hailo10h": "hailo10h",
+    "hailo-10h": "hailo10h",
+    "hailo10": "hailo10h",
+    "a100": "a100",
+    "kyx1": "kyx1",
+    "ky-x1": "kyx1",
+    "rockai": "rockai",
+}
+
+
+@dataclass(frozen=True)
 class AcceleratorLinkSpec:
     """Expected PCIe link speed (GT/s) and minimum lane width for an accelerator vendor."""
 
@@ -71,7 +126,7 @@ class AcceleratorLinkSpec:
     min_width: int
 
 
-ACCELERATOR_PERSONAS: frozenset[str] = frozenset({"billybox", "babbagebox"})
+ACCELERATOR_PERSONAS: frozenset[str] = frozenset({"blaisebox", "babbagebox"})
 
 ACCELERATOR_IGNORED_PERSONAS: frozenset[str] = frozenset({"brakerbox", "thingbox"})
 
@@ -423,8 +478,8 @@ ROLE_DEFAULTS: dict[str, RoleDefaults] = {
         enable_nfs_server=False,
         default_tune="ai",
     ),
-    "billybox": RoleDefaults(
-        stem="billybox",
+    "blaisebox": RoleDefaults(
+        stem="blaisebox",
         enable_postgres=False,
         enable_mqtt_broker=False,
         enable_nfs_server=False,
@@ -466,10 +521,10 @@ ROLE_ALIASES: dict[str, str] = {
     "babbox": "babbagebox",
     "bab": "babbagebox",
     "gpuprod": "babbagebox",
-    "billybox": "billybox",
-    "blybox": "billybox",
-    "byx": "billybox",
-    "npuprod": "billybox",
+    "blaisebox": "blaisebox",
+    "blabox": "blaisebox",
+    "bla": "blaisebox",
+    "npuprod": "blaisebox",
     "thingbox": "thingbox",
     "thgbox": "thingbox",
     "tbx": "thingbox",
@@ -493,9 +548,6 @@ ROLE_ALIASES: dict[str, str] = {
     "babbnch": "devbox",
     "bah": "devbox",
     "gpubench": "devbox",
-    "billybench": "devbox",
-    "blybnch": "devbox",
-    "byh": "devbox",
     "npubench": "devbox",
     "mlbench": "devbox",
     "thingbench": "devbox",
@@ -515,9 +567,6 @@ LEGACY_ROLE_DEFAULT_TUNES: dict[str, str] = {
     "babbnch": "ai",
     "bah": "ai",
     "gpubench": "ai",
-    "billybench": "ai",
-    "blybnch": "ai",
-    "byh": "ai",
     "npubench": "ai",
     "mlbench": "ai",
     "thingbench": "iot",
@@ -735,6 +784,22 @@ def normalize_tune(raw_tune: str | None) -> str | None:
         return None
     cleaned = raw_tune.strip().lower()
     return TUNE_ALIASES.get(cleaned)
+
+
+def normalize_edition_tune(raw_tune: str | None) -> str | None:
+    """Normalize a BrakerRak Edition tune token/alias to its canonical edition slug, or None."""
+    if not raw_tune:
+        return None
+    cleaned = raw_tune.strip().lower()
+    return EDITION_ALIASES.get(cleaned)
+
+
+def edition_to_rvdk_tune(raw_edition: str | None) -> str | None:
+    """Map a BrakerRak Edition slug to its underlying canonical RVDK tune profile, or None."""
+    canon = normalize_edition_tune(raw_edition)
+    if canon is None:
+        return None
+    return EDITION_SPECS[canon].rvdk_tune
 
 
 def split_tune_profile(raw_tune: str | None) -> tuple[str | None, str | None]:

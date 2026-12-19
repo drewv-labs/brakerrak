@@ -7,13 +7,13 @@
 # appliance image and stages it locally in ~/brakerrak-releases/ (never pushes
 # or uploads to GitHub).
 #
-# Supported Modes:
+# Supported Modes (via `brakerrak build-image ...` or direct execution):
 #   1. Capture from an UNMOUNTED OS block device (e.g. Titan booted from USB-A):
-#        sudo src/tools/build-image.sh --source-dev /dev/nvme1n1
+#        sudo brakerrak build-image --source-dev /dev/nvme1n1
 #   2. Sysprep & shrink an existing raw .img file (copies first; source untouched):
-#        sudo src/tools/build-image.sh --source-img ./raw-os.img
+#        sudo brakerrak build-image --source-img ./raw-os.img
 #   3. Standalone read-only hygiene audit of a rootfs directory or .img file:
-#        src/tools/build-image.sh --audit-only /path/to/rootfs_or_img
+#        brakerrak build-image --audit-only /path/to/rootfs_or_img
 # ==============================================================================
 
 set -Eeuo pipefail
@@ -47,10 +47,10 @@ brak_resolve_user
 usage() {
     cat <<'EOF'
 Usage:
-  sudo src/tools/build-image.sh --source-dev <unmounted_dev> [options]
-  sudo src/tools/build-image.sh --source-img <raw_image.img> [options]
-  src/tools/build-image.sh --audit-only <rootfs_dir_or_img> [--extra-forbidden <regex>]
-  src/tools/build-image.sh --sysprep-dir <rootfs_dir> [options]
+  sudo brakerrak build-image --source-dev <unmounted_dev> [options]
+  sudo brakerrak build-image --source-img <raw_image.img> [options]
+  brakerrak build-image --audit-only <rootfs_dir_or_img> [--extra-forbidden <regex>]
+  brakerrak build-image --sysprep-dir <rootfs_dir> [options]
 
 Description:
   Captures, syspreps (scrubs personal state, machine-id, SSH host keys, lab
@@ -64,8 +64,10 @@ Options:
       --sysprep-dir <dir>         Run sysprep + audit directly against a staged rootfs directory
       --audit-only <dir_or_img>   Run fail-closed read-only hygiene audit and exit
       --out-dir <dir>             Local release staging directory (default: ~/brakerrak-releases)
+      --work-dir <dir>            Scratch working directory for raw .img assembly
+                                  (default: auto tmpfs RAM disk when >=6 GiB RAM spare, else --out-dir)
       --image-name <file.img>     Output raw image filename
-                                  (default: brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img)
+                                  (default: brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img)
       --user <name>               Default appliance POSIX user at UID/GID 1000 (default: braker)
       --password <pass>           Default password for --user (default: raktime!)
       --password-file <path>      Read default password from first line of file
@@ -86,7 +88,8 @@ SOURCE_IMG=""
 SYSPREP_DIR=""
 AUDIT_ONLY=""
 OUT_DIR="${BRAKERRAK_STAGING_DIR:-${REAL_HOME}/brakerrak-releases}"
-IMAGE_NAME="brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img"
+WORK_DIR=""
+IMAGE_NAME="brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img"
 TARGET_USER="braker"
 TARGET_PASS="raktime!"
 PASSWORD_FILE=""
@@ -98,6 +101,11 @@ AUTO_SPLIT_7Z="false"
 KEEP_RAW="false"
 DRY_RUN="false"
 EXTRA_FORBIDDEN=()
+
+if [[ $# -eq 0 ]]; then
+    usage
+    exit 0
+fi
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -144,6 +152,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         --out-dir=*)
             OUT_DIR="${1#*=}"
+            shift
+            ;;
+        --work-dir)
+            [[ -z "${2:-}" || "${2:-}" == -* ]] && log_fatal "Option '--work-dir' requires a directory path."
+            WORK_DIR="$2"
+            shift 2
+            ;;
+        --work-dir=*)
+            WORK_DIR="${1#*=}"
             shift
             ;;
         --image-name)
@@ -239,7 +256,7 @@ while [[ $# -gt 0 ]]; do
             DRY_RUN="true"
             shift
             ;;
-        -h|--help)
+        -h|--help|help)
             usage
             exit 0
             ;;
@@ -276,10 +293,12 @@ fi
 FIRSTBOOT_SH="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.sh"
 FIRSTBOOT_SVC="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.service"
 
-# Track temporary mounts/loops for deterministic EXIT/INT/TERM cleanup
+# Track temporary mounts/loops/work-tmpfs for deterministic EXIT/INT/TERM cleanup
 _IMG_TMPDIRS=()
 _IMG_MOUNTS=()
 _IMG_LOOPS=()
+_IMG_WORK_TMPFS=""
+_IMG_WORK_FILE=""
 
 _img_cleanup() {
     local i
@@ -298,6 +317,19 @@ _img_cleanup() {
         fi
     done
     _IMG_LOOPS=()
+
+    if [[ -n "${_IMG_WORK_FILE:-}" && -f "${_IMG_WORK_FILE}" ]]; then
+        rm -f "${_IMG_WORK_FILE}" 2>/dev/null || true
+        _IMG_WORK_FILE=""
+    fi
+
+    if [[ -n "${_IMG_WORK_TMPFS:-}" ]]; then
+        if mountpoint -q "${_IMG_WORK_TMPFS}" 2>/dev/null; then
+            umount "${_IMG_WORK_TMPFS}" 2>/dev/null || umount -l "${_IMG_WORK_TMPFS}" 2>/dev/null || true
+        fi
+        rmdir "${_IMG_WORK_TMPFS}" 2>/dev/null || true
+        _IMG_WORK_TMPFS=""
+    fi
 
     for (( i=${#_IMG_TMPDIRS[@]}-1; i>=0; i-- )); do
         local td="${_IMG_TMPDIRS[$i]}"
@@ -485,6 +517,21 @@ if sudoers_d.is_dir():
             sf.unlink(missing_ok=True)
 PY
 
+    # Remove shadow/passwd/group/gshadow/subuid/subgid backup files & scrub subuid/subgid
+    rm -f \
+        "${root_dir}/etc/passwd-" \
+        "${root_dir}/etc/shadow-" \
+        "${root_dir}/etc/group-" \
+        "${root_dir}/etc/gshadow-" \
+        "${root_dir}/etc/subuid-" \
+        "${root_dir}/etc/subgid-"
+    if [[ -f "${root_dir}/etc/subuid" ]]; then
+        printf '%s:100000:65536\n' "$TARGET_USER" > "${root_dir}/etc/subuid"
+    fi
+    if [[ -f "${root_dir}/etc/subgid" ]]; then
+        printf '%s:100000:65536\n' "$TARGET_USER" > "${root_dir}/etc/subgid"
+    fi
+
     # 2. Hostname & /etc/hosts normalization
     printf '%s\n' "$TARGET_HOSTNAME" > "${root_dir}/etc/hostname"
     if [[ -f "${root_dir}/etc/hosts" ]]; then
@@ -507,7 +554,7 @@ p.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
     fi
 
-    # 3. Scrub /etc/brakerrak/node.env (keep role/tune, clear lab-specific values)
+    # 3. Scrub /etc/brakerrak/node.env (keep role/tune, clear lab-specific values & fix group ownership)
     if [[ -f "${root_dir}/etc/brakerrak/node.env" ]]; then
         python3 - "${root_dir}/etc/brakerrak/node.env" "$TARGET_HOSTNAME" "$TARGET_USER" <<'PY'
 import pathlib, re, sys
@@ -536,6 +583,71 @@ for k, v in updates.items():
         out.append(f'{k}="{v}"')
 p.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
+        if [[ $EUID -eq 0 ]]; then
+            chown 0:1000 "${root_dir}/etc/brakerrak/node.env" 2>/dev/null || true
+        fi
+        chmod 0640 "${root_dir}/etc/brakerrak/node.env" 2>/dev/null || true
+    fi
+
+    # 3b. Normalize DualDrive drop-in filenames (preserving exact numeric uid/gid/mode) & sync latest brakerrak engine
+    if [[ "$IMAGE_NAME" == *dualdrive* ]]; then
+        python3 - "$root_dir" <<'PY'
+import os, pathlib, sys
+
+root = pathlib.Path(sys.argv[1])
+renames = [
+    (
+        root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-blackdrive.conf",
+        root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-dualdrive.conf",
+    ),
+    (
+        root / "etc/sysctl.d/96-brakerbox-titan-blackdrive.conf",
+        root / "etc/sysctl.d/96-brakerbox-titan-dualdrive.conf",
+    ),
+]
+for src, dst in renames:
+    if src.is_file():
+        st = src.stat()
+        txt = src.read_text(encoding="utf-8").replace(
+            "BrakerBox-Titan:BlackDrive", "BrakerBox-Titan:DualDrive"
+        )
+        dst.write_text(txt, encoding="utf-8")
+        os.chmod(dst, st.st_mode & 0o7777)
+        if os.geteuid() == 0:
+            os.chown(dst, st.st_uid, st.st_gid)
+        src.unlink(missing_ok=True)
+
+ganesha = root / "etc/ganesha/ganesha.conf"
+if ganesha.is_file():
+    st = ganesha.stat()
+    txt = ganesha.read_text(encoding="utf-8").replace(
+        "BrakerBox-Titan:BlackDrive", "BrakerBox-Titan:DualDrive"
+    )
+    ganesha.write_text(txt, encoding="utf-8")
+    os.chmod(ganesha, st.st_mode & 0o7777)
+    if os.geteuid() == 0:
+        os.chown(ganesha, st.st_uid, st.st_gid)
+PY
+    fi
+
+    if [[ -n "$_REPO_ROOT" && -d "${root_dir}/usr/local/share/brakerrak/engine" && -f "${_REPO_ROOT}/forge.sh" ]]; then
+        if command -v rsync >/dev/null 2>&1; then
+            rsync -a --delete \
+                --exclude='.git' --exclude='.venv' --exclude='__pycache__' \
+                --exclude='.pytest_cache' --exclude='.mypy_cache' --exclude='.ruff_cache' \
+                --exclude='doc' --exclude='tests' --exclude='.DS_Store' \
+                "${_REPO_ROOT}/" "${root_dir}/usr/local/share/brakerrak/engine/"
+            chmod +x \
+                "${root_dir}/usr/local/share/brakerrak/engine/forge.sh" \
+                "${root_dir}/usr/local/share/brakerrak/engine/install-cli.sh" \
+                "${root_dir}/usr/local/share/brakerrak/engine"/src/scripts/*.sh \
+                "${root_dir}/usr/local/share/brakerrak/engine"/src/benchmarks/*.sh \
+                "${root_dir}/usr/local/share/brakerrak/engine"/src/images/common/*.sh \
+                "${root_dir}/usr/local/share/brakerrak/engine"/src/tools/*.sh 2>/dev/null || true
+            if [[ $EUID -eq 0 ]]; then
+                chown -R 0:0 "${root_dir}/usr/local/share/brakerrak/engine" 2>/dev/null || true
+            fi
+        fi
     fi
 
     # 4. Scrub LAN CIDRs from PostgreSQL pg_hba.conf and NFS-Ganesha ganesha.conf
@@ -576,7 +688,7 @@ PY
         cat > "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl" <<'EOF'
 mesh_name      = "__MESH_NAME__"
 node_id        = "__NODE_ID__"
-tags           = ["coop", "databroker", "riscv64", "blackdrive"]
+tags           = ["coop", "databroker", "riscv64", "dualdrive"]
 self_observe   = true
 poll_interval  = "5s"
 spool_capacity = 10000
@@ -653,11 +765,17 @@ PY
     fi
     rm -f "${root_dir}/var/lib/brakerrak/.firstboot-done"
 
-    # 9. Reset machine identity, SSH host keys, root secrets, logs & caches (keep RVDK PGDG .deb cache)
+    # 9. Reset machine identity, SSH host keys, RVDK flash SSH drop-ins, cloud-init, LVM archives, logs & caches
     : > "${root_dir}/etc/machine-id"
     chmod 0444 "${root_dir}/etc/machine-id" 2>/dev/null || chmod 0644 "${root_dir}/etc/machine-id"
     rm -f "${root_dir}/var/lib/dbus/machine-id"
     rm -f "${root_dir}/etc/ssh"/ssh_host_*
+    rm -f "${root_dir}/etc/ssh/sshd_config.d/00-rvdk-flash-keyonly.conf"
+    rm -f "${root_dir}/etc/cloud/cloud.cfg.d/99-rvdk-ssh.cfg"
+    if [[ -d "${root_dir}/etc/cloud" ]]; then
+        : > "${root_dir}/etc/cloud/cloud-init.disabled"
+    fi
+    rm -rf "${root_dir}/etc/lvm/archive"/* "${root_dir}/etc/lvm/backup"/*
     rm -f "${root_dir}/root/.ssh/authorized_keys" "${root_dir}/root/.bash_history"
     rm -rf "${root_dir}/root/.config/pigeons" "${root_dir}/root/.brakerrak"
     rm -rf "${root_dir}/var/lib/systemd/random-seed"
@@ -696,11 +814,30 @@ elif mid.stat().st_size != 0:
 if (root / "var" / "lib" / "dbus" / "machine-id").exists():
     errors.append("/var/lib/dbus/machine-id must be removed")
 
-# 2. No SSH host keys
+# 2. No SSH host keys or stale RVDK flash SSH/cloud-init drop-ins
 ssh_dir = root / "etc" / "ssh"
 if ssh_dir.is_dir():
     for hk in sorted(ssh_dir.glob("ssh_host_*")):
         errors.append(f"SSH host key left in image: /etc/ssh/{hk.name}")
+    if (ssh_dir / "sshd_config.d" / "00-rvdk-flash-keyonly.conf").exists():
+        errors.append("Stale /etc/ssh/sshd_config.d/00-rvdk-flash-keyonly.conf blocks default password login")
+
+cloud_cfg_d = root / "etc" / "cloud" / "cloud.cfg.d"
+if cloud_cfg_d.is_dir():
+    if (cloud_cfg_d / "99-rvdk-ssh.cfg").exists():
+        errors.append("Stale /etc/cloud/cloud.cfg.d/99-rvdk-ssh.cfg leaks pre-seeded SSH key")
+    for cf in sorted(cloud_cfg_d.glob("*.cfg")):
+        if cf.is_file() and re.search(r"ssh-(?:ed25519|rsa)|ecdsa-sha2-", cf.read_text(encoding="utf-8", errors="ignore")):
+            errors.append(f"SSH public key found in /etc/cloud/cloud.cfg.d/{cf.name}")
+
+for bak_name in ("passwd-", "shadow-", "group-", "gshadow-", "subuid-", "subgid-"):
+    if (root / "etc" / bak_name).exists():
+        errors.append(f"Stale account backup file present: /etc/{bak_name}")
+
+for lvm_sub in ("archive", "backup"):
+    lvm_dir = root / "etc" / "lvm" / lvm_sub
+    if lvm_dir.is_dir() and any(lvm_dir.iterdir()):
+        errors.append(f"Stale LVM metadata files present in /etc/lvm/{lvm_sub}")
 
 # 3. No authorized_keys or personal credential files
 for ak in (root / "root" / ".ssh" / "authorized_keys",):
@@ -818,7 +955,7 @@ for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.ser
     if (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / svc).exists():
         errors.append(f"Payload service should be disabled in golden image: {svc}")
 
-# 9. Caller-supplied extra forbidden patterns across /etc, /home, /root
+# 9. Caller-supplied extra forbidden patterns across /etc, /home, /root (skipping public CA bundles)
 if extra_patterns:
     for scan_sub in ("etc", "home", "root"):
         base = root / scan_sub
@@ -826,6 +963,9 @@ if extra_patterns:
             continue
         for fp in base.rglob("*"):
             if not fp.is_file() or fp.is_symlink():
+                continue
+            rel_s = fp.relative_to(root).as_posix()
+            if rel_s.startswith("etc/ssl/certs/") or rel_s.startswith("etc/ca-certificates"):
                 continue
             try:
                 raw = fp.read_bytes()
@@ -836,7 +976,7 @@ if extra_patterns:
             txt = raw.decode("utf-8", errors="ignore")
             for pat in extra_patterns:
                 if pat.search(txt):
-                    errors.append(f"Forbidden pattern '{pat.pattern}' matched in /{fp.relative_to(root)}")
+                    errors.append(f"Forbidden pattern '{pat.pattern}' matched in /{rel_s}")
 
 if errors:
     print("[BRAKERRAK:AUDIT:FAILED]", file=sys.stderr)
@@ -849,7 +989,7 @@ PY
 }
 
 # ==============================================================================
-# Helper: Identify Root Partition (last ext4 partition) on a loop/block device
+# Helpers: Portable Partition Introspection & Safe e2fsck (util-linux 2.39+ safe)
 # ==============================================================================
 _find_ext4_root_part() {
     local dev="$1"
@@ -861,6 +1001,58 @@ _find_ext4_root_part() {
         fi
     done < <(lsblk -nrpo NAME,FSTYPE "$dev" 2>/dev/null | tail -n +2)
     printf '%s\n' "$found"
+}
+
+_block_partnum() {
+    local part_dev="$1"
+    local base="" pnum=""
+    base="$(basename "$part_dev")"
+    if [[ -r "/sys/class/block/${base}/partition" ]]; then
+        pnum="$(tr -dc '0-9' < "/sys/class/block/${base}/partition" 2>/dev/null || true)"
+    fi
+    if [[ -z "$pnum" ]]; then
+        if [[ "$part_dev" =~ p([0-9]+)$ ]]; then
+            pnum="${BASH_REMATCH[1]}"
+        elif [[ "$part_dev" =~ ([0-9]+)$ ]]; then
+            pnum="${BASH_REMATCH[1]}"
+        fi
+    fi
+    [[ "$pnum" =~ ^[0-9]+$ ]] || log_fatal "Could not determine partition number for ${part_dev}."
+    printf '%s\n' "$pnum"
+}
+
+_block_start_sector() {
+    local part_dev="$1"
+    local base="" start=""
+    base="$(basename "$part_dev")"
+    if [[ -r "/sys/class/block/${base}/start" ]]; then
+        start="$(tr -dc '0-9' < "/sys/class/block/${base}/start" 2>/dev/null || true)"
+    fi
+    [[ "$start" =~ ^[0-9]+$ ]] || log_fatal "Could not determine start sector for ${part_dev}."
+    printf '%s\n' "$start"
+}
+
+_wait_for_block_node() {
+    local dev="$1"
+    local attempt=0
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm settle 2>/dev/null || true
+    fi
+    while [[ ! -b "$dev" && $attempt -lt 25 ]]; do
+        sleep 0.2
+        attempt=$(( attempt + 1 ))
+    done
+    [[ -b "$dev" ]] || log_fatal "Expected partition block device did not materialize: ${dev}"
+}
+
+_safe_e2fsck() {
+    local dev="$1"
+    local rc=0
+    e2fsck -fy "$dev" || rc=$?
+    # e2fsck exit 0 (clean) or 1 (errors corrected) are both success
+    if (( rc > 1 )); then
+        log_fatal "e2fsck failed with exit code ${rc} on ${dev}."
+    fi
 }
 
 _require_linux_root_tools() {
@@ -942,12 +1134,37 @@ if [[ "$DRY_RUN" == "true" ]]; then
     exit 0
 fi
 
+_setup_work_img() {
+    local need_mib="$1"
+    local work_root=""
+    if [[ -n "$WORK_DIR" ]]; then
+        work_root="${WORK_DIR/#\~/$REAL_HOME}"
+        install -d -m 0755 "$work_root"
+    else
+        local mem_avail_mib=0
+        if [[ -r /proc/meminfo ]]; then
+            mem_avail_mib="$(awk '/^MemAvailable:/ {printf "%d", $2/1024; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+        fi
+        # Use a private RAM tmpfs when >= 6 GiB headroom stays free (avoids slow USB-flash random I/O)
+        if (( mem_avail_mib >= need_mib + 6144 )); then
+            _IMG_WORK_TMPFS="$(mktemp -d /tmp/brak-workfs.XXXXXX)"
+            mount -t tmpfs -o "size=$(( need_mib + 512 ))M,mode=0700" tmpfs "$_IMG_WORK_TMPFS"
+            work_root="$_IMG_WORK_TMPFS"
+            log_brak "Allocated RAM tmpfs scratch (${need_mib} MiB needed, ${mem_avail_mib} MiB RAM available) -> ${work_root}"
+        else
+            work_root="$OUT_DIR"
+        fi
+    fi
+    WORK_IMG="${work_root}/.${IMAGE_NAME}.work"
+    _IMG_WORK_FILE="$WORK_IMG"
+    rm -f "$WORK_IMG"
+}
+
 _require_linux_root_tools
 install -d -m 0755 "$OUT_DIR"
-WORK_IMG="${OUT_DIR}/.${IMAGE_NAME}.work"
 FINAL_RAW="${OUT_DIR}/${IMAGE_NAME}"
 FINAL_ZST="${FINAL_RAW}.zst"
-rm -f "$WORK_IMG"
+WORK_IMG=""
 
 if [[ -n "$SOURCE_DEV" ]]; then
     command -v rsync >/dev/null 2>&1 || log_fatal "Missing 'rsync' (required for compact sparse capture from --source-dev)."
@@ -964,30 +1181,33 @@ if [[ -n "$SOURCE_DEV" ]]; then
     USED_MIB="$(df -Pm "$SRC_MNT" | awk 'NR==2 {print $3}')"
     ROOT_UUID="$(blkid -s UUID -o value "$SRC_ROOT_PART")"
     ROOT_LABEL="$(blkid -s LABEL -o value "$SRC_ROOT_PART" || true)"
-    ROOT_PARTNUM="$(lsblk -no PARTNUM "$SRC_ROOT_PART" | tr -d '[:space:]')"
+    ROOT_PARTNUM="$(_block_partnum "$SRC_ROOT_PART")"
     ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$SRC_ROOT_PART" || true)"
+    ROOT_PARTNAME="$(sgdisk -i "$ROOT_PARTNUM" "$SOURCE_DEV" 2>/dev/null | sed -n "s/^Partition name: '\\(.*\\)'\$/\\1/p" | head -n 1 || true)"
 
     # Inspect start sector of root partition so all prior boot/EFI partitions fit verbatim
-    ROOT_START_SEC="$(cat "/sys/class/block/$(basename "$SRC_ROOT_PART")/start")"
+    ROOT_START_SEC="$(_block_start_sector "$SRC_ROOT_PART")"
     PREFIX_MIB=$(( (ROOT_START_SEC * 512 / 1048576) + 16 ))
     TARGET_IMG_MIB=$(( PREFIX_MIB + USED_MIB + HEADROOM_MIB + 2048 ))
+
+    _setup_work_img "$TARGET_IMG_MIB"
 
     log_brak "Compact sparse capture: ${USED_MIB} MiB used on ${SRC_ROOT_PART} -> ${TARGET_IMG_MIB} MiB working image..."
     truncate -s "${TARGET_IMG_MIB}M" "$WORK_IMG"
 
-    # Copy GPT + all pre-root partitions (EFI ESP, boot stubs) verbatim
+    # Copy GPT + all pre-root partitions (EFI ESP, CIDATA, boot stubs) verbatim
     dd if="$SOURCE_DEV" of="$WORK_IMG" bs=512 count="$ROOT_START_SEC" conv=notrunc status=none
-    sgdisk -e "$WORK_IMG" >/dev/null
-    sgdisk -d "$ROOT_PARTNUM" "$WORK_IMG" >/dev/null
-    sgdisk -n "${ROOT_PARTNUM}:${ROOT_START_SEC}:0" -t "${ROOT_PARTNUM}:8300" "$WORK_IMG" >/dev/null
-    if [[ -n "$ROOT_PARTUUID" ]]; then
-        sgdisk -u "${ROOT_PARTNUM}:${ROOT_PARTUUID}" "$WORK_IMG" >/dev/null
-    fi
+    # Relocate backup GPT header to compact image tail AND replace oversized root partition in one sgdisk call
+    SGDISK_CAP_ARGS=(-e -d "$ROOT_PARTNUM" -n "${ROOT_PARTNUM}:${ROOT_START_SEC}:0" -t "${ROOT_PARTNUM}:8300")
+    [[ -n "$ROOT_PARTUUID" ]] && SGDISK_CAP_ARGS+=(-u "${ROOT_PARTNUM}:${ROOT_PARTUUID}")
+    [[ -n "$ROOT_PARTNAME" ]] && SGDISK_CAP_ARGS+=(-c "${ROOT_PARTNUM}:${ROOT_PARTNAME}")
+    sgdisk "${SGDISK_CAP_ARGS[@]}" "$WORK_IMG" >/dev/null 2>&1
+    sgdisk -v "$WORK_IMG" >/dev/null
 
     DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
     _IMG_LOOPS+=("$DST_LOOP")
     DST_ROOT_PART="${DST_LOOP}p${ROOT_PARTNUM}"
-    [[ -b "$DST_ROOT_PART" ]] || log_fatal "Expected loopback root partition missing: ${DST_ROOT_PART}"
+    _wait_for_block_node "$DST_ROOT_PART"
 
     MKFS_ARGS=(-F -U "$ROOT_UUID")
     [[ -n "$ROOT_LABEL" ]] && MKFS_ARGS+=(-L "$ROOT_LABEL")
@@ -1003,11 +1223,16 @@ if [[ -n "$SOURCE_DEV" ]]; then
     umount "$SRC_MNT"
 
     _sysprep_rootfs "$DST_MNT"
+    if command -v fstrim >/dev/null 2>&1; then
+        fstrim "$DST_MNT" 2>/dev/null || true
+    fi
     sync
     umount "$DST_MNT"
     losetup -d "$DST_LOOP"
     _IMG_LOOPS=()
 else
+    SRC_IMG_MIB=$(( ($(wc -c < "$SOURCE_IMG" | tr -dc '0-9') / 1048576) + 512 ))
+    _setup_work_img "$SRC_IMG_MIB"
     log_brak "Cloning ${SOURCE_IMG} -> ${WORK_IMG} (source untouched)..."
     cp --sparse=auto "$SOURCE_IMG" "$WORK_IMG"
     DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
@@ -1028,22 +1253,35 @@ fi
 # Shrink ext4 + GPT partition to minimal footprint + headroom + zerofree
 SHRINK_LOOP="$(losetup --find --show -P "$WORK_IMG")"
 _IMG_LOOPS+=("$SHRINK_LOOP")
+if command -v udevadm >/dev/null 2>&1; then
+    udevadm settle 2>/dev/null || true
+fi
 SHRINK_PART="$(_find_ext4_root_part "$SHRINK_LOOP")"
-SHRINK_PARTNUM="$(lsblk -no PARTNUM "$SHRINK_PART" | tr -d '[:space:]')"
-SHRINK_START_SEC="$(cat "/sys/class/block/$(basename "$SHRINK_PART")/start")"
+[[ -n "$SHRINK_PART" && -b "$SHRINK_PART" ]] || log_fatal "No ext4 root partition found on ${SHRINK_LOOP}"
+SHRINK_PARTNUM="$(_block_partnum "$SHRINK_PART")"
+SHRINK_START_SEC="$(_block_start_sector "$SHRINK_PART")"
 
 log_brak "Compacting ext4 filesystem on ${SHRINK_PART}..."
-e2fsck -fy "$SHRINK_PART" || true
+_safe_e2fsck "$SHRINK_PART"
 resize2fs -M "$SHRINK_PART"
 MIN_BLOCKS="$(dumpe2fs -h "$SHRINK_PART" 2>/dev/null | awk -F: '/^Block count:/ {gsub(/ /,"",$2); print $2}')"
 BLK_SIZE="$(dumpe2fs -h "$SHRINK_PART" 2>/dev/null | awk -F: '/^Block size:/ {gsub(/ /,"",$2); print $2}')"
 TARGET_EXT4_MIB=$(( (MIN_BLOCKS * BLK_SIZE / 1048576) + HEADROOM_MIB ))
 resize2fs "$SHRINK_PART" "${TARGET_EXT4_MIB}M"
-e2fsck -fy "$SHRINK_PART" || true
+_safe_e2fsck "$SHRINK_PART"
 
 if command -v zerofree >/dev/null 2>&1; then
     log_brak "Zeroing free ext4 blocks (zerofree)..."
     zerofree "$SHRINK_PART"
+elif command -v fstrim >/dev/null 2>&1; then
+    log_brak "Punching free ext4 blocks to zero (fstrim)..."
+    _TRIM_MNT="$(mktemp -d /tmp/brak-trim.XXXXXX)"
+    _IMG_TMPDIRS+=("$_TRIM_MNT")
+    mount "$SHRINK_PART" "$_TRIM_MNT"
+    _IMG_MOUNTS+=("$_TRIM_MNT")
+    fstrim "$_TRIM_MNT" 2>/dev/null || true
+    sync
+    umount "$_TRIM_MNT"
 fi
 
 # Fail-closed read-only hygiene audit BEFORE compressing
@@ -1056,6 +1294,7 @@ umount "$AUDIT_MNT"
 
 PART_TYPE="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition GUID code:/ {print $4}')"
 PART_GUID="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition unique GUID:/ {print $4}')"
+PART_NAME="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" 2>/dev/null | sed -n "s/^Partition name: '\\(.*\\)'\$/\\1/p" | head -n 1 || true)"
 losetup -d "$SHRINK_LOOP"
 _IMG_LOOPS=()
 
@@ -1063,18 +1302,19 @@ NEW_PART_SECTORS=$(( (TARGET_EXT4_MIB + 8) * 2048 ))
 NEW_END_SEC=$(( SHRINK_START_SEC + NEW_PART_SECTORS - 1 ))
 NEW_TOTAL_BYTES=$(( (NEW_END_SEC + 64) * 512 ))
 
-sgdisk -d "$SHRINK_PARTNUM" "$WORK_IMG" >/dev/null
-sgdisk -n "${SHRINK_PARTNUM}:${SHRINK_START_SEC}:${NEW_END_SEC}" "$WORK_IMG" >/dev/null
-[[ -n "$PART_TYPE" ]] && sgdisk -t "${SHRINK_PARTNUM}:${PART_TYPE}" "$WORK_IMG" >/dev/null || true
-[[ -n "$PART_GUID" ]] && sgdisk -u "${SHRINK_PARTNUM}:${PART_GUID}" "$WORK_IMG" >/dev/null || true
+SGDISK_SHRINK_ARGS=(-d "$SHRINK_PARTNUM" -n "${SHRINK_PARTNUM}:${SHRINK_START_SEC}:${NEW_END_SEC}")
+[[ -n "$PART_TYPE" ]] && SGDISK_SHRINK_ARGS+=(-t "${SHRINK_PARTNUM}:${PART_TYPE}")
+[[ -n "$PART_GUID" ]] && SGDISK_SHRINK_ARGS+=(-u "${SHRINK_PARTNUM}:${PART_GUID}")
+[[ -n "$PART_NAME" ]] && SGDISK_SHRINK_ARGS+=(-c "${SHRINK_PARTNUM}:${PART_NAME}")
+sgdisk "${SGDISK_SHRINK_ARGS[@]}" "$WORK_IMG" >/dev/null
 truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
-sgdisk -e "$WORK_IMG" >/dev/null
+sgdisk -e "$WORK_IMG" >/dev/null 2>&1
+sgdisk -v "$WORK_IMG" >/dev/null
 
-mv -f "$WORK_IMG" "$FINAL_RAW"
-log_ok "Prepared audited raw image: ${FINAL_RAW} ($(( NEW_TOTAL_BYTES / 1048576 )) MiB)"
+log_ok "Prepared audited raw image: ${WORK_IMG} ($(( NEW_TOTAL_BYTES / 1048576 )) MiB)"
 
-log_brak "Compressing with zstd -${ZSTD_LEVEL} -T0..."
-zstd "-${ZSTD_LEVEL}" -T0 -f -o "$FINAL_ZST" "$FINAL_RAW"
+log_brak "Compressing directly to ${FINAL_ZST} with zstd -${ZSTD_LEVEL} -T0..."
+zstd "-${ZSTD_LEVEL}" -T0 -f -o "$FINAL_ZST" "$WORK_IMG"
 ZST_SHA="$(sha256sum "$FINAL_ZST" | awk '{print $1}')"
 printf '%s  %s\n' "$ZST_SHA" "$(basename "$FINAL_ZST")" > "${FINAL_ZST}.sha256"
 ZST_BYTES="$(wc -c < "$FINAL_ZST" | tr -dc '0-9')"
@@ -1082,18 +1322,21 @@ ZST_MIB=$(( ZST_BYTES / 1048576 ))
 
 if (( ZST_MIB > SPLIT_THRESHOLD_MIB )); then
     log_warn "${FINAL_ZST} is ${ZST_MIB} MiB (> ${SPLIT_THRESHOLD_MIB} MiB threshold for GitHub's 2.0 GiB release asset cap)."
-    if [[ "$AUTO_SPLIT_7Z" == "true" ]] && command -v 7z >/dev/null 2>&1 && [[ -f "$FINAL_RAW" ]]; then
+    if [[ "$AUTO_SPLIT_7Z" == "true" ]] && command -v 7z >/dev/null 2>&1; then
         log_brak "Building multi-part 1800 MiB 7z archive for GitHub Releases..."
-        7z a -t7z -mx=7 -v1800m "${FINAL_RAW}.7z" "$FINAL_RAW"
+        7z a -t7z -mx=7 -v1800m "${FINAL_RAW}.7z" "$WORK_IMG"
         for part in "${FINAL_RAW}.7z."*; do
             sha256sum "$part" > "${part}.sha256"
         done
     fi
 fi
 
-if [[ "$KEEP_RAW" != "true" ]]; then
-    rm -f "$FINAL_RAW"
+if [[ "$KEEP_RAW" == "true" ]]; then
+    log_brak "Retaining raw image at ${FINAL_RAW} (--keep-raw)..."
+    cp --sparse=auto "$WORK_IMG" "$FINAL_RAW"
 fi
+rm -f "$WORK_IMG"
+_IMG_WORK_FILE=""
 
 if [[ -n "${REAL_USER:-}" && "$REAL_USER" != "root" ]]; then
     chown "${REAL_USER}:${REAL_GRP:-$REAL_USER}" "$OUT_DIR" "$FINAL_ZST" "${FINAL_ZST}.sha256" 2>/dev/null || true
@@ -1108,7 +1351,7 @@ printf "  Image   : %s (%s MiB)\n" "$FINAL_ZST" "$ZST_MIB"
 printf "  SHA-256 : %s\n" "$ZST_SHA"
 printf "  Sidecar : %s.sha256\n" "$FINAL_ZST"
 printf "\nLocal test-flash command:\n"
-printf "  brakerrak flash titan-blackdrive nvme <disk> --from-staging --ssh-key auto\n"
-printf "  brakerrak flash titan-blackdrive usb  <disk> --from-staging\n"
-printf "\nOnce validated, pin in src/images/brakerbox/titan-blackdrive/media.json:\n"
+printf "  brakerrak flash titan-dualdrive nvme <disk> --from-staging --ssh-key auto\n"
+printf "  brakerrak flash titan-dualdrive usb  <disk> --from-staging\n"
+printf "\nOnce validated, pin in src/images/brakerbox/titan-dualdrive/media.json:\n"
 printf '  "sha256": "%s"\n' "$ZST_SHA"

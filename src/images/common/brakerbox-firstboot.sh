@@ -65,13 +65,17 @@ _expand_rootfs() {
         return 0
     fi
 
+    local root_base=""
+    root_base="$(basename "$root_src")"
     pkname="$(lsblk -no PKNAME "$root_src" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
-    partnum="$(lsblk -no PARTNUM "$root_src" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
+    if [[ -r "/sys/class/block/${root_base}/partition" ]]; then
+        partnum="$(tr -dc '0-9' < "/sys/class/block/${root_base}/partition" 2>/dev/null || true)"
+    fi
 
     if [[ -z "$pkname" || -z "$partnum" ]]; then
-        if [[ "$root_src" =~ ^(/dev/(?:nvme[0-9]+n[0-9]+|mmcblk[0-9]+))p([0-9]+)$ ]]; then
+        if [[ "$root_src" =~ ^(/dev/(nvme[0-9]+n[0-9]+|mmcblk[0-9]+|loop[0-9]+))p([0-9]+)$ ]]; then
             parent_disk="${BASH_REMATCH[1]}"
-            partnum="${BASH_REMATCH[2]}"
+            partnum="${BASH_REMATCH[3]}"
         elif [[ "$root_src" =~ ^(/dev/[a-z]+)([0-9]+)$ ]]; then
             parent_disk="${BASH_REMATCH[1]}"
             partnum="${BASH_REMATCH[2]}"

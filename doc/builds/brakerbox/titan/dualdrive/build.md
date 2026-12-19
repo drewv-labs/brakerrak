@@ -1,6 +1,6 @@
 <div align="center">
 
-# BrakerBox-Titan:BlackDrive
+# BrakerBox-Titan:DualDrive
 
 *Hyper-Tuned Dual-NVMe Milk-V Titan (UltraRISC UR-DP1000) Edge Data Broker Build*
 
@@ -10,9 +10,9 @@
 
 ## 1. Architectural Overview
 
-[DREW-V Labs](https://github.com/drewv-labs) presents **`BrakerBox-Titan:BlackDrive`** as a high-velocity, 1–2 NVMe edge data broker and Continuous Telemetric Documentation (CTD) hub built around the **[Milk-V Titan](https://milkv.io/titan)** (`UltraRISC UR-DP1000`, 8× 4-Wide Out-of-Order `UR-CP100` harts @ `2.0 GHz`) paired with dual **PCIe Gen4 ×4** `WD_BLACK SN850X 1000GB` NVMe SSDs.
+[DREW-V Labs](https://github.com/drewv-labs) presents **`BrakerBox-Titan:DualDrive`** as a high-velocity, dual-NVMe edge data broker and Continuous Telemetric Documentation (CTD) hub built around the **[Milk-V Titan](https://milkv.io/titan)** (`UltraRISC UR-DP1000`, 8× 4-Wide Out-of-Order `UR-CP100` harts @ `2.0 GHz`) paired with dual **PCIe Gen4 ×4** `WD_BLACK SN850X 1000GB` NVMe SSDs.
 
-Within the `BrakerRak` build taxonomy, the **`BlackDrive`** designation identifies a streamlined 1–2 NVMe payload `BrakerBox` without external HDD RAID enclosures—maximizing I/O determinism, thermal headroom, and turnkey reproducibility on a compact storage footprint. On the Milk-V Titan, this configuration serves as the production single-chassis NVMe data-broker reference.
+Within the `BrakerRak` Build Editions taxonomy, **`DualDrive`** is the dual-NVMe **`BlackDrive+`** data edition—physically separating the `512e` M.2 OS boot SSD from a dedicated PCIe-adapted native `4Kn` Dual-LVM payload SSD on an independent PCIe Gen4 root complex for stronger I/O determinism, fault isolation, and optimization headroom compared to single-NVMe `BlackDrive` builds. On the Milk-V Titan, this configuration serves as the production dual-NVMe single-chassis data-broker reference.
 
 The software stack aligns every layer from NVMe LBA geometry to Linux Layer-4 queueing:
 * **Dual-NVMe Fault & Bus Isolation:** Dedicated onboard M.2 M-Key PCIe Gen4 ×4 OS boot drive (`nvme1n1`, `512e` for EDK2 UEFI boot) physically separated from the PCIe Gen4 ×16-adapted `4Kn` (`4096B` LBA) data payload drive (`nvme0n1`) provisioned into a `vg_braker` Dual-LVM elastic pool (`XFS` for PostgreSQL + `Btrfs zstd:1` for NFSv4 + 25% online growth/CoW snapshot reserve).
@@ -62,13 +62,13 @@ Factory `WD_BLACK SN850X` namespaces ship in emulated `512e` (`lbaf 0: lbads:9 r
 **NVMe Block Queue Tuning (`/etc/udev/rules.d/60-brakerbox-nvme-tune.rules`):** Sets `scheduler=none`, `rq_affinity=2` (forces I/O completions onto the submitting hart's L3 cluster), `read_ahead_kb=256`, and `add_random=0`.
 
 ### B. Kernel VM, NIC, PLIC IRQ Isolation & Layer-4 `tc` QoS
-* **Bounded Dirty Writeback (`/etc/sysctl.d/96-brakerbox-titan-blackdrive.conf`):** Stock Linux defaults (`vm.dirty_ratio=20` / `vm.dirty_background_ratio=10`) allow up to `6.4 GB` of dirty pages on 32GB RAM before throttling, triggering severe checkpoint/NFS writeback stalls. Switching to byte-bounded flush ceilings (`vm.dirty_background_bytes = 67108864` [64 MB], `vm.dirty_bytes = 268435456` [256 MB], `vm.dirty_writeback_centisecs = 100`, `vm.dirty_expire_centisecs = 500`, `vm.vfs_cache_pressure = 50`, `vm.min_free_kbytes = 131072`) keeps writeback smooth and preserves VFS inode caches for NFS-Ganesha. Transparent HugePages remain strictly `never` (`rvdk-thp-tune.service`).
+* **Bounded Dirty Writeback (`/etc/sysctl.d/96-brakerbox-titan-dualdrive.conf`):** Stock Linux defaults (`vm.dirty_ratio=20` / `vm.dirty_background_ratio=10`) allow up to `6.4 GB` of dirty pages on 32GB RAM before throttling, triggering severe checkpoint/NFS writeback stalls. Switching to byte-bounded flush ceilings (`vm.dirty_background_bytes = 67108864` [64 MB], `vm.dirty_bytes = 268435456` [256 MB], `vm.dirty_writeback_centisecs = 100`, `vm.dirty_expire_centisecs = 500`, `vm.vfs_cache_pressure = 50`, `vm.min_free_kbytes = 131072`) keeps writeback smooth and preserves VFS inode caches for NFS-Ganesha. Transparent HugePages remain strictly `never` (`rvdk-thp-tune.service`).
 * **TCP & `st_gmac` NIC Tuning (`brakerbox-titan-net-tune.service`):**
   * Loads `tcp_bbr` + `fq` qdisc, expands socket buffers to `16 MB` (`rmem_max`/`wmem_max`), sets `tcp_slow_start_after_idle = 0` (prevents CWND collapse on persistent PostgreSQL/NFS/MQTT sockets), and widens `netdev_max_backlog = 16384`.
   * Expands `st_gmac` hardware descriptors to maximum (`rx=1024`, `tx=1024`), cuts interrupt coalescing from `rx-usecs=163 / tx-usecs=1000` down to **`rx-usecs=31 / tx-usecs=128`** (**-48% LAN RTT**), steers `eth0` PLIC IRQ to `CPU 7`, and enables RPS/RFS (`rps_cpus=fe`, `32768` flows).
 * **Layer-4 Egress QoS (`tc htb + fq_codel + cls_flower`):** Shapes `eth0` egress at `960 Mbit` with strict priority class `1:10` (`prio 0`, `fq_codel target 2ms`) for PostgreSQL (`:5432`), `PigeonCoop` MQTT (`:1883`), and SSH (`:22`), and bulk class `1:20` (`prio 2`, `fq_codel target 5ms`) for NFS-Ganesha (`:2049`). When idle, NFS-Ganesha borrows full 1GbE wire speed; under contention, VIP OLTP packets bypass bulk NFS queues with zero drops.
 
-### C. PostgreSQL 18.7 `io_uring` Drop-In (`99-z-brakerbox-titan-blackdrive.conf`)
+### C. PostgreSQL 18.7 `io_uring` Drop-In (`99-z-brakerbox-titan-dualdrive.conf`)
 Layered cleanly after RVDK's baseline `99-rvdk-ultrarisc-dp1000.conf` (and protected by `CPUWeight=200`, `IOWeight=500`, `Nice=-5`, `LimitMEMLOCK=infinity`):
 * **Async I/O Engine:** `io_method = io_uring`, `io_max_concurrency = 128`, `effective_io_concurrency = 200`, `maintenance_io_concurrency = 64`, **`io_combine_limit = 256kB`**, `io_max_combine_limit = 512kB` (aligned to the SN850X's `MDTS=7` `512 KiB` hardware transfer ceiling), `io_workers = 6` (for `worker`-mode ablations).
 * **Memory & Strict `Sv48` HugePages (32GB RAM):** `shared_buffers = 8GB`, `huge_pages = on`, `huge_page_size = 2MB`, backed by `vm.nr_hugepages = 4428` (`4,283` exact pages computed via `postgres -C shared_memory_size_in_huge_pages` + 3% headroom = `8.65 GiB`), `effective_cache_size = 24GB`, `work_mem = 64MB`, `maintenance_work_mem = 2GB`.
@@ -133,7 +133,7 @@ Measured from the x86_64 `MuleBox` load generator (`2.5GbE`) into `DevBox-Titan`
 | io_combine_limit | Parallel Seq Scan (50M rows) | Scattered Bitmap Heap Scan | Delta vs. PG 18 Default (128kB) |
 | :--- | ---: | ---: | :--- |
 | 128kB *(PG 18 default)* | 5,254.3 ms | 15,636.1 ms | Baseline |
-| **256kB *(BlackDrive Default)*** | **5,007.4 ms** | **15,033.2 ms** | **-4.7% Seq Scan / -3.9% Bitmap Scan** |
+| **256kB *(DualDrive Default)*** | **5,007.4 ms** | **15,033.2 ms** | **-4.7% Seq Scan / -3.9% Bitmap Scan** |
 | 512kB *(Hardware MDTS=7 ceiling)* | 5,108.7 ms | 14,844.0 ms | -2.8% Seq Scan / **-5.1% Bitmap Scan** |
 
 #### 3. 3-Way `io_method` Cold-Cache Showdown (`N = 3` Randomized Iterations, PyArrow CTD Quantiles)
@@ -152,7 +152,7 @@ Captured via `brakerrak bench showdown --iterations 3 --concurrencies 16,32,64 -
 | **Bitmap Scan IPC / Context Switches** | 0.98 / 496,319 | 1.04 / 7,610 | 0.79 / 602,479 | 0.75 / 783,543 | **1.16 / 7,855** |
 
 * **Key Microarchitectural Findings:**
-  1. **Cross-Board Leap vs. `BrakerBox-P550`:** On the identical 50M-row (`11 GB`) dataset, `BrakerBox-Titan:BlackDrive` runs buffered `io_uring` bitmap scans **`3.83×` faster** (`9.14 s` vs. `35.01 s`), `worker` bitmap scans **`3.88×` faster** (`7.36 s` vs. `28.53 s`), and `io_uring + O_DIRECT` bitmap scans **`5.76×` faster** (`10.84 s` vs. `62.48 s`), while parallel sequential scans complete in **`4.47–6.03 s`** vs. `12.78–15.02 s` (`2.2–2.9×` faster).
+  1. **Cross-Board Leap vs. `BrakerBox-P550`:** On the identical 50M-row (`11 GB`) dataset, `BrakerBox-Titan:DualDrive` runs buffered `io_uring` bitmap scans **`3.83×` faster** (`9.14 s` vs. `35.01 s`), `worker` bitmap scans **`3.88×` faster** (`7.36 s` vs. `28.53 s`), and `io_uring + O_DIRECT` bitmap scans **`5.76×` faster** (`10.84 s` vs. `62.48 s`), while parallel sequential scans complete in **`4.47–6.03 s`** vs. `12.78–15.02 s` (`2.2–2.9×` faster).
   2. **Buffered `io_uring` vs. `worker` vs. `O_DIRECT`:** On Linux `6.6.137`, buffered `io_uring` cache-miss reads dispatch through kernel `io-wq` worker threads (`~783k` ctx sw), allowing `worker` (`io_workers=6`) to edge out buffered `io_uring` on pure cold scattered bitmap scans (`7.36 s` vs. `9.14 s`) while `io_uring` delivers tighter variance (`σ = 39.7 ms` vs. `202.6 ms`). Enabling **`O_DIRECT` (`debug_io_direct = 'data'`)** eliminates `io-wq` fallback and Linux page-cache double-buffering altogether—slashing bitmap context switches by **`99.0%` (`783,543` -> `7,855`)**, lifting bitmap IPC by **`+53%` (`0.75` -> `1.16`)**, and cutting the 10.3 GiB sequential scan to **`4.50 s` (`2,301 MiB/s`, `1.80` IPC, `3,088` ctx sw)**.
   3. **Hardware PMU Note (`6.6.137` SBI PMU):** `perf stat` natively counts `cycles`, `instructions`, `IPC`, `context-switches`, and `cpu-migrations` on `UR-CP100`, while cache-miss PMU aliases (`L1-dcache-load-misses`, `LLC-load-misses`, `dTLB-load-misses`) currently report `<not counted>` on the vendor `6.6.137` kernel.
 
@@ -179,7 +179,7 @@ Executed remotely from the x86_64 `MuleBox` load generator (`pgbench -M prepared
 | **32** | 16 | **7,190.8 TPS** | **4.450 ms** | 38,503.5 TPS | 0.831 ms |
 | **64** | 16 | 6,212.3 TPS | 10.302 ms | **46,298.5 TPS** | **1.382 ms** |
 
-* At `Scale 1000` (`15 GB`, nearly double `shared_buffers`), `BrakerBox-Titan:BlackDrive` retains **`91.4%`** of its in-memory `Scale 100` write peak (`7,191` vs. `7,870 TPS`) at `4.45 ms` average latency. Single-client remote `SELECT` latency sits at **`0.206 ms`**—only `34 µs` above the tuned `0.172 ms` wire RTT.
+* At `Scale 1000` (`15 GB`, nearly double `shared_buffers`), `BrakerBox-Titan:DualDrive` retains **`91.4%`** of its in-memory `Scale 100` write peak (`7,191` vs. `7,870 TPS`) at `4.45 ms` average latency. Single-client remote `SELECT` latency sits at **`0.206 ms`**—only `34 µs` above the tuned `0.172 ms` wire RTT.
 
 ---
 
@@ -187,7 +187,7 @@ Executed remotely from the x86_64 `MuleBox` load generator (`pgbench -M prepared
 
 Mounted on the x86_64 `MuleBox` load generator (`vers=4.2,proto=tcp,rsize=1048576,wsize=1048576,nconnect=4,noatime,hard`), `20s` steady-state + `3s` ramp per workload:
 
-| Workload (fio libaio / Python metadata) | Default RVDK Ganesha (zstd:3) | Tuned BlackDrive Ganesha 4.3 (zstd:1, RPC_Ioq_ThrdMax=256, NParts=17, 1MiB) | Improvement |
+| Workload (fio libaio / Python metadata) | Default RVDK Ganesha (zstd:3) | Tuned DualDrive Ganesha 4.3 (zstd:1, RPC_Ioq_ThrdMax=256, NParts=17, 1MiB) | Improvement |
 | :--- | :--- | :--- | :--- |
 | **1M Seq Write (QD=16×1)** | 111 MB/s (p99 = 583.0 ms) | **111 MB/s (p99 = 341.8 ms)** | **-41.4% p99 tail latency** (full 1GbE wire speed) |
 | **1M Seq Read (QD=16×1)** | 112 MB/s (p99 = 240.1 ms) | **112 MB/s (p99 = 221.3 ms)** | **-7.9% p99 tail latency** (full 1GbE wire speed) |
@@ -249,7 +249,7 @@ Simultaneously ran **PostgreSQL 18.7 OLTP (`Scale 1000`, `15 GB`, `c=32`, TPC-B 
 
 ### Quickstart Bootstrap
 ```bash
-# 1. Provision & verify full BrakerBox-Titan:BlackDrive stack (Dual-LVM 4Kn + PG 18.7 io_uring + NFS-Ganesha;
+# 1. Provision & verify full BrakerBox-Titan:DualDrive stack (Dual-LVM 4Kn + PG 18.7 io_uring + NFS-Ganesha;
 #    --no-mqtt reserves TCP :1883 cleanly for PigeonCoop's embedded pure-Go MQTT broker)
 curl -fsSL https://brakerrak.dev/forge.sh | sudo bash -s -- \
   --role brakerbox --nvme-dev /dev/nvme0n1 --no-mqtt --nfs-ganesha
@@ -270,7 +270,7 @@ sudo brakerrak bench showdown --iterations 3 --concurrencies 16,32,64 \
 #### 1. `/etc/brakerrak/node.env`
 ```bash
 # ==============================================================================
-# DREW-V Labs // BrakerBox-Titan:BlackDrive Node Config (/etc/brakerrak/node.env)
+# DREW-V Labs // BrakerBox-Titan:DualDrive Node Config (/etc/brakerrak/node.env)
 # ==============================================================================
 NODE_ROLE="brakerbox"
 TARGET_HOSTNAME="brakerbox-titan"
@@ -291,7 +291,7 @@ FS_LABEL="PGDATA_NVME"
 NFS_LV_NAME="lv_nfsvault"
 NFS_FS_LABEL="NFS_VAULT"
 
-# BlackDrive 1-2 NVMe Edge Profile (No External USB/SATA RAID Arrays)
+# DualDrive Dual-NVMe Edge Profile (No External USB/SATA RAID Arrays)
 WITH_RAID="false"
 RAID_ARRAYS_JSON='[]'
 
@@ -303,9 +303,9 @@ ENABLE_NFS_SERVER="true"
 NFS_BACKEND="ganesha"
 ```
 
-#### 2. `/etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-blackdrive.conf`
+#### 2. `/etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-dualdrive.conf`
 ```ini
-# DREW-V Labs // BrakerBox-Titan:BlackDrive PostgreSQL 18.7 io_uring Tuning
+# DREW-V Labs // BrakerBox-Titan:DualDrive PostgreSQL 18.7 io_uring Tuning
 # Target: Milk-V Titan (8x UR-CP100 4-Wide OoO @ 2.0GHz, 32GB RAM, 4Kn SN850X)
 max_connections = 250
 max_worker_processes = 16
@@ -349,7 +349,7 @@ bgwriter_lru_multiplier = 4.0
 
 #### 3. `/etc/ganesha/ganesha.conf`
 ```conf
-# DREW-V Labs // BrakerBox-Titan:BlackDrive Tuned NFS-Ganesha 4.3 (FSAL_VFS)
+# DREW-V Labs // BrakerBox-Titan:DualDrive Tuned NFS-Ganesha 4.3 (FSAL_VFS)
 NFS_CORE_PARAM {
     Protocols = 4;
     Enable_NLM = false;
@@ -399,10 +399,10 @@ EXPORT {
 
 #### 4. `/etc/pigeoncoop/pigeoncoop.toml`
 ```toml
-# DREW-V Labs // BrakerBox-Titan:BlackDrive PigeonCoop Unified CTD Hub
-mesh_name      = "titan-blackdrive"
+# DREW-V Labs // BrakerBox-Titan:DualDrive PigeonCoop Unified CTD Hub
+mesh_name      = "titan-dualdrive"
 node_id        = "brakerbox-titan"
-tags           = ["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "ultrarisc-dp1000"]
+tags           = ["coop", "databroker", "brakerbox", "dualdrive", "riscv64", "ultrarisc-dp1000"]
 self_observe   = true
 poll_interval  = "5s"
 spool_capacity = 10000
@@ -441,7 +441,7 @@ max_timeout_sec      = 300
 
 #### 5. Kernel, NVMe Queue & Layer-4 `tc` Network QoS Persistence
 ```ini
-# /etc/sysctl.d/96-brakerbox-titan-blackdrive.conf (pair with tcp_bbr in /etc/modules-load.d/)
+# /etc/sysctl.d/96-brakerbox-titan-dualdrive.conf (pair with tcp_bbr in /etc/modules-load.d/)
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 net.core.rmem_max = 16777216

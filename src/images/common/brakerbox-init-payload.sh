@@ -10,7 +10,7 @@
 #   2. Formats the dedicated payload NVMe to native 4Kn Dual-LVM via RVDK
 #      (vg_braker: 45% XFS /mnt/nvme_pgdata + 30% Btrfs /mnt/nfs_vault + 25% reserve).
 #   3. Creates a fresh PostgreSQL 18 cluster (globally unique system_identifier)
-#      with pre-baked BlackDrive tuning drop-ins and local LAN CIDR pg_hba.conf.
+#      with pre-baked DualDrive tuning drop-ins and local LAN CIDR pg_hba.conf.
 #   4. Updates NFS-Ganesha client CIDR and starts nfs-ganesha.service.
 #   5. Generates unique cryptographic DB/MQTT secrets for PigeonCoop, provisions
 #      pigeons_ctd RBAC roles + schema, renders /etc/pigeoncoop/pigeoncoop.toml
@@ -353,7 +353,7 @@ if [[ -f "${PG_DATA_DIR}/PG_VERSION" ]]; then
 else
     install -d -m 0750 -o postgres -g postgres /mnt/nvme_pgdata/postgresql /mnt/nvme_pgdata/postgresql/18
     if command -v pg_dropcluster >/dev/null 2>&1 && [[ -d /etc/postgresql/18/main ]]; then
-        # Preserve BlackDrive drop-in tuning files across fresh cluster creation
+        # Preserve DualDrive drop-in tuning files across fresh cluster creation
         _pg_conf_bak="$(mktemp -d /tmp/brak-pgconf.XXXXXX)"
         if [[ -d /etc/postgresql/18/main/conf.d ]]; then
             cp -a /etc/postgresql/18/main/conf.d/. "${_pg_conf_bak}/" 2>/dev/null || true
@@ -437,7 +437,7 @@ PY
             cat > "$COOP_CONF" <<EOF
 mesh_name      = "${MESH_NAME}"
 node_id        = "${ACTIVE_HOSTNAME}"
-tags           = ["coop", "databroker", "riscv64", "blackdrive"]
+tags           = ["coop", "databroker", "riscv64", "dualdrive"]
 self_observe   = true
 poll_interval  = "5s"
 spool_capacity = 10000

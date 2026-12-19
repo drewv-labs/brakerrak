@@ -23,7 +23,7 @@ Usage: brakerrak ort [options]
 
 Options:
   --target, --soc <slug>   Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, generic-riscv64, amd64, arm64)
-  --role <persona>         Override node role (brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)
+  --role <persona>         Override node role (brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox)
   --tune <profile>         Override tune profile for ORT gating:
                            base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
   --stage <tag>            ORT stage tag (default: day0-pre-forge | day1-post-forge)
@@ -110,7 +110,7 @@ if [[ -n "$ROLE_OVERRIDE" ]]; then
     _raw_role="$ROLE_OVERRIDE"
     _norm_role="$(brak_normalize_role "$_raw_role")"
     if [[ -z "$_norm_role" ]]; then
-        log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)"
+        log_fatal "Unknown role '${_raw_role}' (expected: brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox)"
     fi
     _legacy_tune="$(brak_legacy_role_default_tune "$_raw_role")"
     if [[ -n "$_legacy_tune" && -z "$TUNE_OVERRIDE" ]]; then

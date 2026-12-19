@@ -671,7 +671,7 @@ brak_write_node_env() {
     {
         printf '# ==============================================================================\n'
         printf '# DREW-V Labs // BrakerRak Node Configuration (%s)\n' "$target_path"
-        printf '# Role Personas: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox\n'
+        printf '# Role Personas: brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox\n'
         printf '# ==============================================================================\n'
         _brak_emit_dq_kv "NODE_ROLE" "$eff_role"
         _brak_emit_dq_kv "TARGET_HOSTNAME" "${TARGET_HOSTNAME:-}"
@@ -680,6 +680,7 @@ brak_write_node_env() {
         _brak_emit_dq_kv "ADMIN_USER" "${ADMIN_USER:-}"
         _brak_emit_dq_kv "LAB_SUBNET" "${LAB_SUBNET-}"
         _brak_emit_dq_kv "RVDK_TUNE_PROFILE" "${RVDK_TUNE_PROFILE:-$default_tune}"
+        _brak_emit_dq_kv "BRAKERRAK_EDITION" "${BRAKERRAK_EDITION:-}"
         _brak_emit_dq_kv "PIGEON_ROLE" "${PIGEON_ROLE:-pigeoneer}"
         printf '\n# Hot NVMe Storage (Dual-LVM carves NFS_MOUNT_POINT when ENABLE_NFS_SERVER=true & WITH_RAID=false)\n'
         _brak_emit_dq_kv "NVME_DEV" "${NVME_DEV:-/dev/nvme0n1}"
@@ -706,7 +707,7 @@ brak_write_node_env() {
 }
 
 # Normalize role alias -> canonical 6-role name in `src/roles/<role>.env`
-# (`brakerbox` | `babbagebox` | `billybox` | `thingbox` | `devbox` | `mulebox`).
+# (`brakerbox` | `babbagebox` | `blaisebox` | `thingbox` | `devbox` | `mulebox`).
 # Retired legacy `*bench` aliases normalize to `devbox` for brownfield upgrade safety.
 brak_normalize_role() {
     local raw="${1:-brakerbox}"
@@ -716,14 +717,14 @@ brak_normalize_role() {
     case "$raw" in
         prod|broker|databroker|brakerbox|brakbox|brx)                 printf 'brakerbox\n' ;;
         babbagebox|babbox|bab|gpuprod)                                printf 'babbagebox\n' ;;
-        billybox|blybox|byx|npuprod)                                  printf 'billybox\n' ;;
+        blaisebox|blabox|bla|npuprod)                                 printf 'blaisebox\n' ;;
         thingbox|thgbox|tbx|tbox|iotprod)                             printf 'thingbox\n' ;;
         devbox|dev)                                                   printf 'devbox\n' ;;
         mulebox|mulbox|mul|mule)                                      printf 'mulebox\n' ;;
         devbench|devbnch)                                             printf 'devbox\n' ;;
         bench|databench|brakerbench|brakbnch|brh)                     printf 'devbox\n' ;;
         babbagebench|babbnch|bah|gpubench)                            printf 'devbox\n' ;;
-        billybench|blybnch|byh|npubench|mlbench)                      printf 'devbox\n' ;;
+        npubench|mlbench)                                             printf 'devbox\n' ;;
         thingbench|thgbnch|tbh|tbench|iotbench)                       printf 'devbox\n' ;;
         *)                                                            printf '\n' ;;
     esac
@@ -739,7 +740,7 @@ brak_legacy_role_default_tune() {
     case "$raw" in
         bench|databench|brakerbench|brakbnch|brh)
             printf 'data\n' ;;
-        babbagebench|babbnch|bah|gpubench|billybench|blybnch|byh|npubench|mlbench)
+        babbagebench|babbnch|bah|gpubench|npubench|mlbench)
             printf 'ai\n' ;;
         thingbench|thgbnch|tbh|tbench|iotbench)
             printf 'iot\n' ;;
@@ -763,10 +764,10 @@ brak_role_to_rvdk_tune() {
     local canon
     canon="$(brak_normalize_role "$raw")"
     case "$canon" in
-        thingbox)            printf 'iot\n' ;;
-        babbagebox|billybox) printf 'ai\n' ;;
-        devbox|mulebox)      printf 'base\n' ;;
-        *)                   printf 'data\n' ;;
+        thingbox)              printf 'iot\n' ;;
+        babbagebox|blaisebox)  printf 'ai\n' ;;
+        devbox|mulebox)        printf 'base\n' ;;
+        *)                     printf 'data\n' ;;
     esac
 }
 
@@ -826,7 +827,7 @@ brak_validate_role_tune() {
     local canon_role canon_tune base_tune accel_sub
     canon_role="$(brak_normalize_role "$raw_role")"
     if [[ -z "$canon_role" ]]; then
-        printf "Unknown role '%s' (expected: brakerbox | babbagebox | billybox | thingbox | devbox | mulebox)\n" "$raw_role" >&2
+        printf "Unknown role '%s' (expected: brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox)\n" "$raw_role" >&2
         return 1
     fi
 
@@ -846,7 +847,7 @@ brak_validate_role_tune() {
                 return 1
             fi
             ;;
-        babbagebox|billybox)
+        babbagebox|blaisebox)
             if [[ "$base_tune" != "ai" ]]; then
                 printf "Role '%s' only supports '--tune ai' or '--tune ai:<blackhole|hailo|gpu|native>' (got '--tune %s'). Use '--role devbox --tune %s' for non-AI workloads.\n" "$canon_role" "$canon_tune" "$canon_tune" >&2
                 return 1
@@ -1447,6 +1448,180 @@ brak_resolve_silicon() {
     STORAGE_MEDIA="$storage_media"
     export TARGET_BOARD TARGET_TAG DT_MODEL FACTORY_USER STORAGE_MEDIA
     return 0
+}
+
+# Normalize BrakerRak Build Edition tune token -> canonical edition slug, or empty string.
+# Editions live strictly in BrakerRak (`src/deeptune/{role}-{target}-{edition}.sh`) and
+# NEVER pass directly to `rvdk deeptune --tune` (RVDK only accepts generic `data|ai|iot`).
+brak_normalize_edition_tune() {
+    local raw="${1:-}"
+    raw="${raw#"${raw%%[![:space:]]*}"}"
+    raw="${raw%"${raw##*[![:space:]]}"}"
+    raw="$(tr '[:upper:]' '[:lower:]' <<< "$raw")"
+    case "$raw" in
+        blackdrive|singledrive)              printf 'blackdrive\n' ;;
+        dualdrive|blackdrive+)               printf 'dualdrive\n' ;;
+        blackvault)                          printf 'blackvault\n' ;;
+        decanic|10gbe)                       printf 'decanic\n' ;;
+        inferbase)                           printf 'inferbase\n' ;;
+        rockdrive)                           printf 'rockdrive\n' ;;
+        rockvault)                           printf 'rockvault\n' ;;
+        blackhole|p150a)                     printf 'blackhole\n' ;;
+        hailohive)                           printf 'hailohive\n' ;;
+        hailo8l|hailo-8l)                    printf 'hailo8l\n' ;;
+        hailo8|hailo-8)                      printf 'hailo8\n' ;;
+        hailo10h|hailo-10h|hailo10)          printf 'hailo10h\n' ;;
+        a100)                                printf 'a100\n' ;;
+        kyx1|ky-x1)                          printf 'kyx1\n' ;;
+        rockai)                              printf 'rockai\n' ;;
+        *)                                   printf '\n' ;;
+    esac
+}
+
+# Map canonical Edition -> underlying RVDK hierarchical tune (`data` | `ai:blackhole` | `ai:hailo` | `ai:native`).
+brak_edition_to_rvdk_tune() {
+    local ed
+    ed="$(brak_normalize_edition_tune "${1:-}")"
+    case "$ed" in
+        blackdrive|dualdrive|blackvault|decanic|inferbase|rockdrive|rockvault)
+            printf 'data\n' ;;
+        blackhole)
+            printf 'ai:blackhole\n' ;;
+        hailohive|hailo8l|hailo8|hailo10h)
+            printf 'ai:hailo\n' ;;
+        a100|kyx1|rockai)
+            printf 'ai:native\n' ;;
+        *)
+            printf '\n' ;;
+    esac
+}
+
+# Map canonical Edition -> primary production role owner (`brakerbox` | `babbagebox` | `blaisebox`).
+brak_edition_owner_role() {
+    local ed
+    ed="$(brak_normalize_edition_tune "${1:-}")"
+    case "$ed" in
+        blackdrive|dualdrive|blackvault|decanic|inferbase|rockdrive|rockvault)
+            printf 'brakerbox\n' ;;
+        blackhole|hailohive)
+            printf 'babbagebox\n' ;;
+        hailo8l|hailo8|hailo10h|a100|kyx1|rockai)
+            printf 'blaisebox\n' ;;
+        *)
+            printf '\n' ;;
+    esac
+}
+
+# Validate role-vs-Edition compatibility (+ silicon constraints).
+# Usage: brak_validate_role_edition <role> <edition> [target_board] [stage_dir]
+brak_validate_role_edition() {
+    local raw_role="${1:-}"
+    local raw_ed="${2:-}"
+    local target_board="${3:-}"
+    local stage_dir="${4:-}"
+
+    local canon_role canon_ed owner_role rvdk_tune
+    canon_role="$(brak_normalize_role "$raw_role")"
+    if [[ -z "$canon_role" ]]; then
+        printf "Unknown role '%s' (expected: brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox)\n" "$raw_role" >&2
+        return 1
+    fi
+
+    canon_ed="$(brak_normalize_edition_tune "$raw_ed")"
+    if [[ -z "$canon_ed" ]]; then
+        printf "Unknown BrakerRak edition '%s'\n" "$raw_ed" >&2
+        return 1
+    fi
+
+    owner_role="$(brak_edition_owner_role "$canon_ed")"
+    rvdk_tune="$(brak_edition_to_rvdk_tune "$canon_ed")"
+
+    case "$canon_role" in
+        devbox|mulebox)
+            ;;
+        *)
+            if [[ "$canon_role" != "$owner_role" ]]; then
+                printf "Edition '--tune %s' belongs to role '%s' (got '--role %s'). Use '--role %s --tune %s' or '--role devbox --tune %s'.\n" \
+                    "$canon_ed" "$owner_role" "$canon_role" "$owner_role" "$canon_ed" "$canon_ed" >&2
+                return 1
+            fi
+            ;;
+    esac
+
+    brak_validate_role_tune "$canon_role" "$rvdk_tune" "$target_board" "$stage_dir"
+}
+
+# Map board/SoC slug (e.g. milkv/titan, ultrarisc-dp1000, sifive/p550) -> short edition target slug (`titan`, `p550`, ...).
+brak_board_short_tag() {
+    local raw="${1:-}"
+    raw="$(tr '[:upper:]' '[:lower:]' <<< "$raw")"
+    case "$raw" in
+        milkv/titan|milkv-titan|titan|ultrarisc-dp1000|ultrarisc/dp1000|dp1000)   printf 'titan\n' ;;
+        sifive/p550|sifive-p550|p550|eswin-eic7700x|eswin/eic7700x)             printf 'p550\n' ;;
+        starfive/vf2|starfive-vf2|vf2|starfive-jh7110)                          printf 'vf2\n' ;;
+        starfive/vf2-lite|starfive-vf2-lite|vf2-lite)                           printf 'vf2-lite\n' ;;
+        milkv/jupiter2|milkv-jupiter2|jupiter2|spacemit-k3)                     printf 'jupiter2\n' ;;
+        milkv/jupiter|milkv-jupiter|jupiter)                                    printf 'jupiter\n' ;;
+        orangepi/rv2|orangepi-rv2|rv2|spacemit-k1)                              printf 'rv2\n' ;;
+        tenstorrent/atlantis|tenstorrent-atlantis|atlantis)                     printf 'atlantis\n' ;;
+        waveshare/esp32-p4-wifi6|espressif-esp32p4|p4)                          printf 'p4\n' ;;
+        *)
+            printf '%s\n' "${raw##*/}"
+            ;;
+    esac
+}
+
+# Resolve flat edition DeepTune script: `${engine_dir}/src/deeptune/{role}-{target}-{edition}.sh`.
+# Falls back to owner role script when invoked under `--role devbox` / `--role mulebox`.
+brak_resolve_edition_script() {
+    local engine_dir="${1:-}"
+    local raw_role="${2:-brakerbox}"
+    local raw_board="${3:-}"
+    local raw_ed="${4:-}"
+
+    local canon_role canon_ed owner_role short_target candidate
+    canon_role="$(brak_normalize_role "$raw_role")"
+    canon_ed="$(brak_normalize_edition_tune "$raw_ed")"
+    [[ -n "$engine_dir" && -n "$canon_role" && -n "$canon_ed" ]] || return 1
+    short_target="$(brak_board_short_tag "$raw_board")"
+    [[ -n "$short_target" ]] || return 1
+
+    candidate="${engine_dir}/src/deeptune/${canon_role}-${short_target}-${canon_ed}.sh"
+    if [[ -f "$candidate" ]]; then
+        printf '%s\n' "$candidate"
+        return 0
+    fi
+
+    owner_role="$(brak_edition_owner_role "$canon_ed")"
+    if [[ "$canon_role" == "devbox" || "$canon_role" == "mulebox" ]] && [[ -n "$owner_role" ]]; then
+        candidate="${engine_dir}/src/deeptune/${owner_role}-${short_target}-${canon_ed}.sh"
+        if [[ -f "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    fi
+
+    return 1
+}
+
+brak_list_edition_scripts() {
+    local engine_dir="${1:-}"
+    local dt_dir="${engine_dir}/src/deeptune"
+    printf "BrakerRak Edition DeepTune Store (%s/*.sh):\n" "$dt_dir"
+    if [[ ! -d "$dt_dir" ]]; then
+        printf "  (none)\n"
+        return 0
+    fi
+    local f base found="false"
+    for f in "${dt_dir}"/*.sh; do
+        [[ -f "$f" ]] || continue
+        found="true"
+        base="$(basename "$f" .sh)"
+        printf "  • %-36s (%s)\n" "$base" "$f"
+    done
+    if [[ "$found" == "false" ]]; then
+        printf "  (no edition scripts installed yet)\n"
+    fi
 }
 
 brak_register_exit_hook _brak_cleanup_tmpfiles

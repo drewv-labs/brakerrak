@@ -566,7 +566,7 @@ def test_eic7700x_16gb_and_32gb_variants(ram_kb: int, expected_status: str) -> N
         ),
     ],
 )
-def test_npu_only_billybench_passes_without_nvme(
+def test_npu_only_npubench_passes_without_nvme(
     lspci_line: str,
     pci_addr: str,
     expected_vendor: str,
@@ -589,7 +589,7 @@ def test_npu_only_billybench_passes_without_nvme(
         probe,
         soc="starfive-jh7110",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybench", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "npubench", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -604,8 +604,8 @@ def test_npu_only_billybench_passes_without_nvme(
     assert payload["operational_readiness_test"]["overall_status"] == "PASS"
 
     # When NEITHER NVMe nor PCIe/onboard accelerator is present on JH7110:
-    # - dedicated AI persona `billybox` MUST FAIL ORT-03
-    # - `devbox` with lazy `ai` (including brownfield `billybench`) WARNs ORT-03
+    # - dedicated AI persona `blaisebox` MUST FAIL ORT-03
+    # - `devbox` with lazy `ai` (including brownfield `npubench`) WARNs ORT-03
     # - `devbox` with explicit `ai:hailo` MUST FAIL ORT-03
     empty_probe = _make_probe(
         dt_model="StarFive VisionFive 2 v1.3B",
@@ -614,23 +614,23 @@ def test_npu_only_billybench_passes_without_nvme(
         nvme_present=False,
         lspci_output="",
     )
-    billybox_empty, _, _, _ = collect_snapshot(
+    blaisebox_empty, _, _, _ = collect_snapshot(
         empty_probe,
         soc="starfive-jh7110",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "billybox", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "blaisebox", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
     )
-    assert _assertions_by_id(billybox_empty)["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
-    assert billybox_empty["operational_readiness_test"]["overall_status"] == "FAIL"
+    assert _assertions_by_id(blaisebox_empty)["ORT-03_PCIE_ACCELERATOR_LINK"]["status"] == "FAIL"
+    assert blaisebox_empty["operational_readiness_test"]["overall_status"] == "FAIL"
 
     lazy_dev_empty, _, _, _ = collect_snapshot(
         empty_probe,
         soc="starfive-jh7110",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "billybench", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "npubench", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1116,7 +1116,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
     assert day1_fail_checks["ORT-D1_TENSTORRENT_RUNTIME"]["status"] == "FAIL"
     assert day1_fail_payload["operational_readiness_test"]["overall_status"] == "FAIL"
 
-    # On EIC7700X (has_native_npu=True), lazy `ai` billybox without PCIe cards falls back
+    # On EIC7700X (has_native_npu=True), lazy `ai` blaisebox without PCIe cards falls back
     # to onboard ORT-03B_NATIVE_NPU on Day-0, while explicit `ai:hailo` or a non-NPU SoC FAILs!
     probe_missing_acc = _make_probe(
         nvme_present=True,
@@ -1129,7 +1129,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         probe_missing_acc,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "billybox", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "blaisebox", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -1143,7 +1143,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
         node_env={
-            "NODE_ROLE": "billybox",
+            "NODE_ROLE": "blaisebox",
             "RVDK_TUNE_PROFILE": "ai:hailo",
             "ENABLE_POSTGRES": "false",
         },
@@ -1159,7 +1159,7 @@ def test_multislot_nvme_and_accelerator_independent_plus_day1_runtimes() -> None
         probe_missing_acc,
         soc="sifive-fu740",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "billybox", "ENABLE_POSTGRES": "false"},
+        node_env={"NODE_ROLE": "blaisebox", "ENABLE_POSTGRES": "false"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2456,7 +2456,7 @@ def test_jh7110_ext4_fallback_and_non_jh7110_xfs_enforcement() -> None:
 
 
 def test_accelerator_personas_skip_nvme_xfs_mount_unless_pg_nfs_or_nvme() -> None:
-    assert ACCELERATOR_PERSONAS == frozenset({"billybox", "babbagebox"})
+    assert ACCELERATOR_PERSONAS == frozenset({"blaisebox", "babbagebox"})
     lspci_acc = (
         "0000:01:00.0 Co-processor [0b40]: Hailo Technologies Ltd. Hailo-10H [1e60:2864]\n"
     )
@@ -2507,7 +2507,7 @@ def test_accelerator_personas_skip_nvme_xfs_mount_unless_pg_nfs_or_nvme() -> Non
         probe_nfs_missing_nvme,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybox", "ENABLE_NFS_SERVER": "true"},
+        node_env={"NODE_ROLE": "blaisebox", "ENABLE_NFS_SERVER": "true"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -2613,7 +2613,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
             probe_hailo_bad,
             soc="eswin-eic7700x",
             stage="day0-pre-forge",
-            node_env={"NODE_ROLE": "billybench"},
+            node_env={"NODE_ROLE": "npubench"},
             kit_env={},
             window_sec=0.0,
             env={},
@@ -2639,7 +2639,7 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
             probe_missing_link,
             soc="eswin-eic7700x",
             stage="day0-pre-forge",
-            node_env={"NODE_ROLE": "billybox"},
+            node_env={"NODE_ROLE": "blaisebox"},
             kit_env={},
             window_sec=0.0,
             env={},
@@ -2719,20 +2719,26 @@ def test_accelerator_pcie_link_validation_and_nvme_width_zero_warn() -> None:
 
 def test_role_alias_normalization_in_defaults_assertions_and_stems() -> None:
     ts = datetime.datetime(2026, 11, 26, 12, 0, 0, tzinfo=datetime.UTC)
-    byh_defaults = get_role_defaults("byh")
-    assert byh_defaults.stem == "devbox"
-    assert byh_defaults.enable_postgres is False
-    byx_defaults = get_role_defaults("byx")
-    assert byx_defaults.stem == "billybox"
-    assert byx_defaults.enable_postgres is False
+    bah_defaults = get_role_defaults("bah")
+    assert bah_defaults.stem == "devbox"
+    assert bah_defaults.enable_postgres is False
+    bla_defaults = get_role_defaults("bla")
+    assert bla_defaults.stem == "blaisebox"
+    assert bla_defaults.enable_postgres is False
+    blabox_defaults = get_role_defaults("blabox")
+    assert blabox_defaults.stem == "blaisebox"
+    assert blabox_defaults.enable_postgres is False
     bab_defaults = get_role_defaults("bab")
     assert bab_defaults.stem == "babbagebox"
     assert bab_defaults.enable_postgres is False
-    assert build_snapshot_stem("byh", "day1-post-forge", ts).startswith("devbox-snapshot-")
-    assert build_snapshot_stem("byx", "day1-post-forge", ts).startswith("billybox-snapshot-")
+    assert build_snapshot_stem("bah", "day1-post-forge", ts).startswith("devbox-snapshot-")
+    assert build_snapshot_stem("bla", "day1-post-forge", ts).startswith("blaisebox-snapshot-")
     assert build_snapshot_stem("bab", "day1-post-forge", ts).startswith("babbagebox-snapshot-")
 
-    for alias in ("byh", "byx", "bab"):
+    for retired in ("billy" + "box", "blybox", "byx", "billy" + "bench", "blybnch", "byh"):
+        assert normalize_role(retired) is None
+
+    for alias in ("bah", "bla", "blabox", "bab"):
         checks = evaluate_assertions(
             profile=get_soc_profile("eswin-eic7700x"),
             stage="day1-post-forge",
@@ -2967,7 +2973,7 @@ def test_hailo_10h_hailo1x_pci_and_h1x_device_runtime_detection() -> None:
         probe_h10_hailo0,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybench"},
+        node_env={"NODE_ROLE": "npubench"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -3000,7 +3006,7 @@ def test_hailo_10h_hailo1x_pci_and_h1x_device_runtime_detection() -> None:
         probe_h1x_dev,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybench"},
+        node_env={"NODE_ROLE": "blaisebox"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -3195,7 +3201,7 @@ def test_role_taxonomy_and_shell_normalization_parity() -> None:
     expected_roles = {
         "brakerbox",
         "babbagebox",
-        "billybox",
+        "blaisebox",
         "thingbox",
         "devbox",
         "mulebox",
@@ -3252,7 +3258,7 @@ def test_accelerator_ignore_policy_matrix_and_cli_tune_override(tmp_path: Path) 
         assert should_ignore_accelerators(always_ignored, "base") is True
 
     # AI personas default to `ai` (evaluate accelerators) and respect non-AI tune overrides
-    for ai_persona in ("billybox", "billybench", "babbagebox", "babbagebench"):
+    for ai_persona in ("blaisebox", "npubench", "babbagebox", "babbagebench"):
         assert should_ignore_accelerators(ai_persona) is False
         assert should_ignore_accelerators(ai_persona, "ai") is False
         assert should_ignore_accelerators(ai_persona, "aituned") is False
@@ -3383,13 +3389,13 @@ def test_accelerator_ignore_policy_matrix_and_cli_tune_override(tmp_path: Path) 
     assert "ORT-D1_HAILO_RUNTIME" not in checks
     assert payload["operational_readiness_test"]["overall_status"] == "PASS"
 
-    # 5. billybench-vf2 (default ai) -> evaluates Hailo assertions
-    p_billy = _make_hailo_probe()
+    # 5. blaisebox (default ai) -> evaluates Hailo assertions
+    p_blaise = _make_hailo_probe()
     payload, _, _, _ = collect_snapshot(
-        p_billy,
+        p_blaise,
         soc="spacemit-k1",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybench"},
+        node_env={"NODE_ROLE": "blaisebox"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -3663,7 +3669,7 @@ def test_ai_native_npu_inspection_and_ort_assertions_across_socs() -> None:
         p_p550,
         soc="eswin-eic7700x",
         stage="day0-pre-forge",
-        node_env={"NODE_ROLE": "billybox", "RVDK_TUNE_PROFILE": "ai:native"},
+        node_env={"NODE_ROLE": "blaisebox", "RVDK_TUNE_PROFILE": "ai:native"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -3675,7 +3681,7 @@ def test_ai_native_npu_inspection_and_ort_assertions_across_socs() -> None:
         p_p550,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybox", "RVDK_TUNE_PROFILE": "ai:native"},
+        node_env={"NODE_ROLE": "blaisebox", "RVDK_TUNE_PROFILE": "ai:native"},
         kit_env={},
         window_sec=0.0,
         env={},
@@ -3687,7 +3693,7 @@ def test_ai_native_npu_inspection_and_ort_assertions_across_socs() -> None:
         p_p550,
         soc="eswin-eic7700x",
         stage="day1-post-forge",
-        node_env={"NODE_ROLE": "billybox", "RVDK_TUNE_PROFILE": "ai:native"},
+        node_env={"NODE_ROLE": "blaisebox", "RVDK_TUNE_PROFILE": "ai:native"},
         kit_env={},
         window_sec=0.0,
         env={},

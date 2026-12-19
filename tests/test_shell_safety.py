@@ -414,8 +414,10 @@ printf '%s\\n%s\\n%s\\n' "$parent_direct" "$parent_sub" "$legacy_tf"
         ("brakerbench", "data"),
         ("databroker", "data"),
         ("databench", "data"),
-        ("billybox", "ai"),
-        ("billybench", "ai"),
+        ("blaisebox", "ai"),
+        ("blabox", "ai"),
+        ("bla", "ai"),
+        ("npubench", "ai"),
         ("babbagebox", "ai"),
         ("babbagebench", "ai"),
     ],
@@ -919,8 +921,10 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
 @pytest.mark.parametrize(
     ("role", "enable_pg", "enable_nfs", "nvme_dev", "expected_skip"),
     [
-        ("billybox", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("billybench", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("blaisebox", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("blabox", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("bla", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("npubench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebox", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("babbagebench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("devbox", "false", "false", "/dev/nonexistent-nvme0n1", True),
@@ -928,11 +932,11 @@ def test_verify_get_data_fs_uuid_jh7110_and_proc_filesystems(
         ("devbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("brakerbench", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("databench", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("byh", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("bah", "false", "false", "/dev/nonexistent-nvme0n1", True),
         ("bab", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("BillyBench", "false", "false", "/dev/nonexistent-nvme0n1", True),
-        ("billybox", "true", "false", "/dev/nonexistent-nvme0n1", False),
-        ("billybench", "false", "true", "/dev/nonexistent-nvme0n1", False),
+        ("BlaiseBox", "false", "false", "/dev/nonexistent-nvme0n1", True),
+        ("blaisebox", "true", "false", "/dev/nonexistent-nvme0n1", False),
+        ("npubench", "false", "true", "/dev/nonexistent-nvme0n1", False),
         ("devbox", "true", "false", "/dev/nonexistent-nvme0n1", False),
         ("devbox", "false", "true", "/dev/nonexistent-nvme0n1", False),
         ("mulebox", "true", "false", "/dev/nonexistent-nvme0n1", False),
@@ -2140,10 +2144,10 @@ def test_forge_stage5e_hailo_provisioning_policy_matrix(tmp_path: Path) -> None:
         ("devbox", "ai", "datatuned", False),
         ("devbench", "ai", "", True),
         ("brakerbox", "ai", "ai", False),
-        ("billybox", "ai", "", True),
-        ("billybox", "ai:hailo", "", True),
-        ("billybox", "ai:native", "", False),
-        ("billybench", "ai", "", True),
+        ("blaisebox", "ai", "", True),
+        ("blaisebox", "ai:hailo", "", True),
+        ("blaisebox", "ai:native", "", False),
+        ("npubench", "ai", "", True),
         ("babbagebox", "ai", "", True),
         ("babbagebox", "data", "", False),
         ("thingbox", "ai", "ai", False),
@@ -2180,7 +2184,7 @@ def test_role_tune_and_split_parity_between_lib_common_and_profiles(tmp_path: Pa
     assert set(ROLE_DEFAULTS.keys()) == {
         "brakerbox",
         "babbagebox",
-        "billybox",
+        "blaisebox",
         "thingbox",
         "devbox",
         "mulebox",
@@ -2197,7 +2201,21 @@ def test_role_tune_and_split_parity_between_lib_common_and_profiles(tmp_path: Pa
     }
 
     role_inputs = sorted(
-        set(ROLE_ALIASES.keys()) | {"unknown-role", "DEVBOX", "MULEBOX", "BillyBench"}
+        set(ROLE_ALIASES.keys())
+        | {
+            "unknown-role",
+            "DEVBOX",
+            "MULEBOX",
+            "BlaiseBox",
+            "BlaBox",
+            "BabbageBench",
+            "billy" + "box",
+            "billy" + "bench",
+            "blybox",
+            "byx",
+            "blybnch",
+            "byh",
+        }
     )
     tune_inputs = sorted(
         set(TUNE_ALIASES.keys())
@@ -2606,13 +2624,13 @@ def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path
         ("--target", "vf2", "--role", "devbox", "--tune", "ai:gpu"),
         ("--target", "vf2", "--role", "devbox", "--tune", "ai:native"),
         ("--target", "titan", "--role", "babbagebox", "--tune", "ai:blackhole"),
-        ("--target", "vf2", "--role", "billybox", "--tune", "ai:native"),
+        ("--target", "vf2", "--role", "blaisebox", "--tune", "ai:native"),
         # Role-vs-tune mismatch rejections
         ("--target", "p550", "--role", "brakerbox", "--tune", "ai:blackhole"),
         ("--target", "p550", "--role", "brakerbox", "--tune", "base"),
         ("--target", "titan", "--role", "babbagebox", "--tune", "data"),
         ("--target", "titan", "--role", "babbagebox", "--tune", "base"),
-        ("--target", "p550", "--role", "billybox", "--tune", "iot"),
+        ("--target", "p550", "--role", "blaisebox", "--tune", "iot"),
         ("--target", "vf2", "--role", "thingbox", "--tune", "ai:hailo"),
     ):
         res = _run_forge(*bad_args)
@@ -2711,7 +2729,7 @@ def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path
     assert "deeptune --tune ai" in _calls()
     assert "Discrete PCIe GPU verified" in res_gpu.stdout
 
-    # Row 7 & 12: `devbox --tune ai:native` & `billybox --tune ai:native` on EIC7700X (p550)
+    # Row 7 & 12: `devbox --tune ai:native` & `blaisebox --tune ai:native` on EIC7700X (p550)
     _reset_hw()
     res_native = _run_forge("--target", "p550", "--role", "devbox", "--tune", "ai:native")
     assert res_native.returncode == 0, res_native.stderr
@@ -2720,10 +2738,10 @@ def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path
     )
     assert "deeptune --tune ai" in _calls()
 
-    res_billy_native = _run_forge("--target", "p550", "--role", "billybox", "--tune", "ai:native")
-    assert res_billy_native.returncode == 0, res_billy_native.stderr
+    res_blaise_native = _run_forge("--target", "p550", "--role", "blaisebox", "--tune", "ai:native")
+    assert res_blaise_native.returncode == 0, res_blaise_native.stderr
     cfg = parse_kv_content(node_env.read_text(encoding="utf-8"))
-    assert cfg["NODE_ROLE"] == "billybox"
+    assert cfg["NODE_ROLE"] == "blaisebox"
     assert cfg["RVDK_TUNE_PROFILE"] == "ai:native"
     assert "deeptune --tune ai" in _calls()
 
@@ -2759,9 +2777,9 @@ def test_forge_canonical_usage_matrix_preflight_failfast_and_tune_flips(tmp_path
     assert cfg_bf["ENABLE_POSTGRES"] == "true"
 
     node_env.unlink()
-    res_cli_legacy = _run_forge("--target", "vf2", "--role", "billybench")
+    res_cli_legacy = _run_forge("--target", "vf2", "--role", "babbagebench")
     assert res_cli_legacy.returncode == 0, res_cli_legacy.stderr
-    assert "DEPRECATED role 'billybench'" in res_cli_legacy.stderr
+    assert "DEPRECATED role 'babbagebench'" in res_cli_legacy.stderr
     assert "--role devbox --tune ai" in res_cli_legacy.stderr
     cfg_leg = parse_kv_content(node_env.read_text(encoding="utf-8"))
     assert cfg_leg["NODE_ROLE"] == "devbox"

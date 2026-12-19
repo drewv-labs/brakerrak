@@ -1,10 +1,10 @@
 <div align="center">
 
-# BrakerBox-Titan:BlackDrive — Tuning, Diagnosis & Validation Engineering Log
+# BrakerBox-Titan:DualDrive — Tuning, Diagnosis & Validation Engineering Log
 
 *End-to-End Bare-Metal Systems Methodology, Ablation Proofs & Root-Cause Postmortems on Milk-V Titan (UltraRISC UR-DP1000)*
 
-> The initial BrakerBox-Titan:BlackDrive build was tuned & tested by Google Gemini 4 Neon ExtraHigh agent via Zed + AGY ACP. Agent had full access to the Titan test node & x86 MuleBox to create synthetic loads.
+> The initial BrakerBox-Titan:DualDrive build was tuned & tested by Google Gemini 4 Neon ExtraHigh agent via Zed + AGY ACP. Agent had full access to the Titan test node & x86 MuleBox to create synthetic loads.
 
 </div>
 
@@ -12,7 +12,7 @@
 
 ## 1. Document Purpose & Experimental Method
 
-This engineering log accompanies [build.md](./build.md) as a complete, reproducible record of **how** and **why** `BrakerBox-Titan:BlackDrive` was built, profiled, broken, diagnosed, tuned, and validated on bare-metal `riscv64` silicon (`Milk-V Titan V1.2`, `UltraRISC UR-DP1000`, `Linux 6.6.137`, `32GB` DDR4, dual `1TB WD_BLACK SN850X` NVMe SSDs).
+This engineering log accompanies [build.md](./build.md) as a complete, reproducible record of **how** and **why** `BrakerBox-Titan:DualDrive` was built, profiled, broken, diagnosed, tuned, and validated on bare-metal `riscv64` silicon (`Milk-V Titan V1.2`, `UltraRISC UR-DP1000`, `Linux 6.6.137`, `32GB` DDR4, dual `1TB WD_BLACK SN850X` NVMe SSDs).
 
 Every optimization kept in the final build followed a strict **Bare-Metal SRE Tuning Loop**:
 
@@ -128,7 +128,7 @@ Running pre-tuning `iperf3` from the `2.5GbE` x86_64 load generator into Titan's
    * Expanded `st_gmac` rings to hardware max (`ethtool -G eth0 rx 1024 tx 1024`).
    * Reduced interrupt coalescing via `ethtool -C eth0 rx-usecs 32 tx-usecs 128` (hardware snapped RX to `31 µs`).
    * Enabled `tcp_bbr` + `fq`, `16 MB` socket buffers (`rmem_max`/`wmem_max`), `tcp_slow_start_after_idle = 0`, and `netdev_max_backlog = 16384`.
-4. **Bounded VM Dirty Writeback (`96-brakerbox-titan-blackdrive.conf`):**
+4. **Bounded VM Dirty Writeback (`96-brakerbox-titan-dualdrive.conf`):**
    * Replaced percentage ratios (`20%` = `6.4 GB`, `10%` = `3.2 GB`) with deterministic byte bounds (`vm.dirty_background_bytes = 67108864` [64 MB], `vm.dirty_bytes = 268435456` [256 MB], `vm.dirty_writeback_centisecs = 100`, `vm.dirty_expire_centisecs = 500`, `vm.vfs_cache_pressure = 50`, `vm.min_free_kbytes = 131072`).
 
 ### 4.3 Measured Network Tuning Delta
@@ -157,7 +157,7 @@ Auditing `pg_settings` after initial `rvdk postgresql` provisioning revealed fiv
 | io_combine_limit | Parallel Seq Scan (50M rows) | Scattered Bitmap Heap Scan | Delta vs. PG 18 Default (128kB) |
 | :--- | ---: | ---: | :--- |
 | 128kB (PG 18 default) | 5,254.3 ms | 15,636.1 ms | Baseline |
-| 256kB (Selected BlackDrive Default) | 5,007.4 ms | 15,033.2 ms | -4.7% Seq Scan / -3.9% Bitmap Scan |
+| 256kB (Selected DualDrive Default) | 5,007.4 ms | 15,033.2 ms | -4.7% Seq Scan / -3.9% Bitmap Scan |
 | 512kB (SN850X MDTS=7 ceiling) | 5,108.7 ms | 14,844.0 ms | -2.8% Seq Scan / -5.1% Bitmap Scan |
 
 `256kB` delivered the lowest sequential scan wall time while capturing most of the bitmap scan reduction without over-fetching on narrower random ranges, while `io_max_combine_limit = 512kB` allows analytical sessions to opt into `512kB` dynamically.

@@ -300,6 +300,7 @@ chmod +x \
     "${ENGINE_DIR}/install-cli.sh" \
     "${ENGINE_DIR}"/src/scripts/*.sh \
     "${ENGINE_DIR}"/src/benchmarks/*.sh \
+    "${ENGINE_DIR}"/src/deeptune/*.sh \
     "${ENGINE_DIR}"/src/images/common/*.sh \
     "${ENGINE_DIR}"/src/tools/*.sh 2>/dev/null || true
 
@@ -421,6 +422,7 @@ if [[ "$QUIET_MODE" == "false" ]]; then
    sudo brakerrak verify [--use-pkg-cache]  # Run 5-stage convergence & idempotency harness
    sudo brakerrak reset --confirm-destroy   # Roll back NVMe to factory 512e & Day-0 state
    brakerrak flash [list|<build> ...]       # Flash BrakerRak appliance images via RVDK flasher
+   sudo brakerrak build-image [options]     # Capture, sysprep, shrink & audit golden images locally
    sudo brakerrak init-payload              # Initialize 4Kn payload NVMe + PG18 + PigeonCoop on flashed image
    brakerrak branch                         # Print short git commit hash of active BrakerRak engine
    sudo brakerrak update [--force]          # Pull latest RVDK + BrakerRak engines from GitHub

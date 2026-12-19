@@ -4,7 +4,7 @@
 # Path: brakerrak/src/scripts/verify-convergence.sh
 #
 # Usage:
-#   sudo brakerrak verify [--role brakerbox|babbagebox|billybox|thingbox|devbox|mulebox] [--tune <profile>] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
+#   sudo brakerrak verify [--role brakerbox|babbagebox|blaisebox|thingbox|devbox|mulebox] [--tune <profile>] [--hostname <name>] [--force-rebuild-pg] [--no-apt-update] [--noprogbar]
 #   sudo ./src/scripts/verify-convergence.sh [--out-dir ~/.brakerrak/snapshots] [--noprogbar]
 #   brakerrak verify --target p4 --role devbox --tune iot --stage-dir /Volumes/RVDK_P4_SD
 # ==============================================================================
@@ -23,7 +23,7 @@ Usage: sudo brakerrak verify [options] [forge-options...]
 
 Options:
   --target <slug>          Override silicon target for ORT snapshots and forge passes
-  --role <role>            brakerbox | babbagebox | billybox | thingbox | devbox | mulebox
+  --role <role>            brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox
   --tune <profile>         base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
   --media <nvme|sd>        Override target storage media (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>        Host-assisted SD staging root (validates staged config digest idempotency)
@@ -322,7 +322,7 @@ _verify_is_optional_nvme_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|babbagebox|devbox|mulebox) return 0 ;;
+        blaisebox|babbagebox|devbox|mulebox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -360,7 +360,7 @@ _verify_is_accel_persona() {
         role="$(tr '[:upper:]' '[:lower:]' <<< "$role")"
     fi
     case "$role" in
-        billybox|babbagebox|devbox|mulebox) return 0 ;;
+        blaisebox|babbagebox|devbox|mulebox) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -457,7 +457,7 @@ _verify_refresh_node_vars() {
                 ENABLE_NFS_SERVER="false"
                 STORAGE_MEDIA="sd"
                 ;;
-            babbagebox|billybox|*)
+            babbagebox|blaisebox|*)
                 ENABLE_POSTGRES="false"
                 ENABLE_MQTT_BROKER="false"
                 ENABLE_NFS_SERVER="false"
