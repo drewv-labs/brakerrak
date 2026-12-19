@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/rv2-blackdrive",
+  "tag": "rv2-blackdrive",
+  "name": "BrakerBox-RV2:BlackDrive (Orange Pi RV2 SpacemiT K1 / Ky X1)",
+  "role": "brakerbox",
+  "variant": "blackdrive",
+  "soc": "spacemit/k1",
+  "arch": "riscv64",
+  "default_os": "debian-13",
+  "default_user": "braker",
+  "release_tag": "images-v1",
+  "media": {
+    "sd": {
+      "mode": "raw",
+      "description": "BrakerBox-RV2:BlackDrive microSD OS image (Debian 13 Trixie, race-car trimmed, PG18.7 io_uring + Ganesha 6.5 + PigeonCoop, Hailo inactive)",
+      "image": "drewvlabs-brakerbox-rv2-blackdrive-debian-13-riscv64.img.zst",
+      "sha256": "",
+      "root_part": "auto",
+      "root_label": "rvdk_sd_root",
+      "require_512b_sector": false,
+      "gpt_fixup": false,
+      "min_size_gib": 8,
+      "max_safe_gib": 512,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-RV2:BlackDrive (Orange Pi RV2 SpacemiT K1 / Ky X1) Bring-Up:",
+        "   1. Insert the flashed microSD card into Orange Pi RV2 alongside a",
+        "      dedicated M.2 NVMe payload SSD (e.g. 1TB WD_BLACK SN7100).",
+        "      Any secondary Hailo-8L M.2 module stays strictly inactive.",
+        "   2. Connect 1GbE (end0) or debug UART (115200 8N1 on ttyS0) and power on.",
+        "   3. First boot automatically regenerates unique SSH host keys and",
+        "      expands the root ext4 partition to fill the microSD card.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - With '--ssh-key auto': ssh braker@<rv2-ip> (key-only SSH).",
+        "      - Without '--ssh-key':   ssh braker@<rv2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the M.2 NVMe (4Kn Dual-LVM + fresh PG 18.7 cluster +",
+        "      unique PigeonCoop secrets + warning-free Ganesha 6.5 export):",
+        "      sudo brakerrak init-payload",
+        "   6. Validate Day-1 readiness:",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

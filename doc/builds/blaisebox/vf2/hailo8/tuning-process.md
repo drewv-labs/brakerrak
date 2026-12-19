@@ -242,10 +242,26 @@ Compiling the entire 6-layer stack into [blaisebox-vf2-hailo8.sh](../../../../..
 2. **StarFive JH7110 Warm-Reboot vs. Cold Power-Cycle Quirk:** Executing software `sudo systemctl reboot` cleanly flushed journals (`systemd-shutdown[1]: Syncing filesystems and block devices` → `Journal stopped`), then stalled inside the JH7110 warm-reboot hardware/PCIe reset path (a known VisionFive 2 platform quirk when active M.2 PCIe payloads stay powered across SBI warm reset). Following a physical cold power cycle, `DevBox-VF2` booted cleanly in **`28.94 s`** (`7.92 s` kernel + `21.02 s` userspace; `multi-user.target` in `18.64 s`) with `blaisebox-vf2-hailo8-tune.service` completing in `250 ms` (`status=0/SUCCESS`).
 
 ### 9.2 Verified Post-Cold-Boot Convergence Checklist
-* **Pass-2 Idempotency:** `sudo brakerrak --role blaisebox --tune hailo8 --media sd --hostname devbox-vf2 --no-apt-update --noprogbar` exited `0` with **100% `[SKIP]`** across Stage 5E (`rvdk mods/hailo`) and all 8 Stage 5F layers.
-* **Persisted Hardware State:** `hailo_pci` (`no_power_mode=Y`, `o_dbg=3`, `force_allocation_from_driver=0`, `force_desc_page_size=0`), `lspci` (`Status: D0`, `MaxPayload 128 bytes`, **`MaxReadReq 4096 bytes`**, zero AER errors), `eth0` (`RX/TX=1024`, `rx-usecs=99`, `tx-usecs=500`, `rps_cpus=0`, `xps_cpus=0`, `IRQ 15/16/17 eff=3`), `mmcblk1` (`[none]`, **`ra=512`**, `rq_affinity=2`, `add_random=0`, `IRQ 65/73 eff=2`, `/` `noatime,nodiratime,commit=60`), `performance @ 1500 MHz` on all 4 harts, `11` running services, only `:22` listening, `301 MiB` used RAM (`7,588 MiB` available).
-* **Day-1 ORT (`sudo brakerrak ort --stage day1-post-forge`):** **`7/7 [PASS]`** (`ORT-01`..`ORT-06` + `ORT-D1_HAILO_RUNTIME`, `35.85 °C` idle die, `Hailo TS0 = 23.20 °C / TS1 = 23.00 °C`).
+* **Pass-2 Idempotency:** `sudo brakerrak --role blaisebox --tune hailo8 --media sd --hostname devbox-vf2 --no-apt-update --noprogbar` exited `0` in `24 s` with **100% `[SKIP]`** across Stage 5E (`rvdk mods/hailo`) and all Stage 5F layers (protected by `/var/lib/brakerrak/racecar-trimmed.stamp` passing `--skip-upgrade` to `rvdk day0` on Pass 2).
+* **Persisted Hardware State:** `hailo_pci` (`no_power_mode=Y`, `o_dbg=3`, `force_allocation_from_driver=0`, `force_desc_page_size=0`), `lspci` (`Status: D0`, `MaxPayload 128 bytes`, **`MaxReadReq 4096 bytes`**, zero AER errors), `eth0` (`RX/TX=1024`, `rx-usecs=99`, `tx-usecs=500`, `rps_cpus=0`, `xps_cpus=0`, `IRQ 15/16/17 eff=3`), `mmcblk1` (`[none]`, **`ra=512`**, `rq_affinity=2`, `add_random=0`, `IRQ 65/73 eff=2`, `/` `noatime,nodiratime,commit=60`), `performance @ 1500 MHz` on all 4 harts, only `:22` listening.
+* **Day-1 ORT (`sudo brakerrak ort --stage day1-post-forge`):** **`7/7 [PASS]`** (`ORT-01`..`ORT-06` + `ORT-D1_HAILO_RUNTIME`, `35.16–35.85 °C` idle die, `Hailo TS0 = 23.20 °C / TS1 = 23.00 °C`).
 * **Post-Cold-Boot Remote Sanity Proof (`MuleBox → VF2`, `10 s` Mix-3 `bs=8, inf=8, dma_map=1`):** **`vdev_open = 1.77 ms`**, **`87.50 FPS`** (`29.10 / 28.80 / 29.60 FPS`), **`47.37 MB/s`**, `p50 = 272.2 ms`, **`0` errors**, `0` PCIe AER errors.
+
+### 9.3 Phase 8 — "Race Car" Appliance Trim & Golden Image Capture (`build-image --live-root`)
+Following functional verification, [blaisebox-vf2-hailo8.sh](../../../../../src/deeptune/blaisebox-vf2-hailo8.sh) was expanded into a full **Race-Car Edition DeepTune** trimming every subsystem unrelated to VF2 Hailo-8 inference (StarFive PowerVR GPU `img-pvr-rogue`, VPU `vpu-modules-*`, camera ISP `v4l2test`/`/opt/ISP`, audio/BT/Wi-Fi, Docker/containerd/registry, Mesa OpenCL/LLVM-19/Clang, GNOME PIM/Evolution, Exim4, LVM2/XFS/SAN, AppArmor, compile-only toolchains, legacy Debian 12 ABI orphans, docs/manpages/non-English locales, and unused timers/sockets, while preserving `libbluetooth3` for `network-manager`, `git` for `brakerrak update`, `linux-perf`, `python3`, `HailoRT 4.24.0`, `gdisk`, and `cloud-guest-utils`):
+
+| Race-Car Footprint Metric | Baseline Post-RVDK | Race-Car `BlaiseBox-VF2:Hailo8` | Delta |
+| :--- | ---: | ---: | :--- |
+| **Rootfs Disk Usage (`/dev/mmcblk1p4`)** | 2.5 GiB | **648 MiB** *(539 MiB sysprepped)* | **`-74.1%` (`-1.85 GiB`)** |
+| **Installed Debian Packages** | 544 | **330** | **`-214` packages** |
+| **Loaded Kernel Modules (`lsmod`)** | 5 (`vdec`, `venc`, `jpu`, `dm_mod`, `hailo_pci`) | **1 (`hailo_pci` ONLY)** | **Zero non-NPU kmods** |
+| **Running Systemd Services** | 17 | **9** | **`-47%` (bare POSIX + SSH + NM)** |
+| **Active Timers** | 6 | **1** (`systemd-tmpfiles-clean`) | **`-83%` background jitter** |
+| **Golden Image (`zstd -19`, `+512 MiB` headroom)** | — | **218 MiB** (`1.29 GiB` raw, `16.59%` ratio) | Verified via `--audit-only`, `sgdisk -v`, & `7/7` Day-1 ORT |
+
+* **Two Live Catches During Image Capture:**
+  1. `expand-disk.service` lives directly in `/etc/systemd/system/` on StarFive Debian, causing `systemctl mask` to no-op until the file is deleted; removing `/etc/systemd/system/expand-disk.service` before masking achieves clean `masked` status and hands 100% partition expansion cleanly to `brakerbox-firstboot.service` (`sgdisk -e` + `growpart` + `resize2fs`).
+  2. Added `udevadm settle` after `losetup --find --show -rP` in [build-image.sh](../../../../../src/tools/build-image.sh) `--audit-only <.img>` mode plus `--live-root` `WORK_IMG`/`OUT_DIR`/`/boot/*` rsync exclusions; verified decompressed GPT (`p1` `spl`, `p2` `uboot`, `p3` `100M` vfat `/boot`, `p4` `1.2G` ext4 `root`) passed `sgdisk -v` and standalone `--audit-only` (`[BRAKERRAK:AUDIT:OK]`).
 
 ---
 

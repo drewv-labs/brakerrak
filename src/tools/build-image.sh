@@ -10,9 +10,11 @@
 # Supported Modes (via `brakerrak build-image ...` or direct execution):
 #   1. Capture from an UNMOUNTED OS block device (e.g. Titan booted from USB-A):
 #        sudo brakerrak build-image --source-dev /dev/nvme1n1
-#   2. Sysprep & shrink an existing raw .img file (copies first; source untouched):
+#   2. Capture cleanly from the active live root filesystem (e.g. RV2 microSD):
+#        sudo brakerrak build-image --live-root --work-dir /mnt/nfs_vault/img_work
+#   3. Sysprep & shrink an existing raw .img file (copies first; source untouched):
 #        sudo brakerrak build-image --source-img ./raw-os.img
-#   3. Standalone read-only hygiene audit of a rootfs directory or .img file:
+#   4. Standalone read-only hygiene audit of a rootfs directory or .img file:
 #        brakerrak build-image --audit-only /path/to/rootfs_or_img
 # ==============================================================================
 
@@ -48,6 +50,7 @@ usage() {
     cat <<'EOF'
 Usage:
   sudo brakerrak build-image --source-dev <unmounted_dev> [options]
+  sudo brakerrak build-image --live-root [options]
   sudo brakerrak build-image --source-img <raw_image.img> [options]
   brakerrak build-image --audit-only <rootfs_dir_or_img> [--extra-forbidden <regex>]
   brakerrak build-image --sysprep-dir <rootfs_dir> [options]
@@ -55,11 +58,14 @@ Usage:
 Description:
   Captures, syspreps (scrubs personal state, machine-id, SSH host keys, lab
   CIDRs, secrets, and replaces human users with a generic UID 1000 account),
-  shrinks, audits read-only, and compresses a BrakerRak golden appliance image
-  staged locally in ~/brakerrak-releases/ (never uploads to GitHub).
+  shrinks (supports both GPT and DOS/MBR partition tables), audits read-only,
+  and compresses a BrakerRak golden appliance image staged locally in
+  ~/brakerrak-releases/ (never uploads to GitHub).
 
 Options:
       --source-dev <dev>          Unmounted source OS block device (compact sparse capture)
+      --live-root                 Clean file-level capture from active rootfs (copies static boot
+                                  sectors + fresh mkfs.ext4 + rsync -aHAXx; ideal for microSD SBCs)
       --source-img <path>         Source raw .img file (copied before mutation; original untouched)
       --sysprep-dir <dir>         Run sysprep + audit directly against a staged rootfs directory
       --audit-only <dir_or_img>   Run fail-closed read-only hygiene audit and exit
@@ -84,6 +90,7 @@ EOF
 }
 
 SOURCE_DEV=""
+LIVE_ROOT="false"
 SOURCE_IMG=""
 SYSPREP_DIR=""
 AUDIT_ONLY=""
@@ -116,6 +123,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --source-dev=*)
             SOURCE_DEV="${1#*=}"
+            shift
+            ;;
+        --live-root)
+            LIVE_ROOT="true"
             shift
             ;;
         --source-img)
@@ -283,11 +294,12 @@ fi
 
 MODE_COUNT=0
 [[ -n "$SOURCE_DEV" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
+[[ "$LIVE_ROOT" == "true" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
 [[ -n "$SOURCE_IMG" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
 [[ -n "$SYSPREP_DIR" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
 [[ -n "$AUDIT_ONLY" ]] && MODE_COUNT=$(( MODE_COUNT + 1 ))
 if (( MODE_COUNT != 1 )); then
-    log_fatal "Specify exactly one mode: --source-dev, --source-img, --sysprep-dir, or --audit-only (try --help)."
+    log_fatal "Specify exactly one mode: --source-dev, --live-root, --source-img, --sysprep-dir, or --audit-only (try --help)."
 fi
 
 FIRSTBOOT_SH="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.sh"
@@ -532,26 +544,23 @@ PY
         printf '%s:100000:65536\n' "$TARGET_USER" > "${root_dir}/etc/subgid"
     fi
 
-    # 2. Hostname & /etc/hosts normalization
+    # 2. Hostname, /etc/hosts & /etc/resolv.conf normalization
     printf '%s\n' "$TARGET_HOSTNAME" > "${root_dir}/etc/hostname"
     if [[ -f "${root_dir}/etc/hosts" ]]; then
-        python3 - "${root_dir}/etc/hosts" "$TARGET_HOSTNAME" <<'PY'
-import pathlib, re, sys
-p = pathlib.Path(sys.argv[1])
-hn = sys.argv[2]
-lines = p.read_text(encoding="utf-8").splitlines()
-out = []
-saw_127_0_1_1 = False
-for line in lines:
-    if re.match(r"^\s*127\.0\.1\.1\s+", line):
-        out.append(f"127.0.1.1\t{hn}")
-        saw_127_0_1_1 = True
-    else:
-        out.append(line)
-if not saw_127_0_1_1:
-    out.append(f"127.0.1.1\t{hn}")
-p.write_text("\n".join(out) + "\n", encoding="utf-8")
-PY
+        cat > "${root_dir}/etc/hosts" <<EOF
+127.0.0.1	localhost
+127.0.1.1	${TARGET_HOSTNAME}
+
+# The following lines are desirable for IPv6 capable hosts
+::1	localhost ip6-localhost ip6-loopback
+fe00::0	ip6-localnet
+ff00::0	ip6-mcastprefix
+ff02::1	ip6-allnodes
+ff02::2	ip6-allrouters
+EOF
+    fi
+    if [[ -f "${root_dir}/etc/resolv.conf" && ! -L "${root_dir}/etc/resolv.conf" ]]; then
+        printf '# Populated at boot by NetworkManager / DHCP\n' > "${root_dir}/etc/resolv.conf"
     fi
 
     # 3. Scrub /etc/brakerrak/node.env (keep role/tune, clear lab-specific values & fix group ownership)
@@ -640,6 +649,7 @@ PY
             chmod +x \
                 "${root_dir}/usr/local/share/brakerrak/engine/forge.sh" \
                 "${root_dir}/usr/local/share/brakerrak/engine/install-cli.sh" \
+                "${root_dir}/usr/local/share/brakerrak/engine"/src/deeptune/*.sh \
                 "${root_dir}/usr/local/share/brakerrak/engine"/src/scripts/*.sh \
                 "${root_dir}/usr/local/share/brakerrak/engine"/src/benchmarks/*.sh \
                 "${root_dir}/usr/local/share/brakerrak/engine"/src/images/common/*.sh \
@@ -684,11 +694,19 @@ PY
 
     # 5. Scrub PigeonCoop live secrets, leave tuned template
     if [[ -d "${root_dir}/etc/pigeoncoop" ]]; then
-        rm -f "${root_dir}/etc/pigeoncoop/pigeoncoop.toml"
-        cat > "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl" <<'EOF'
+        rm -f "${root_dir}/etc/pigeoncoop/pigeoncoop.toml" "${root_dir}/etc/pigeoncoop/.bench_secrets"
+        local _coop_tags='["coop", "databroker", "riscv64", "bidrive"]'
+        local _coop_max_conns="32"
+        if [[ "$IMAGE_NAME" == *rv2* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "spacemit-k1"]'
+            _coop_max_conns="24"
+        elif [[ "$IMAGE_NAME" == *blackdrive* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64"]'
+        fi
+        cat > "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl" <<EOF
 mesh_name      = "__MESH_NAME__"
 node_id        = "__NODE_ID__"
-tags           = ["coop", "databroker", "riscv64", "bidrive"]
+tags           = ${_coop_tags}
 self_observe   = true
 poll_interval  = "5s"
 spool_capacity = 10000
@@ -704,7 +722,7 @@ edge_password = "__MQTT_EDGE_PASSWORD__"
 
 [database]
 url       = "postgres://ctd_ingestor:__INGEST_PASSWORD__@127.0.0.1:5432/pigeons_ctd"
-max_conns = 32
+max_conns = ${_coop_max_conns}
 min_conns = 4
 
 [ingest]
@@ -777,12 +795,13 @@ PY
     fi
     rm -rf "${root_dir}/etc/lvm/archive"/* "${root_dir}/etc/lvm/backup"/*
     rm -f "${root_dir}/root/.ssh/authorized_keys" "${root_dir}/root/.bash_history"
-    rm -rf "${root_dir}/root/.config/pigeons" "${root_dir}/root/.brakerrak"
+    rm -rf "${root_dir}/root/.config/pigeons" "${root_dir}/root/.brakerrak" "${root_dir}/root/.debug"
     rm -rf "${root_dir}/var/lib/systemd/random-seed"
     rm -rf "${root_dir}/var/lib/dhcp"/* "${root_dir}/etc/NetworkManager/system-connections"/*
     rm -rf "${root_dir}/var/log/journal"/* "${root_dir}/var/log/ganesha"/* "${root_dir}/var/log/postgresql"/*
     rm -rf "${root_dir}/tmp"/* "${root_dir}/var/tmp"/*
-    rm -f "${root_dir}/var/cache/apt/archives"/*.deb
+    rm -f "${root_dir}/var/cache/apt/archives"/*.deb "${root_dir}/var/cache/apt/pkgcache.bin" "${root_dir}/var/cache/apt/srcpkgcache.bin"
+    rm -rf "${root_dir}/var/lib/apt/lists"/* "${root_dir}/var/backups"/*
 
     log_ok "Completed rootfs sysprep for ${root_dir}"
 }
@@ -923,6 +942,8 @@ if nenv_p.is_file():
 # 6. No live PigeonCoop secrets or secondary NVMe fstab entries
 if (root / "etc" / "pigeoncoop" / "pigeoncoop.toml").exists():
     errors.append("Live /etc/pigeoncoop/pigeoncoop.toml must be removed (use .tmpl)")
+if (root / "etc" / "pigeoncoop" / ".bench_secrets").exists():
+    errors.append("Live /etc/pigeoncoop/.bench_secrets must be removed")
 if (root / "root" / ".config" / "pigeons").exists():
     errors.append("/root/.config/pigeons must be removed")
 
@@ -945,6 +966,12 @@ ganesha = root / "etc" / "ganesha" / "ganesha.conf"
 if ganesha.is_file():
     if re.search(r"Clients\s*=\s*(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)", ganesha.read_text(encoding="utf-8")):
         errors.append("LAN CIDR left in /etc/ganesha/ganesha.conf")
+
+resolv = root / "etc" / "resolv.conf"
+if resolv.is_file() and not resolv.is_symlink():
+    rtxt = resolv.read_text(encoding="utf-8", errors="ignore")
+    if re.search(r"^\s*nameserver\s+(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.|fd[0-9a-f]{2}:)", rtxt, re.MULTILINE | re.IGNORECASE):
+        errors.append("Private LAN/ULA nameserver left in /etc/resolv.conf")
 
 # 8. Firstboot unit installed & payload services disabled
 if not (root / "usr" / "local" / "sbin" / "brakerbox-firstboot.sh").is_file():
@@ -994,8 +1021,14 @@ PY
 _find_ext4_root_part() {
     local dev="$1"
     local part="" fstype="" found=""
+    if command -v udevadm >/dev/null 2>&1; then
+        udevadm settle 2>/dev/null || true
+    fi
     while IFS=' ' read -r part fstype; do
         [[ -n "$part" ]] || continue
+        if [[ -z "$fstype" && -b "$part" ]] && command -v blkid >/dev/null 2>&1; then
+            fstype="$(blkid -s TYPE -o value "$part" 2>/dev/null || true)"
+        fi
         if [[ "$fstype" == "ext4" ]]; then
             found="$part"
         fi
@@ -1055,6 +1088,70 @@ _safe_e2fsck() {
     fi
 }
 
+_detect_pttype() {
+    local target="$1"
+    local pt=""
+    pt="$(blkid -s PTTYPE -o value "$target" 2>/dev/null || true)"
+    if [[ -z "$pt" ]] && command -v sfdisk >/dev/null 2>&1; then
+        pt="$(sfdisk -d "$target" 2>/dev/null | awk '/^label:/ {print $2; exit}' || true)"
+    fi
+    printf '%s\n' "${pt:-gpt}"
+}
+
+_rewrite_dos_part() {
+    local img_file="$1" partnum="$2" start_sec="$3" size_sectors="$4"
+    local dump="" boot_flag="" part_type="83" label_id=""
+    dump="$(sfdisk -d "$img_file" 2>/dev/null || true)"
+    label_id="$(awk '/^label-id:/ {print $2; exit}' <<< "$dump")"
+    local existing_line=""
+    existing_line="$(awk -v n="$partnum" '$1 ~ ("[^0-9]" n "$") {print; exit}' <<< "$dump")"
+    if [[ "$existing_line" == *"bootable"* ]]; then
+        boot_flag=", bootable"
+    fi
+    if [[ "$existing_line" =~ type=([0-9a-fA-F]+) ]]; then
+        part_type="${BASH_REMATCH[1]}"
+    fi
+
+    # Rewrite target partition while preserving any earlier partitions verbatim
+    python3 - "$dump" "$partnum" "$start_sec" "$size_sectors" "$part_type" "$boot_flag" "$label_id" <<'PY' | sfdisk --no-reread --force "$img_file" >/dev/null
+import re, sys
+
+dump, partnum_s, start_s, size_s, ptype, boot_flag, label_id = sys.argv[1:8]
+partnum = int(partnum_s)
+start_i = int(start_s)
+size_i = int(size_s)
+
+header = ["label: dos", "unit: sectors"]
+if label_id:
+    header.insert(1, f"label-id: {label_id}")
+
+part_lines = []
+replaced = False
+pat = re.compile(rf"^(\S+?)p?{partnum}\s*:")
+for line in dump.splitlines():
+    s = line.strip()
+    if not s or ":" not in s:
+        continue
+    if s.startswith(("label:", "label-id:", "device:", "unit:", "sector-size:")):
+        continue
+    if pat.match(s):
+        dev = s.split(":", 1)[0].strip()
+        sz_clause = f"size={size_i}, " if size_i > 0 else ""
+        part_lines.append(f"{dev} : start={start_i}, {sz_clause}type={ptype}{boot_flag}")
+        replaced = True
+    else:
+        part_lines.append(s)
+
+if not replaced:
+    sz_clause = f"size={size_i}, " if size_i > 0 else ""
+    part_lines.append(f"start={start_i}, {sz_clause}type={ptype}{boot_flag}")
+
+print("\n".join(header))
+print()
+print("\n".join(part_lines))
+PY
+}
+
 _require_linux_root_tools() {
     if [[ "$(uname -s)" != "Linux" ]]; then
         log_fatal "Disk/image capture and loopback shrinking require Linux (use --audit-only or --sysprep-dir on macOS)."
@@ -1063,9 +1160,12 @@ _require_linux_root_tools() {
         log_fatal "Loopback image capture and shrinking require root privileges (run with sudo)."
     fi
     local tool
-    for tool in losetup sgdisk lsblk blkid e2fsck resize2fs zstd sha256sum python3; do
+    for tool in losetup lsblk blkid e2fsck resize2fs zstd sha256sum python3; do
         command -v "$tool" >/dev/null 2>&1 || log_fatal "Missing required Linux tool: '${tool}'"
     done
+    if ! command -v sgdisk >/dev/null 2>&1 && ! command -v sfdisk >/dev/null 2>&1; then
+        log_fatal "Missing partition table tool: install 'gdisk' (sgdisk) or 'fdisk' (sfdisk)."
+    fi
 }
 
 # ==============================================================================
@@ -1079,6 +1179,9 @@ if [[ -n "$AUDIT_ONLY" ]]; then
         _require_linux_root_tools
         _loop="$(losetup --find --show -rP "$AUDIT_ONLY")"
         _IMG_LOOPS+=("$_loop")
+        if command -v udevadm >/dev/null 2>&1; then
+            udevadm settle 2>/dev/null || true
+        fi
         _rpart="$(_find_ext4_root_part "$_loop")"
         [[ -n "$_rpart" && -b "$_rpart" ]] || log_fatal "No ext4 root partition found in ${AUDIT_ONLY}"
         _mnt="$(mktemp -d /tmp/brak-audit.XXXXXX)"
@@ -1117,12 +1220,17 @@ if [[ -n "$SOURCE_DEV" ]]; then
             log_fatal "Safety Interlock: ${SOURCE_DEV} has active mount '${mnt_line}'. Boot from USB-A so the OS NVMe is 100% unmounted before capture!"
         done < <(lsblk -nrpo MOUNTPOINTS "$SOURCE_DEV" 2>/dev/null || lsblk -nrpo MOUNTPOINT "$SOURCE_DEV" 2>/dev/null || true)
     fi
+elif [[ "$LIVE_ROOT" == "true" ]]; then
+    if [[ "$(uname -s)" == "Linux" ]]; then
+        LIVE_ROOT_PART="$(findmnt -no SOURCE / 2>/dev/null || true)"
+        [[ -n "$LIVE_ROOT_PART" && -b "$LIVE_ROOT_PART" ]] || log_fatal "--live-root requires a block-backed root filesystem (got '${LIVE_ROOT_PART:-none}')."
+    fi
 elif [[ -n "$SOURCE_IMG" ]]; then
     [[ -f "$SOURCE_IMG" ]] || log_fatal "--source-img not found: ${SOURCE_IMG}"
 fi
 
 log_brak "BrakerRak Golden Image Build Plan:"
-log_brak "  Source       : ${SOURCE_DEV:-$SOURCE_IMG}"
+log_brak "  Source       : ${SOURCE_DEV:-${SOURCE_IMG:-live-root (${LIVE_ROOT_PART:-/})}}"
 log_brak "  Staging Dir  : ${OUT_DIR} (local only; never uploaded to GitHub)"
 log_brak "  Output Image : ${IMAGE_NAME}.zst"
 log_brak "  Default User : ${TARGET_USER} (UID 1000, passworded sudo)"
@@ -1166,43 +1274,68 @@ FINAL_RAW="${OUT_DIR}/${IMAGE_NAME}"
 FINAL_ZST="${FINAL_RAW}.zst"
 WORK_IMG=""
 
-if [[ -n "$SOURCE_DEV" ]]; then
-    command -v rsync >/dev/null 2>&1 || log_fatal "Missing 'rsync' (required for compact sparse capture from --source-dev)."
-    command -v mkfs.ext4 >/dev/null 2>&1 || log_fatal "Missing 'mkfs.ext4' (required for compact sparse capture from --source-dev)."
+if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
+    command -v rsync >/dev/null 2>&1 || log_fatal "Missing 'rsync' (required for compact sparse capture)."
+    command -v mkfs.ext4 >/dev/null 2>&1 || log_fatal "Missing 'mkfs.ext4' (required for compact sparse capture)."
 
-    SRC_ROOT_PART="$(_find_ext4_root_part "$SOURCE_DEV")"
-    [[ -n "$SRC_ROOT_PART" && -b "$SRC_ROOT_PART" ]] || log_fatal "No ext4 root partition found on ${SOURCE_DEV}"
+    CAP_DISK=""
+    SRC_ROOT_PART=""
+    SRC_TREE=""
+    if [[ "$LIVE_ROOT" == "true" ]]; then
+        SRC_ROOT_PART="$(findmnt -no SOURCE / 2>/dev/null || true)"
+        [[ -n "$SRC_ROOT_PART" && -b "$SRC_ROOT_PART" ]] || log_fatal "Could not resolve live root block device."
+        _pk="$(lsblk -no PKNAME "$SRC_ROOT_PART" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
+        [[ -n "$_pk" && -b "/dev/${_pk}" ]] || log_fatal "Could not resolve parent disk for ${SRC_ROOT_PART}."
+        CAP_DISK="/dev/${_pk}"
+        SRC_TREE="/"
+    else
+        CAP_DISK="$SOURCE_DEV"
+        SRC_ROOT_PART="$(_find_ext4_root_part "$SOURCE_DEV")"
+        [[ -n "$SRC_ROOT_PART" && -b "$SRC_ROOT_PART" ]] || log_fatal "No ext4 root partition found on ${SOURCE_DEV}"
+        SRC_MNT="$(mktemp -d /tmp/brak-srcmnt.XXXXXX)"
+        _IMG_TMPDIRS+=("$SRC_MNT")
+        mount -o ro "$SRC_ROOT_PART" "$SRC_MNT"
+        _IMG_MOUNTS+=("$SRC_MNT")
+        SRC_TREE="$SRC_MNT"
+    fi
 
-    SRC_MNT="$(mktemp -d /tmp/brak-srcmnt.XXXXXX)"
-    _IMG_TMPDIRS+=("$SRC_MNT")
-    mount -o ro "$SRC_ROOT_PART" "$SRC_MNT"
-    _IMG_MOUNTS+=("$SRC_MNT")
-
-    USED_MIB="$(df -Pm "$SRC_MNT" | awk 'NR==2 {print $3}')"
+    SRC_PTTYPE="$(_detect_pttype "$CAP_DISK")"
+    USED_MIB="$(df -Pm "$SRC_TREE" | awk 'NR==2 {print $3}')"
     ROOT_UUID="$(blkid -s UUID -o value "$SRC_ROOT_PART")"
     ROOT_LABEL="$(blkid -s LABEL -o value "$SRC_ROOT_PART" || true)"
     ROOT_PARTNUM="$(_block_partnum "$SRC_ROOT_PART")"
-    ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$SRC_ROOT_PART" || true)"
-    ROOT_PARTNAME="$(sgdisk -i "$ROOT_PARTNUM" "$SOURCE_DEV" 2>/dev/null | sed -n "s/^Partition name: '\\(.*\\)'\$/\\1/p" | head -n 1 || true)"
+    ROOT_PARTUUID=""
+    ROOT_PARTNAME=""
+    if [[ "$SRC_PTTYPE" == "gpt" ]]; then
+        command -v sgdisk >/dev/null 2>&1 || log_fatal "Missing 'sgdisk' (required for GPT capture)."
+        ROOT_PARTUUID="$(blkid -s PARTUUID -o value "$SRC_ROOT_PART" || true)"
+        ROOT_PARTNAME="$(sgdisk -i "$ROOT_PARTNUM" "$CAP_DISK" 2>/dev/null | sed -n "s/^Partition name: '\\(.*\\)'\$/\\1/p" | head -n 1 || true)"
+    else
+        command -v sfdisk >/dev/null 2>&1 || log_fatal "Missing 'sfdisk' (required for DOS/MBR capture)."
+    fi
 
-    # Inspect start sector of root partition so all prior boot/EFI partitions fit verbatim
+    # Inspect start sector of root partition so all prior boot/EFI/SPL sectors fit verbatim
     ROOT_START_SEC="$(_block_start_sector "$SRC_ROOT_PART")"
     PREFIX_MIB=$(( (ROOT_START_SEC * 512 / 1048576) + 16 ))
     TARGET_IMG_MIB=$(( PREFIX_MIB + USED_MIB + HEADROOM_MIB + 2048 ))
 
     _setup_work_img "$TARGET_IMG_MIB"
 
-    log_brak "Compact sparse capture: ${USED_MIB} MiB used on ${SRC_ROOT_PART} -> ${TARGET_IMG_MIB} MiB working image..."
+    log_brak "Compact sparse capture (${SRC_PTTYPE}): ${USED_MIB} MiB used on ${SRC_ROOT_PART} -> ${TARGET_IMG_MIB} MiB working image..."
     truncate -s "${TARGET_IMG_MIB}M" "$WORK_IMG"
 
-    # Copy GPT + all pre-root partitions (EFI ESP, CIDATA, boot stubs) verbatim
-    dd if="$SOURCE_DEV" of="$WORK_IMG" bs=512 count="$ROOT_START_SEC" conv=notrunc status=none
-    # Relocate backup GPT header to compact image tail AND replace oversized root partition in one sgdisk call
-    SGDISK_CAP_ARGS=(-e -d "$ROOT_PARTNUM" -n "${ROOT_PARTNUM}:${ROOT_START_SEC}:0" -t "${ROOT_PARTNUM}:8300")
-    [[ -n "$ROOT_PARTUUID" ]] && SGDISK_CAP_ARGS+=(-u "${ROOT_PARTNUM}:${ROOT_PARTUUID}")
-    [[ -n "$ROOT_PARTNAME" ]] && SGDISK_CAP_ARGS+=(-c "${ROOT_PARTNUM}:${ROOT_PARTNAME}")
-    sgdisk "${SGDISK_CAP_ARGS[@]}" "$WORK_IMG" >/dev/null 2>&1
-    sgdisk -v "$WORK_IMG" >/dev/null
+    # Copy partition table + all pre-root sectors (EFI ESP, CIDATA, U-Boot SPL/OpenSBI) verbatim
+    dd if="$CAP_DISK" of="$WORK_IMG" bs=512 count="$ROOT_START_SEC" conv=notrunc status=none
+    if [[ "$SRC_PTTYPE" == "gpt" ]]; then
+        # Relocate backup GPT header to compact image tail AND replace oversized root partition in one sgdisk call
+        SGDISK_CAP_ARGS=(-e -d "$ROOT_PARTNUM" -n "${ROOT_PARTNUM}:${ROOT_START_SEC}:0" -t "${ROOT_PARTNUM}:8300")
+        [[ -n "$ROOT_PARTUUID" ]] && SGDISK_CAP_ARGS+=(-u "${ROOT_PARTNUM}:${ROOT_PARTUUID}")
+        [[ -n "$ROOT_PARTNAME" ]] && SGDISK_CAP_ARGS+=(-c "${ROOT_PARTNUM}:${ROOT_PARTNAME}")
+        sgdisk "${SGDISK_CAP_ARGS[@]}" "$WORK_IMG" >/dev/null 2>&1
+        sgdisk -v "$WORK_IMG" >/dev/null
+    else
+        _rewrite_dos_part "$WORK_IMG" "$ROOT_PARTNUM" "$ROOT_START_SEC" 0
+    fi
 
     DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
     _IMG_LOOPS+=("$DST_LOOP")
@@ -1219,8 +1352,29 @@ if [[ -n "$SOURCE_DEV" ]]; then
     _IMG_MOUNTS+=("$DST_MNT")
 
     log_brak "Syncing rootfs files from ${SRC_ROOT_PART} -> ${DST_ROOT_PART}..."
-    rsync -aHAX --numeric-ids --exclude='/lost+found' "${SRC_MNT}/" "${DST_MNT}/"
-    umount "$SRC_MNT"
+    if [[ "$LIVE_ROOT" == "true" ]]; then
+        sync
+        rsync -aHAXx --numeric-ids \
+            --exclude='/lost+found' \
+            --exclude='/dev/*' \
+            --exclude='/proc/*' \
+            --exclude='/sys/*' \
+            --exclude='/run/*' \
+            --exclude='/tmp/*' \
+            --exclude='/var/tmp/*' \
+            --exclude='/mnt/*' \
+            --exclude='/media/*' \
+            --exclude='/boot/*' \
+            --exclude='/var/log/journal/*' \
+            --exclude="${WORK_IMG}" \
+            --exclude="${OUT_DIR}/*" \
+            / "${DST_MNT}/"
+        mkdir -p "${DST_MNT}"/{dev,proc,sys,run,tmp,var/tmp,mnt,media,boot}
+        chmod 1777 "${DST_MNT}/tmp" "${DST_MNT}/var/tmp"
+    else
+        rsync -aHAX --numeric-ids --exclude='/lost+found' "${SRC_MNT}/" "${DST_MNT}/"
+        umount "$SRC_MNT"
+    fi
 
     _sysprep_rootfs "$DST_MNT"
     if command -v fstrim >/dev/null 2>&1; then
@@ -1292,9 +1446,15 @@ _IMG_MOUNTS+=("$AUDIT_MNT")
 _audit_rootfs "$AUDIT_MNT"
 umount "$AUDIT_MNT"
 
-PART_TYPE="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition GUID code:/ {print $4}')"
-PART_GUID="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition unique GUID:/ {print $4}')"
-PART_NAME="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" 2>/dev/null | sed -n "s/^Partition name: '\\(.*\\)'\$/\\1/p" | head -n 1 || true)"
+IMG_PTTYPE="$(_detect_pttype "$SHRINK_LOOP")"
+PART_TYPE=""
+PART_GUID=""
+PART_NAME=""
+if [[ "$IMG_PTTYPE" == "gpt" ]]; then
+    PART_TYPE="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition GUID code:/ {print $4}')"
+    PART_GUID="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" | awk '/Partition unique GUID:/ {print $4}')"
+    PART_NAME="$(sgdisk -i "$SHRINK_PARTNUM" "$SHRINK_LOOP" 2>/dev/null | sed -n "s/^Partition name: '\\(.*\\)'\$/\\1/p" | head -n 1 || true)"
+fi
 losetup -d "$SHRINK_LOOP"
 _IMG_LOOPS=()
 
@@ -1302,14 +1462,20 @@ NEW_PART_SECTORS=$(( (TARGET_EXT4_MIB + 8) * 2048 ))
 NEW_END_SEC=$(( SHRINK_START_SEC + NEW_PART_SECTORS - 1 ))
 NEW_TOTAL_BYTES=$(( (NEW_END_SEC + 64) * 512 ))
 
-SGDISK_SHRINK_ARGS=(-d "$SHRINK_PARTNUM" -n "${SHRINK_PARTNUM}:${SHRINK_START_SEC}:${NEW_END_SEC}")
-[[ -n "$PART_TYPE" ]] && SGDISK_SHRINK_ARGS+=(-t "${SHRINK_PARTNUM}:${PART_TYPE}")
-[[ -n "$PART_GUID" ]] && SGDISK_SHRINK_ARGS+=(-u "${SHRINK_PARTNUM}:${PART_GUID}")
-[[ -n "$PART_NAME" ]] && SGDISK_SHRINK_ARGS+=(-c "${SHRINK_PARTNUM}:${PART_NAME}")
-sgdisk "${SGDISK_SHRINK_ARGS[@]}" "$WORK_IMG" >/dev/null
-truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
-sgdisk -e "$WORK_IMG" >/dev/null 2>&1
-sgdisk -v "$WORK_IMG" >/dev/null
+if [[ "$IMG_PTTYPE" == "gpt" ]]; then
+    SGDISK_SHRINK_ARGS=(-d "$SHRINK_PARTNUM" -n "${SHRINK_PARTNUM}:${SHRINK_START_SEC}:${NEW_END_SEC}")
+    [[ -n "$PART_TYPE" ]] && SGDISK_SHRINK_ARGS+=(-t "${SHRINK_PARTNUM}:${PART_TYPE}")
+    [[ -n "$PART_GUID" ]] && SGDISK_SHRINK_ARGS+=(-u "${SHRINK_PARTNUM}:${PART_GUID}")
+    [[ -n "$PART_NAME" ]] && SGDISK_SHRINK_ARGS+=(-c "${SHRINK_PARTNUM}:${PART_NAME}")
+    sgdisk "${SGDISK_SHRINK_ARGS[@]}" "$WORK_IMG" >/dev/null
+    truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
+    sgdisk -e "$WORK_IMG" >/dev/null 2>&1
+    sgdisk -v "$WORK_IMG" >/dev/null
+else
+    _rewrite_dos_part "$WORK_IMG" "$SHRINK_PARTNUM" "$SHRINK_START_SEC" "$NEW_PART_SECTORS"
+    truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
+    sfdisk -d "$WORK_IMG" >/dev/null
+fi
 
 log_ok "Prepared audited raw image: ${WORK_IMG} ($(( NEW_TOTAL_BYTES / 1048576 )) MiB)"
 
@@ -1350,8 +1516,20 @@ log_ok "Staged locally (NOT pushed to GitHub):"
 printf "  Image   : %s (%s MiB)\n" "$FINAL_ZST" "$ZST_MIB"
 printf "  SHA-256 : %s\n" "$ZST_SHA"
 printf "  Sidecar : %s.sha256\n" "$FINAL_ZST"
-printf "\nLocal test-flash command:\n"
-printf "  brakerrak flash titan-bidrive nvme <disk> --from-staging --ssh-key auto\n"
-printf "  brakerrak flash titan-bidrive usb  <disk> --from-staging\n"
-printf "\nOnce validated, pin in src/images/brakerbox/titan-bidrive/media.json:\n"
-printf '  "sha256": "%s"\n' "$ZST_SHA"
+if [[ "$IMAGE_NAME" == *rv2-blackdrive* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash rv2-blackdrive sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/rv2-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *vf2-hailo8* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash vf2-hailo8 sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/blaisebox/vf2-hailo8/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+else
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash titan-bidrive nvme <disk> --from-staging --ssh-key auto\n"
+    printf "  brakerrak flash titan-bidrive usb  <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/titan-bidrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+fi

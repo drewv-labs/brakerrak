@@ -80,8 +80,10 @@ For application workloads sharing the Hailo-8 across multiple `.hef` models over
 * **Byte-Bounded VM Writeback (`/etc/sysctl.d/96-blaisebox-vf2-hailo8.conf`):** `vm.dirty_background_bytes = 8388608` (`8 MiB`), `vm.dirty_bytes = 33554432` (`32 MiB`), `vm.dirty_writeback_centisecs = 100`, `vm.dirty_expire_centisecs = 500`, `vm.vfs_cache_pressure = 50`, `vm.min_free_kbytes = 65536`, `vm.swappiness = 1` — preventing 40–80 s flush stalls on a `19 MB/s` microSD bus.
 * **Filesystem & Journal Guard:** Remounts `/` (`mmcblk1p4` `ext4`) with `noatime,nodiratime,commit=60` and caps persistent `systemd-journald` to `32M` (`SyncIntervalSec=30s`).
 
-### E. Headless Bloat Daemon Stripping & Zombie `isp-ctrl` Reaping
-Disables and masks `isp-ctrl.service` (first issuing `SIGKILL` to its leaked SysV polling cgroup and clearing `/etc/rc*.d/S*isp-ctrl`), `exim4.service`, `docker.service`, `docker.socket`, `containerd.service`, and `docker-registry.service`, while strictly preserving `NetworkManager.service` and `ssh.service`. Cuts running services `17 → 11` (only `:22` listening), idle cycles `-24.1%`, and idle context switches `-29.1%`.
+### E. "Race Car" Bloat Strip, Kernel Module Blacklist & Zombie `isp-ctrl` Reaping
+* **Package & Artifact Purge:** Installs `/etc/dpkg/dpkg.cfg.d/01-blaisebox-nodoc`, purges `214` non-AI packages (StarFive PowerVR GPU `img-pvr-rogue`, VPU `vpu-modules-*`, camera ISP `v4l2test`/`/opt/ISP`, audio/BT/Wi-Fi, Docker/containerd/registry, Mesa OpenCL/LLVM-19/Clang, GNOME PIM, Exim4, LVM2/XFS/SAN, AppArmor, compile-only toolchains, and legacy Debian 12 ABI orphans), scrubs StarFive desktop vars from `/etc/environment`, trims manpages/docs/non-EN locales, and ensures `ethtool`, `pciutils`, `gdisk`, and `cloud-guest-utils`. Shrinks rootfs **`2.5 GiB → 648 MiB` (`-74.1%`)** and packages **`544 → 330`**.
+* **Kernel Module Blacklist (`/etc/modprobe.d/95-blaisebox-vf2-racecar-blacklist.conf`):** Blacklists and live-unloads `vdec`, `venc`, `jpu`, `stf_vin`, `stf_isp`, `pvrsrvkm`, `dm_mod`, `bluetooth`, `btusb`, `cfg80211`, `mac80211`, `snd*`, and `uvcvideo`, leaving **`hailo_pci` as the sole loaded kernel module (`lsmod = 1`)**.
+* **Daemon, Socket & Timer Strip:** Reaps `isp-ctrl.service` (`SIGKILL` + SysV removal), removes `/etc/systemd/system/expand-disk.service` (delegating 100% rootfs expansion cleanly to `brakerbox-firstboot.service`), and masks `exim4`, `docker*`, `containerd`, `apparmor`, `lvm2*`, `networking`, `cron`, `getty@tty1`, `dm-event`/`rfkill`/`uuidd` sockets, and `exim4`/`xfs`/`dpkg-db-backup`/`fstrim`/`logrotate`/`man-db`/`e2scrub` timers while strictly preserving `NetworkManager`, `ssh`, and `serial-getty@ttyS0`. Cuts running services **`17 → 9`**, active timers **`6 → 1`**, idle cycles `-24.1%`, and idle context switches `-29.1%`.
 
 ---
 
@@ -129,7 +131,7 @@ Disables and masks `isp-ctrl.service` (first issuing `SIGKILL` to its leaked Sys
 * **microSD (`mmcblk1p4` `ext4`):** Cold 30 MB `yolov8m.hef` read **`1,517 → 1,314 ms` (`-13.4%`)**, 4K random read p99 **`14.5 → 8.16 ms` (`-43.7%`)**, 4K random write **`4.88 → 5.41 MB/s` (`+10.9%`), p99 `37.0 → 14.75 ms` (`-60.3%`)**.
 * **1GbE `eth0` (`starfive-dwmac`):** Ping RTT **`0.402 → 0.263 ms` (`-34.6%`, max `-63.3%`, jitter `-68.2%`)**, 1-stream `941 Mbps`, GMAC RX overflows cut `-77%` under `iperf3` and **`0`** across the 60 s Mix-3 soak (`245,846` IRQs 100% on `CPU 3`).
 * **Hailo-8 `VDevice` Open Latency:** **`13.81 ms → 1.73 ms` (`8.0×` faster)** via `no_power_mode=Y` (`1.77 ms` verified immediately post-cold-boot).
-* **Cold-Boot & Day-1 ORT:** Full cold power-cycle boot in **`28.94 s`** (`multi-user.target` in `18.64 s`), `11` running services (only `:22` listening), `301 MiB` RAM used (`7,588 MiB` free), **`7/7 [PASS]`** Day-1 ORT (`ORT-01`..`ORT-06` + `ORT-D1_HAILO_RUNTIME`), and **`87.50 FPS`** post-boot remote Mix-3 sanity verification. *(Hardware note: StarFive VisionFive 2 with an active M.2 Hailo-8 may stall on software warm `systemctl reboot`; perform a full power cycle when rebooting bare-metal nodes.)*
+* **Cold-Boot, Race-Car Golden Image & Day-1 ORT:** Full cold power-cycle boot in **`28.94 s`** (`multi-user.target` in `18.64 s`), **`9` running services** (only `:22` listening), **`1` loaded kernel module (`hailo_pci`)**, **`648 MiB` rootfs** (`330` packages), **`218 MiB` `zstd -19` golden appliance image** (`drewvlabs-blaisebox-vf2-hailo8-debian-13-riscv64.img.zst`), **`7/7 [PASS]`** Day-1 ORT (`ORT-01`..`ORT-06` + `ORT-D1_HAILO_RUNTIME`), and **`87.50 FPS`** post-boot remote Mix-3 sanity verification. *(Hardware note: StarFive VisionFive 2 with an active M.2 Hailo-8 may stall on software warm `systemctl reboot`; perform a full power cycle when rebooting bare-metal nodes.)*
 
 ---
 
@@ -137,17 +139,20 @@ Disables and masks `isp-ctrl.service` (first issuing `SIGKILL` to its leaked Sys
 
 *See the [BrakerRak README](../../../../../README.md) for CLI installation and `rvdk mods/hailo` prebuilt catalog bundle details.*
 
-### Quickstart Bootstrap
+### Quickstart Bootstrap (Or Flash Pre-Built Golden Image)
 ```bash
-# 1. Provision & converge the full BlaiseBox-VF2:Hailo8 build
-#    (Runs RVDK Day-0 JH7110 BSP + RVDK --tune ai + RVDK mods/hailo + BlaiseBox-VF2:Hailo8 DeepTune)
+# Option A: Flash the 218 MiB race-car golden microSD image directly
+brakerrak flash vf2-hailo8 sd <disk> --from-staging --ssh-key auto
+
+# Option B: Converge an existing StarFive VisionFive 2 Debian node from scratch
+#           (RVDK Day-0 JH7110 BSP + RVDK --tune ai + RVDK mods/hailo + Race-Car DeepTune)
 sudo brakerrak --role blaisebox --tune hailo8 --media sd --hostname blaisebox-vf2
 
-# 2. Verify Pass-2 idempotency (every layer reports [SKIP]) and inspect live hardware state
+# Verify Pass-2 idempotency (100% [SKIP]) and inspect live hardware state
 sudo brakerrak --role blaisebox --tune hailo8 --media sd --hostname blaisebox-vf2 --no-apt-update
 sudo brakerrak deeptune --role blaisebox --tune hailo8 --status
 
-# 3. After cold power cycle, capture Day-1 Operational Readiness Test (ORT) & CTD provenance snapshot
+# After cold power cycle, capture Day-1 Operational Readiness Test (ORT) & CTD provenance snapshot
 sudo brakerrak ort --stage day1-post-forge
 ```
 

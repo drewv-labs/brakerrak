@@ -89,7 +89,9 @@ _expand_rootfs() {
         return 0
     fi
 
-    if command -v sgdisk >/dev/null 2>&1; then
+    local pttype=""
+    pttype="$(blkid -s PTTYPE -o value "$parent_disk" 2>/dev/null || true)"
+    if [[ "$pttype" == "gpt" ]] && command -v sgdisk >/dev/null 2>&1; then
         log_fb "Relocating backup GPT header to end of ${parent_disk}..."
         sgdisk -e "$parent_disk" >/dev/null 2>&1 || true
     fi
@@ -111,8 +113,36 @@ _expand_rootfs() {
 
 _expand_rootfs
 
-# 4. Drop payload-pending MOTD notice if payload storage is not yet mounted
-if ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
+# 4. Drop role-appropriate first-boot MOTD notice
+_FB_ROLE="brakerbox"
+if [[ -r /etc/brakerrak/node.env ]]; then
+    _raw_role="$(awk -F= '/^NODE_ROLE=/ {gsub(/["'\''[:space:]]/, "", $2); print tolower($2); exit}' /etc/brakerrak/node.env 2>/dev/null || true)"
+    [[ -n "$_raw_role" ]] && _FB_ROLE="$_raw_role"
+fi
+
+if [[ "$_FB_ROLE" == "blaisebox" ]]; then
+    rm -f "$MOTD_PENDING"
+    if [[ -d /etc/update-motd.d ]]; then
+        cat > /etc/update-motd.d/99-blaisebox-ready <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BlaiseBox Edge AI Appliance — First-Boot Ready
+   1. Change the default password if still active:
+        passwd
+   2. Verify Hailo NPU firmware & PCIe health:
+        hailortcli fw-control identify
+   3. Validate Day-1 Operational Readiness & Edition DeepTune:
+        sudo brakerrak deeptune --role blaisebox --tune hailo8 --status
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+        chmod 0755 /etc/update-motd.d/99-blaisebox-ready
+    fi
+elif ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
     cat > "$MOTD_PENDING" <<'EOF'
 #!/usr/bin/env bash
 cat <<'BANNER'

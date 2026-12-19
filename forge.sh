@@ -2130,6 +2130,9 @@ else
     elif [[ "$CLI_PROMPT_PASSWORD" == "false" ]]; then
         DAY0_FLAGS+=(--no-prompt-password)
     fi
+    if [[ "${FORGE_PASS:-1}" == "2" && "$TARGET_BOARD" == "starfive-jh7110" && -f /var/lib/brakerrak/racecar-trimmed.stamp && -f /var/lib/rvdk/jh7110-debian-full-upgrade.stamp ]]; then
+        DAY0_FLAGS+=(--skip-upgrade)
+    fi
     run_rvdk day0 "${DAY0_FLAGS[@]}"
     if [[ $EUID -eq 0 && -z "$CLI_STAGE_DIR" ]] && ! command -v btop >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
         export DEBIAN_FRONTEND=noninteractive

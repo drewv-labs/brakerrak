@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# DREW-V Labs // BrakerRak Edition DeepTune: BlaiseBox-VF2:Hailo8
+# DREW-V Labs // BrakerRak Edition DeepTune: BlaiseBox-VF2:Hailo8 (Race Car)
 # Path: brakerrak/src/deeptune/blaisebox-vf2-hailo8.sh
 #
 # Usage:
@@ -13,13 +13,19 @@
 #   • Discrete Hailo-8 M.2 PCIe NPU seated (vendor 0x1e60, device 0x2864)
 #   • (post-forge) hailo_pci kernel module, /dev/hailo0, and hailortcli present
 #
-# Applied Tuning Layers (100% idempotent [OK] / [SKIP]):
+# Applied "Race Car" Tuning Layers (100% idempotent [OK] / [SKIP]):
 #   1. Hailo-8 driver D0 persistence & silent logging (95-blaisebox-vf2-hailo8.conf)
-#   2. HailoRT SD-wear log guard (HAILORT_LOGGER_PATH=NONE, HAILO_MONITOR=0)
-#   3. Byte-bounded microSD VM writeback & L2-aware TCP sysctls (96-blaisebox-vf2-hailo8.conf)
-#   4. microSD queue udev rule (none, ra=512K, rq_affinity=2) + ext4 noatime/commit=60 + 32M journald
-#   5. Non-AI bloat daemon strip & zombie SysV isp-ctrl cgroup reap
-#   6. Boot-persistent PCIe MRRS=4096B, 3-way PLIC IRQ isolation (Hailo=CPU0, SD=CPU2, NIC=CPU3),
+#   2. Race-car kernel module blacklist (VPU/ISP/GPU/DM/BT/Wi-Fi/audio -> hailo_pci only)
+#   3. Global HailoRT SD-wear guard & graphics /etc/environment scrub
+#   4. Byte-bounded microSD VM writeback & L2-aware TCP sysctls (96-blaisebox-vf2-hailo8.conf)
+#   5. microSD queue udev rule (none, rq_affinity=2, add_random=0, ra=512K) + ext4 noatime/commit=60
+#      + 32M journald + stale NVMe fstab cleanup
+#   6. Race-car package & artifact purge (docker, mesa/llvm/opencl, PVR GPU, VPU, ISP, audio,
+#      BT/Wi-Fi, exim4, LVM/XFS/SAN, apparmor, compile-only toolchains, docs/man/non-EN locales)
+#      + ensure runtime tools (ethtool, pciutils, gdisk, cloud-guest-utils)
+#   7. Race-car daemon, socket & timer strip + zombie SysV isp-ctrl cgroup reap
+#      (strictly preserving NetworkManager, ssh, serial-getty@ttyS0)
+#   8. Boot-persistent PCIe MRRS=4096B, 3-way PLIC IRQ isolation (Hailo=CPU0, SD=CPU2, NIC=CPU3),
 #      eth0 1024-ring / 100us-RX / 500us-TX coalescing, and 1.5 GHz performance governor
 #      (blaisebox-vf2-hailo8-tune.service)
 # ==============================================================================
@@ -75,11 +81,14 @@ EOF
 done
 
 MODPROBE_HAILO="/etc/modprobe.d/95-blaisebox-vf2-hailo8.conf"
+MODPROBE_BLACKLIST="/etc/modprobe.d/95-blaisebox-vf2-racecar-blacklist.conf"
 PROFILE_HAILO="/etc/profile.d/95-blaisebox-hailo8.sh"
 ENVD_HAILO="/etc/environment.d/95-blaisebox-hailo8.conf"
+SYS_ENV="/etc/environment"
 SYSCTL_FILE="/etc/sysctl.d/96-blaisebox-vf2-hailo8.conf"
 SD_UDEV_FILE="/etc/udev/rules.d/61-blaisebox-vf2-sd-tune.rules"
 JOURNALD_DROPIN="/etc/systemd/journald.conf.d/96-blaisebox-vf2-hailo8.conf"
+DPKG_NODOC="/etc/dpkg/dpkg.cfg.d/01-blaisebox-nodoc"
 TUNE_SCRIPT="/usr/local/sbin/blaisebox-vf2-hailo8-tune.sh"
 TUNE_SERVICE="/etc/systemd/system/blaisebox-vf2-hailo8-tune.service"
 
@@ -179,7 +188,7 @@ if [[ "$ACTION" == "check" ]]; then
 fi
 
 if [[ "$ACTION" == "status" ]]; then
-    log_brak "Edition DeepTune Status: BlaiseBox-VF2:Hailo8"
+    log_brak "Edition DeepTune Status: BlaiseBox-VF2:Hailo8 (Race Car)"
     _bdf="$(_detect_hailo8_bdf)"
     _nopwr="$(cat /sys/module/hailo_pci/parameters/no_power_mode 2>/dev/null || echo n/a)"
     _odbg="$(cat /sys/module/hailo_pci/parameters/o_dbg 2>/dev/null || echo n/a)"
@@ -189,11 +198,16 @@ if [[ "$ACTION" == "status" ]]; then
     fi
     _sd_sched="$(cat /sys/block/mmcblk1/queue/scheduler 2>/dev/null || echo n/a)"
     _sd_ra="$(cat /sys/block/mmcblk1/queue/read_ahead_kb 2>/dev/null || echo n/a)"
+    _kmod_cnt="$(awk 'NF>0 {n++} END {print n+0}' /proc/modules 2>/dev/null || echo n/a)"
+    _svc_cnt="$(systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | wc -l | tr -d ' ' || echo n/a)"
+    _pkg_cnt="$(dpkg-query -Wf '${Status}\n' 2>/dev/null | grep -c 'install ok installed' || echo n/a)"
     printf "  • Hailo-8 PCIe BDF  : %s (MRRS=%s, no_power_mode=%s, o_dbg=%s)\n" "${_bdf:-missing}" "${_mrrs:-n/a}" "$_nopwr" "$_odbg"
     printf "  • Modprobe Config   : %s\n" "$([[ -f "$MODPROBE_HAILO" ]] && echo "converged (${MODPROBE_HAILO})" || echo "missing")"
+    printf "  • Race-Car Blacklist: %s (loaded kmods=%s)\n" "$([[ -f "$MODPROBE_BLACKLIST" ]] && echo "converged" || echo "missing")" "$_kmod_cnt"
     printf "  • HailoRT Env Guard : %s\n" "$([[ -f "$PROFILE_HAILO" && -f "$ENVD_HAILO" ]] && echo "converged (HAILORT_LOGGER_PATH=NONE)" || echo "missing")"
     printf "  • Kernel Sysctl     : %s\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged (${SYSCTL_FILE})" || echo "missing")"
     printf "  • microSD Udev Rule : %s (sched=%s, ra=%s KiB)\n" "$([[ -f "$SD_UDEV_FILE" ]] && echo "converged" || echo "missing")" "$_sd_sched" "$_sd_ra"
+    printf "  • Race-Car Footprint: running_svcs=%s | installed_pkgs=%s | nodoc=%s\n" "$_svc_cnt" "$_pkg_cnt" "$([[ -f "$DPKG_NODOC" ]] && echo active || echo absent)"
     printf "  • IRQ/PCIe/NIC Unit : %s\n" "$(systemctl is-enabled blaisebox-vf2-hailo8-tune.service 2>/dev/null || echo disabled)"
     exit 0
 fi
@@ -246,12 +260,60 @@ else
     log_skip "Hailo-8 kernel driver parameters already converged (no_power_mode=Y, o_dbg=3)"
 fi
 
-# 2. HailoRT runtime environment guard (prevents ./hailort.log microSD write spam)
+# 2. Race-car kernel module blacklist: keep only hailo_pci loaded (drop unused VPU/ISP/GPU/DM/RF/audio)
+WANT_BLACKLIST="# DREW-V Labs // BlaiseBox-VF2:Hailo8 Race-Car Module Blacklist
+# Trims unused JH7110 multimedia, PowerVR GPU, camera ISP, DM/LVM, wireless, and audio modules.
+blacklist vdec
+blacklist venc
+blacklist jpu
+blacklist stf_vin
+blacklist stf_isp
+blacklist pvrsrvkm
+blacklist dm_mod
+blacklist bluetooth
+blacklist btusb
+blacklist cfg80211
+blacklist mac80211
+blacklist snd
+blacklist snd_pcm
+blacklist snd_timer
+blacklist uvcvideo
+install vdec /bin/false
+install venc /bin/false
+install jpu /bin/false
+install stf_vin /bin/false
+install stf_isp /bin/false
+install pvrsrvkm /bin/false"
+
+_BL_CHANGED="false"
+if ! printf '%s\n' "$WANT_BLACKLIST" | cmp -s - "$MODPROBE_BLACKLIST" 2>/dev/null; then
+    printf '%s\n' "$WANT_BLACKLIST" | brak_atomic_write "$MODPROBE_BLACKLIST" 0644
+    _BL_CHANGED="true"
+fi
+for _kmod in vdec venc jpu stf_vin stf_isp pvrsrvkm dm_mod; do
+    if [[ -d "/sys/module/${_kmod}" ]]; then
+        _kref="$(cat "/sys/module/${_kmod}/refcnt" 2>/dev/null || echo 1)"
+        if [[ "$_kref" == "0" ]]; then
+            rmmod "$_kmod" 2>/dev/null && _BL_CHANGED="true" || true
+        fi
+    fi
+done
+if [[ "$_BL_CHANGED" == "true" ]]; then
+    log_ok "Converged race-car kernel module blacklist & unloaded unused modules (${MODPROBE_BLACKLIST})"
+else
+    log_skip "Race-car kernel module blacklist already converged (no unused modules loaded)"
+fi
+
+# 3. HailoRT runtime environment guard & StarFive desktop /etc/environment scrub
 WANT_PROFILE="# Managed by BrakerRak (blaisebox-vf2-hailo8.sh)
 export HAILORT_LOGGER_PATH=NONE
 export HAILO_MONITOR=0"
 
 WANT_ENVD="# Managed by BrakerRak (blaisebox-vf2-hailo8.sh)
+HAILORT_LOGGER_PATH=NONE
+HAILO_MONITOR=0"
+
+WANT_SYS_ENV="# Managed by BrakerRak (blaisebox-vf2-hailo8.sh)
 HAILORT_LOGGER_PATH=NONE
 HAILO_MONITOR=0"
 
@@ -264,13 +326,17 @@ if ! printf '%s\n' "$WANT_ENVD" | cmp -s - "$ENVD_HAILO" 2>/dev/null; then
     printf '%s\n' "$WANT_ENVD" | brak_atomic_write "$ENVD_HAILO" 0644
     ENV_CHANGED="true"
 fi
+if ! printf '%s\n' "$WANT_SYS_ENV" | cmp -s - "$SYS_ENV" 2>/dev/null; then
+    printf '%s\n' "$WANT_SYS_ENV" | brak_atomic_write "$SYS_ENV" 0644
+    ENV_CHANGED="true"
+fi
 if [[ "$ENV_CHANGED" == "true" ]]; then
-    log_ok "Configured global HailoRT SD-wear guard (HAILORT_LOGGER_PATH=NONE, HAILO_MONITOR=0)"
+    log_ok "Configured global HailoRT SD-wear guard & scrubbed desktop graphics vars from /etc/environment"
 else
     log_skip "Global HailoRT SD-wear environment guard already converged"
 fi
 
-# 3. Kernel VM (microSD byte-bounded writeback) & L2-cache-aware TCP sysctls
+# 4. Kernel VM (microSD byte-bounded writeback) & L2-cache-aware TCP sysctls
 WANT_SYSCTL="# DREW-V Labs // BlaiseBox-VF2:Hailo8 Kernel VM & Network Tuning
 # Target: StarFive VisionFive 2 (JH7110 4x U74 @ 1.5GHz, 2MB L2, SD + Hailo-8 PCIe Gen2 x1)
 # Bounded microSD dirty writeback (prevents 40s-80s 19MB/s flush stalls)
@@ -304,7 +370,7 @@ else
     log_skip "BlaiseBox-VF2:Hailo8 VM & TCP sysctls already converged (${SYSCTL_FILE})"
 fi
 
-# 4. microSD queue tuning udev rule (scheduler=none, rq_affinity=2, add_random=0, ra=512K) + 32M journald + root noatime
+# 5. microSD queue tuning udev rule (scheduler=none, rq_affinity=2, add_random=0, ra=512K) + 32M journald + root noatime + fstab scrub
 #    NOTE: Linux 6.12 blk-sysfs queue_limits_commit_update() resets read_ahead_kb to 128 KiB whenever
 #    queue/add_random is written; read_ahead_kb MUST therefore be applied LAST in both udev and boot scripts.
 WANT_SD_UDEV='# DREW-V Labs // BlaiseBox-VF2:Hailo8 microSD Queue Tuning
@@ -372,8 +438,140 @@ if [[ "$_root_src" == /dev/mmcblk* && "$_root_fstype" == "ext4" ]]; then
     fi
 fi
 
-# 5. Strip non-AI bloat daemons & reap broken StarFive SysV isp-ctrl cgroup
-#    (Preserves NetworkManager / systemd-networkd / ssh strictly!)
+# Scrub any stale data-broker NVMe mount entries from /etc/fstab on SD-only BlaiseBox
+if [[ -f /etc/fstab ]] && grep -qE 'PGDATA_NVME|NFS_VAULT|/mnt/nvme_pgdata|/mnt/nfs_vault|vg_braker' /etc/fstab 2>/dev/null; then
+    grep -vE 'PGDATA_NVME|NFS_VAULT|/mnt/nvme_pgdata|/mnt/nfs_vault|vg_braker' /etc/fstab | brak_atomic_write /etc/fstab 0644
+    log_ok "Scrubbed stale data-broker NVMe entries from /etc/fstab"
+else
+    log_skip "/etc/fstab already clean of unused NVMe/LVM mount entries"
+fi
+
+# 6. Race-car package, doc/locale & artifact trim (keeps HailoRT, Python3, NetworkManager, SSH, RVDK/BrakerRak)
+WANT_DPKG_NODOC="# DREW-V Labs // BlaiseBox-VF2:Hailo8 Race-Car dpkg Filter
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/groff/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/en*
+path-include=/usr/share/locale/locale.alias"
+
+if ! printf '%s\n' "$WANT_DPKG_NODOC" | cmp -s - "$DPKG_NODOC" 2>/dev/null; then
+    printf '%s\n' "$WANT_DPKG_NODOC" | brak_atomic_write "$DPKG_NODOC" 0644
+    log_ok "Installed race-car dpkg nodoc/locale filter (${DPKG_NODOC})"
+else
+    log_skip "Race-car dpkg nodoc/locale filter already converged"
+fi
+
+# NOTE: libbluetooth3 is intentionally NOT purged because Debian's network-manager Depends on it.
+_RACECAR_PURGE_PKGS=(
+    # StarFive PowerVR GPU, VPU, Camera ISP, SDIO Wi-Fi/BT & Audio
+    img-pvr-rogue vpu-modules-6.12.5 vpu-modules-config v4l2test v4l-utils
+    aic8800d80-sdio-wifi-firmware wireless-regdb bluez-tools bluez-obexd
+    pulseaudio alsa-utils alsa-ucm-conf alsa-topology-conf
+    # Container engines & registries
+    docker.io docker-cli docker-buildx docker-registry containerd runc cgroupfs-mount
+    # Mesa OpenCL / LLVM-19 / Clang / GNOME PIM & desktop leftovers
+    mesa-opencl-icd ocl-icd-libopencl1 libclc-19 libclc-19-dev libllvm19 libllvmspirvlib19.1
+    libclang-cpp19 libclang-rt-19-dev libclang-common-19-dev libosmesa6 libz3-4 libdrm-dev
+    evolution-data-server-common libedataserver-1.2-27t64 libedata-book-1.2-27t64
+    libcamel-1.2-64t64 libphonenumber8 gsettings-desktop-schemas dconf-gsettings-backend
+    libjpeg62-turbo-dev network-manager-l10n libglib2.0-data gnupg-l10n shared-mime-info
+    # Mail, Data-Broker LVM/XFS/SAN, AppArmor & sysstat
+    exim4-daemon-light exim4-base exim4-config
+    lvm2 dmeventd thin-provisioning-tools xfsprogs apparmor sysstat
+    # Benchmark & compile-only toolchains (HailoRT/hailo_pci are pre-installed runtime binaries)
+    fio iperf3 libiperf0 librados2 librbd1 libglusterfs0 libnfs14
+    build-essential dkms dpkg-dev fakeroot libfakeroot sq
+    gcc g++ gcc-14 g++-14 cpp-14 gcc-riscv64-linux-gnu g++-riscv64-linux-gnu cpp-riscv64-linux-gnu
+    gcc-14-riscv64-linux-gnu g++-14-riscv64-linux-gnu cpp-14-riscv64-linux-gnu
+    libgcc-14-dev libstdc++-14-dev libc6-dev linux-libc-dev libssl-dev linux-headers-6.12.5-starfive
+    cmake cmake-data bison flex manpages manpages-dev man-db groff-base
+    libasan8 libtsan2 liblsan0 libubsan1 binutils-riscv64-linux-gnu binutils-common
+    # Debian 12 -> 13 legacy ABI orphans
+    libicu71 libicu76 perl-modules-5.36 libperl5.36 libapt-pkg6.0
+)
+
+_TO_PURGE=()
+if command -v dpkg-query >/dev/null 2>&1; then
+    for _pkg in "${_RACECAR_PURGE_PKGS[@]}"; do
+        if [[ "$(dpkg-query -W -f='${Status}' "$_pkg" 2>/dev/null || true)" == "install ok installed" ]]; then
+            _TO_PURGE+=("$_pkg")
+        fi
+    done
+fi
+
+if (( ${#_TO_PURGE[@]} > 0 )) && command -v apt-get >/dev/null 2>&1; then
+    # Keep git pinned as manually installed if present so `sudo brakerrak update` stays instant
+    if [[ "$(dpkg-query -W -f='${Status}' git 2>/dev/null || true)" == "install ok installed" ]] && command -v apt-mark >/dev/null 2>&1; then
+        apt-mark manual git >/dev/null 2>&1 || true
+    fi
+    log_brak "Purging ${#_TO_PURGE[@]} non-AI race-car bloat packages (+ autoremove)..."
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 purge -y --auto-remove "${_TO_PURGE[@]}" >/dev/null
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 autoremove --purge -y >/dev/null 2>&1 || true
+    # Clear residual rc (config-only) package metadata for purged bloat
+    mapfile -t _RC_PKGS < <(dpkg-query -W -f='${Status}\t${Package}\n' 2>/dev/null | awk -F'\t' '$1=="deinstall ok config-files" {print $2}')
+    if (( ${#_RC_PKGS[@]} > 0 )); then
+        dpkg --purge "${_RC_PKGS[@]}" >/dev/null 2>&1 || true
+    fi
+    apt-get clean >/dev/null 2>&1 || true
+    log_ok "Purged ${#_TO_PURGE[@]} non-AI packages and cleaned APT cache"
+else
+    log_skip "Race-car package set already trimmed (0 bloat packages installed)"
+fi
+
+# Remove leftover StarFive ISP artifacts, manpages, non-copyright docs & non-English locales
+_TRIMMED_FS="false"
+for _stale_path in /opt/ISP /opt/install_full.sh /etc/init.d/isp-ctrl /etc/init.d/rc.pvr /etc/init.d/vpudev /etc/init.d/S91bluetooth; do
+    if [[ -e "$_stale_path" ]]; then
+        rm -rf "$_stale_path"
+        _TRIMMED_FS="true"
+    fi
+done
+if [[ -d /usr/share/man ]] && [[ -n "$(find /usr/share/man -mindepth 1 -print -quit 2>/dev/null || true)" ]]; then
+    find /usr/share/man -mindepth 1 -delete 2>/dev/null || true
+    _TRIMMED_FS="true"
+fi
+if [[ -d /usr/share/doc ]] && [[ -n "$(find /usr/share/doc -type f ! -name 'copyright' -print -quit 2>/dev/null || true)" ]]; then
+    find /usr/share/doc -type f ! -name 'copyright' -delete 2>/dev/null || true
+    find /usr/share/doc -mindepth 1 -type d -empty -delete 2>/dev/null || true
+    _TRIMMED_FS="true"
+fi
+if [[ -d /usr/share/locale ]]; then
+    _LOCALE_EXTRA="$(find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'locale.alias' -print -quit 2>/dev/null || true)"
+    if [[ -n "$_LOCALE_EXTRA" ]]; then
+        find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'locale.alias' -exec rm -rf {} + 2>/dev/null || true
+        _TRIMMED_FS="true"
+    fi
+fi
+if [[ -d /var/cache/apt/archives ]] && compgen -G "/var/cache/apt/archives/*.deb" >/dev/null 2>&1; then
+    rm -f /var/cache/apt/archives/*.deb 2>/dev/null || true
+    _TRIMMED_FS="true"
+fi
+if [[ "$_TRIMMED_FS" == "true" ]]; then
+    log_ok "Trimmed leftover ISP/docs/manpages/non-EN locales & APT .deb cache"
+else
+    log_skip "Race-car filesystem docs/locales/ISP artifacts already trimmed"
+fi
+
+# Ensure lightweight runtime & first-boot expansion utilities (ethtool, setpci, sgdisk, growpart)
+_MISSING_TOOLS=()
+command -v ethtool >/dev/null 2>&1 || _MISSING_TOOLS+=(ethtool)
+command -v setpci >/dev/null 2>&1 || _MISSING_TOOLS+=(pciutils)
+command -v sgdisk >/dev/null 2>&1 || _MISSING_TOOLS+=(gdisk)
+command -v growpart >/dev/null 2>&1 || _MISSING_TOOLS+=(cloud-guest-utils)
+if (( ${#_MISSING_TOOLS[@]} > 0 )) && command -v apt-get >/dev/null 2>&1; then
+    if DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=120 install -y --no-install-recommends "${_MISSING_TOOLS[@]}" >/dev/null 2>&1; then
+        apt-get clean >/dev/null 2>&1 || true
+        log_ok "Installed required runtime/firstboot utilities (${_MISSING_TOOLS[*]})"
+    else
+        log_warn "Could not install runtime utilities (${_MISSING_TOOLS[*]}) — install manually if offline"
+    fi
+fi
+
+# 7. Strip non-AI bloat daemons, sockets & timers + reap broken StarFive SysV isp-ctrl cgroup
+#    (Strictly preserves NetworkManager, ssh, and serial-getty@ttyS0!)
 _STRIP_UNITS=(
     isp-ctrl.service
     exim4.service
@@ -381,6 +579,25 @@ _STRIP_UNITS=(
     docker.socket
     containerd.service
     docker-registry.service
+    apparmor.service
+    expand-disk.service
+    lvm2-monitor.service
+    blk-availability.service
+    networking.service
+    systemd-pstore.service
+    getty@tty1.service
+    cron.service
+    dm-event.socket
+    lvm2-lvmpolld.socket
+    systemd-rfkill.socket
+    uuidd.socket
+    exim4-base.timer
+    xfs_scrub_all.timer
+    dpkg-db-backup.timer
+    fstrim.timer
+    logrotate.timer
+    man-db.timer
+    e2scrub_all.timer
 )
 _STRIPPED_ANY="false"
 for _u in "${_STRIP_UNITS[@]}"; do
@@ -393,6 +610,10 @@ for _u in "${_STRIP_UNITS[@]}"; do
             systemctl kill --signal=SIGKILL isp-ctrl.service 2>/dev/null || true
             update-rc.d isp-ctrl disable >/dev/null 2>&1 || true
             rm -f /etc/rc*.d/S*isp-ctrl 2>/dev/null || true
+        elif [[ "$_u" == "expand-disk.service" ]]; then
+            # StarFive installs expand-disk.service directly in /etc/systemd/system/, which blocks systemctl mask
+            systemctl disable --now expand-disk.service >/dev/null 2>&1 || true
+            rm -f /etc/systemd/system/expand-disk.service /etc/expand-disk 2>/dev/null || true
         fi
         systemctl disable --now "$_u" >/dev/null 2>&1 || true
         systemctl mask "$_u" >/dev/null 2>&1 || true
@@ -400,23 +621,13 @@ for _u in "${_STRIP_UNITS[@]}"; do
     fi
 done
 if [[ "$_STRIPPED_ANY" == "true" ]]; then
-    log_ok "Disabled & masked non-AI daemons (isp-ctrl, exim4, docker/containerd/registry)"
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    log_ok "Disabled & masked non-AI services, sockets, and timers (race-car profile)"
 else
-    log_skip "Non-AI bloat daemons already masked & reaped"
+    log_skip "Non-AI services, sockets, and timers already masked & reaped"
 fi
 
-# 6. Ensure runtime tuning tools (ethtool, setpci) & boot-persistent PCIe/IRQ/NIC/SD/CPU unit
-_MISSING_TOOLS=()
-command -v ethtool >/dev/null 2>&1 || _MISSING_TOOLS+=(ethtool)
-command -v setpci >/dev/null 2>&1 || _MISSING_TOOLS+=(pciutils)
-if (( ${#_MISSING_TOOLS[@]} > 0 )) && command -v apt-get >/dev/null 2>&1; then
-    if DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "${_MISSING_TOOLS[@]}" >/dev/null 2>&1; then
-        log_ok "Installed runtime tuning utilities (${_MISSING_TOOLS[*]})"
-    else
-        log_warn "Could not install runtime utilities (${_MISSING_TOOLS[*]}) — install manually for NIC/PCIe MRRS tuning"
-    fi
-fi
-
+# 8. Boot-persistent PCIe MRRS=4096B, 3-Way PLIC IRQ Isolation, eth0 NIC tuning & 1.5 GHz governor
 read -r -d '' WANT_TUNE_SH <<'EOF' || true
 #!/usr/bin/env bash
 # DREW-V Labs // BlaiseBox-VF2:Hailo8 Boot-Persistent PCIe, IRQ, NIC, SD & CPU Governor Tune
@@ -539,4 +750,9 @@ else
     log_skip "PCIe MRRS, 3-way PLIC IRQ isolation & NIC service already converged"
 fi
 
-log_ok "BlaiseBox-VF2:Hailo8 Edition DeepTune converged."
+mkdir -p /var/lib/brakerrak
+if [[ ! -f /var/lib/brakerrak/racecar-trimmed.stamp ]]; then
+    printf 'EDITION=blaisebox-vf2-hailo8\nCONVERGED_AT=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" | brak_atomic_write /var/lib/brakerrak/racecar-trimmed.stamp 0644
+fi
+
+log_ok "BlaiseBox-VF2:Hailo8 Race-Car Edition DeepTune converged."

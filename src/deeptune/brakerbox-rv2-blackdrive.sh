@@ -24,8 +24,12 @@
 #   4. Btrfs compress=zstd:1 + warning-free NFS-Ganesha 6.5 V2 config
 #      (RPC_Ioq_ThrdMax=64, NParts=17, MemoryHigh=2G) + PigeonCoop batching
 #      (batch=4000, flush=50ms, queue=131072, GOMEMLIMIT=256MiB)
-#   5. Hailo-8L M.2 strict inactivity enforcement + AP bloat disable
-#      (dnsmasq/hostapd) + 64M microSD-safe journald cap + toolchain strip
+#   5. Race-car appliance trim: Hailo-8L strict inactivity + HailoRT purge,
+#      mask non-RV2 services/timers (rpcbind, nfs-ganesha-lock, orangepi-*,
+#      bootsplash, cron, getty@tty1, AP daemons), purge non-RV2 packages
+#      (wireless/v4l/console/man/pip/fio+Ceph/binutils/toolchain), nodoc +
+#      non-English locale & non-RV2 firmware strip (preserving esos.elf),
+#      stale microSD PG cluster cleanup, and 64M microSD-safe journald cap
 #   6. Boot-persistent x1_emac GRO=off, Cluster-1 IRQ/RPS isolation
 #      (IRQ=7, rps_cpus=70, RFS=32768), and Layer-4 tc htb + fq_codel QoS
 #      (brakerbox-rv2-net-tune.service)
@@ -91,6 +95,7 @@ GANESHA_DROPIN="/etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-rv2-black
 COOP_CONF="/etc/pigeoncoop/pigeoncoop.toml"
 COOP_DROPIN="/etc/systemd/system/pigeoncoop.service.d/90-brakerbox-rv2-blackdrive.conf"
 HAILO_MODPROBE="/etc/modprobe.d/95-brakerbox-rv2-hailo-disable.conf"
+NODOC_DPKG="/etc/dpkg/dpkg.cfg.d/01-brakerbox-nodoc"
 JOURNALD_DROPIN="/etc/systemd/journald.conf.d/96-brakerbox-rv2-blackdrive.conf"
 NET_SCRIPT="/usr/local/sbin/brakerbox-rv2-net-tune.sh"
 NET_SERVICE="/etc/systemd/system/brakerbox-rv2-net-tune.service"
@@ -205,6 +210,7 @@ if [[ "$ACTION" == "status" ]]; then
     printf "  • Ganesha Drop-In   : %s\n" "$([[ -f "$GANESHA_DROPIN" ]] && echo "converged (${GANESHA_DROPIN})" || echo "absent")"
     printf "  • PigeonCoop Drop-In: %s\n" "$([[ -f "$COOP_DROPIN" ]] && echo "converged (${COOP_DROPIN})" || echo "absent")"
     printf "  • Hailo-8L Guard    : %s\n" "$([[ -f "$HAILO_MODPROBE" ]] && echo "disabled (${HAILO_MODPROBE})" || echo "absent")"
+    printf "  • Race-Car NoDoc    : %s\n" "$([[ -f "$NODOC_DPKG" ]] && echo "converged (${NODOC_DPKG})" || echo "absent")"
     printf "  • L4 tc QoS Service : %s\n" "$(systemctl is-enabled brakerbox-rv2-net-tune.service 2>/dev/null || echo disabled)"
     exit 0
 fi
@@ -494,15 +500,26 @@ MemoryHigh=256M"
 fi
 
 # ------------------------------------------------------------------------------
-# 5. Hailo-8L Strict Inactivity + AP Bloat Disable + 64M MicroSD-Safe Journald
+# 5. Race-Car Appliance Trim: Hailo-8L Strict Inactivity + Non-RV2 Service/Timer
+#    Masking + Package/Doc/Locale/Firmware Strip + 64M MicroSD-Safe Journald
 # ------------------------------------------------------------------------------
 HAILO_CHANGED="false"
-for _stale_hailo in /etc/modules-load.d/rvdk-hailo.conf /etc/udev/rules.d/51-hailo-udev.rules; do
-    if [[ -e "$_stale_hailo" ]]; then
-        rm -f "$_stale_hailo"
+HAILO_LIBS_REMOVED="false"
+for _stale_hailo in \
+    /etc/modules-load.d/rvdk-hailo.conf \
+    /etc/udev/rules.d/51-hailo-udev.rules \
+    /usr/local/bin/hailortcli \
+    /usr/local/lib/libhailort.so* \
+    /usr/local/include/hailo* \
+    /usr/local/lib/cmake/HailoRT* \
+    /usr/lib/firmware/hailo; do
+    if [[ -e "$_stale_hailo" || -L "$_stale_hailo" ]]; then
+        [[ "$_stale_hailo" == /usr/local/lib/* ]] && HAILO_LIBS_REMOVED="true"
+        rm -rf "$_stale_hailo"
         HAILO_CHANGED="true"
     fi
 done
+[[ "$HAILO_LIBS_REMOVED" == "true" ]] && ldconfig 2>/dev/null || true
 
 WANT_HAILO_MODPROBE="# Managed by BrakerRak (brakerbox-rv2-blackdrive.sh)
 # BrakerBox-RV2:BlackDrive keeps the secondary Hailo-8L M.2 slot strictly inactive.
@@ -535,28 +552,65 @@ done
 
 if [[ "$HAILO_CHANGED" == "true" ]]; then
     udevadm control --reload-rules 2>/dev/null || true
-    log_ok "Enforced strict Hailo-8L M.2 inactivity (${HAILO_MODPROBE})"
+    log_ok "Enforced strict Hailo-8L M.2 inactivity & purged leftover HailoRT artifacts"
 else
-    log_skip "Hailo-8L M.2 inactivity guard already converged (${HAILO_MODPROBE})"
+    log_skip "Hailo-8L M.2 inactivity guard & runtime purge already converged"
 fi
 
-# Disable unnecessary wireless AP daemons (dnsmasq/hostapd) on wired data broker
-_ap_disabled=()
-for _svc in dnsmasq.service hostapd.service; do
-    if systemctl list-unit-files "$_svc" >/dev/null 2>&1; then
-        if systemctl is-enabled --quiet "$_svc" 2>/dev/null || systemctl is-active --quiet "$_svc" 2>/dev/null; then
-            systemctl disable --now "$_svc" >/dev/null 2>&1 || true
-            _ap_disabled+=("$_svc")
+# 5a. Mask non-RV2-BlackDrive daemons & timers (NFSv4-only: no rpcbind/port 111;
+#     no OrangePi boot-stall hooks, HDMI bootsplash/tty1, console keymaps, AP, or cron)
+_race_mask_units=(
+    dnsmasq.service
+    hostapd.service
+    rpcbind.socket
+    rpcbind.service
+    nfs-ganesha-lock.service
+    orangepi-hardware-optimize.service
+    orangepi-hardware-monitor.service
+    orangepi-firstrun-config.service
+    bootsplash-hide-when-booted.service
+    bootsplash-show-on-shutdown.service
+    bootsplash-ask-password-console.path
+    console-setup.service
+    keyboard-setup.service
+    lm-sensors.service
+    systemd-pstore.service
+    blk-availability.service
+    getty@tty1.service
+    cron.service
+    dpkg-db-backup.timer
+    sysstat-rotate.timer
+    xfs_scrub_all.timer
+)
+_masked_now=()
+for _unit in "${_race_mask_units[@]}"; do
+    _unit_state="$(systemctl is-enabled "$_unit" 2>/dev/null || true)"
+    if [[ "$_unit_state" != "masked" && "$_unit_state" != "masked-runtime" ]]; then
+        if systemctl list-unit-files "$_unit" >/dev/null 2>&1 || systemctl cat "$_unit" >/dev/null 2>&1; then
+            systemctl stop "$_unit" >/dev/null 2>&1 || true
+            systemctl mask "$_unit" >/dev/null 2>&1 || true
+            _masked_now+=("$_unit")
         fi
     fi
 done
-if (( ${#_ap_disabled[@]} > 0 )); then
-    log_ok "Disabled unused wireless AP services: ${_ap_disabled[*]}"
+if (( ${#_masked_now[@]} > 0 )); then
+    log_ok "Masked non-RV2-BlackDrive units (${#_masked_now[@]}): ${_masked_now[*]}"
 else
-    log_skip "Unused wireless AP services (dnsmasq/hostapd) already disabled"
+    log_skip "Non-RV2-BlackDrive services & timers already masked"
 fi
 
-# MicroSD-safe persistent journald cap (64M max)
+_stale_cron_removed="false"
+for _cf in /etc/cron.d/orangepi-updates /etc/cron.d/orangepi-truncate-logs /etc/cron.daily/orangepi-ram-logging; do
+    if [[ -e "$_cf" ]]; then
+        rm -f "$_cf"
+        _stale_cron_removed="true"
+    fi
+done
+if [[ "$_stale_cron_removed" == "true" ]]; then
+    log_ok "Removed stale OrangePi cron hooks"
+fi
+
+# 5b. MicroSD-safe persistent journald cap (64M max)
 WANT_JOURNALD="[Journal]
 Storage=persistent
 SystemMaxUse=64M
@@ -571,38 +625,164 @@ else
     log_skip "MicroSD-safe journald 64M cap already converged"
 fi
 
-# Optional compile-only toolchain strip when 0 DKMS modules exist
+# 5c. Dpkg nodoc policy + non-RV2 package trim + firstboot growpart guarantee
+WANT_NODOC='# Managed by BrakerRak (brakerbox-rv2-blackdrive.sh)
+# Race-car appliance policy: omit docs, manpages, info, and non-English locales on microSD
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/groff/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/lintian/*
+path-exclude=/usr/share/linda/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/en*
+path-include=/usr/share/locale/C*
+path-include=/usr/share/locale/locale.alias'
+
+if ! printf '%s\n' "$WANT_NODOC" | cmp -s - "$NODOC_DPKG" 2>/dev/null; then
+    printf '%s\n' "$WANT_NODOC" | brak_atomic_write "$NODOC_DPKG" 0644
+    log_ok "Installed dpkg race-car nodoc/locale policy (${NODOC_DPKG})"
+else
+    log_skip "Dpkg race-car nodoc/locale policy already converged (${NODOC_DPKG})"
+fi
+
 if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    # Ensure growpart (cloud-guest-utils) is present for golden-image first-boot SD expansion
+    if ! command -v growpart >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq || true
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=120 cloud-guest-utils
+        log_ok "Installed cloud-guest-utils (growpart) for first-boot microSD expansion"
+    else
+        log_skip "First-boot partition expander (growpart) already installed"
+    fi
+
+    _race_purge=(
+        v4l-utils hostapd dnsmasq wireless-tools isc-dhcp-client
+        python3-pip man-db groff-base
+        console-setup console-setup-linux keyboard-configuration xkb-data
+        lm-sensors fio librados2 librbd1 libglusterfs0 libgfapi0 libgfrpc0
+        binutils binutils-common binutils-riscv64-linux-gnu
+    )
     _has_dkms="false"
     if command -v dkms >/dev/null 2>&1 && [[ -n "$(dkms status 2>/dev/null || true)" ]]; then
         _has_dkms="true"
     fi
     if [[ "$_has_dkms" == "false" ]]; then
         _krel="$(uname -r 2>/dev/null || true)"
-        _race_strip=(build-essential g++ gcc dpkg-dev)
-        [[ -n "$_krel" ]] && _race_strip+=("linux-headers-${_krel}")
-        _installed_tc=()
-        for _p in "${_race_strip[@]}"; do
-            if [[ "$(dpkg-query -W -f='${Status}' "$_p" 2>/dev/null || true)" == "install ok installed" ]]; then
-                _installed_tc+=("$_p")
+        _race_purge+=(build-essential g++ gcc dpkg-dev)
+        [[ -n "$_krel" ]] && _race_purge+=("linux-headers-${_krel}")
+    fi
+
+    _installed_purge=()
+    for _p in "${_race_purge[@]}"; do
+        if [[ "$(dpkg-query -W -f='${Status}' "$_p" 2>/dev/null || true)" == "install ok installed" ]]; then
+            _installed_purge+=("$_p")
+        fi
+    done
+    if (( ${#_installed_purge[@]} > 0 )); then
+        if command -v apt-mark >/dev/null 2>&1; then
+            _to_pin=()
+            for _pin in \
+                openssh-server network-manager netplan.io systemd-resolved \
+                postgresql-18 postgresql-client-18 nfs-ganesha nfs-ganesha-vfs \
+                lvm2 xfsprogs btrfs-progs nvme-cli ethtool iproute2 git curl \
+                python3 zstd rsync gdisk linux-perf iperf3 smartmontools cloud-guest-utils; do
+                if [[ "$(dpkg-query -W -f='${Status}' "$_pin" 2>/dev/null || true)" == "install ok installed" ]]; then
+                    _to_pin+=("$_pin")
+                fi
+            done
+            (( ${#_to_pin[@]} > 0 )) && apt-mark manual "${_to_pin[@]}" >/dev/null 2>&1 || true
+        fi
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y -o DPkg::Lock::Timeout=120 "${_installed_purge[@]}"
+        DEBIAN_FRONTEND=noninteractive apt-get autoremove -y -o DPkg::Lock::Timeout=120 --purge
+        apt-get clean
+        log_ok "Purged non-RV2-BlackDrive race-car bloat packages (${#_installed_purge[@]}): ${_installed_purge[*]}"
+    else
+        log_skip "Non-RV2-BlackDrive bloat packages & toolchain already purged"
+    fi
+fi
+
+# 5d. Strip non-English locales, docs/manpages, OrangePi factory junk, stale microSD PG
+#     cluster, and non-RV2 wireless/BT/VPU/x86 firmware (strictly preserving esos.elf!)
+_trim_changed="false"
+if [[ -d /usr/share/locale ]]; then
+    while IFS= read -r _loc; do
+        [[ -n "$_loc" ]] || continue
+        rm -rf "$_loc"
+        _trim_changed="true"
+    done < <(find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en' ! -name 'en_*' ! -name 'C' ! -name 'C.*' ! -name 'locale.alias' 2>/dev/null || true)
+fi
+if [[ -d /usr/share/man ]] && [[ -n "$(find /usr/share/man -mindepth 1 -maxdepth 2 -type f 2>/dev/null | head -n 1)" ]]; then
+    find /usr/share/man -type f -delete 2>/dev/null || true
+    _trim_changed="true"
+fi
+if [[ -d /usr/share/info ]] && [[ -n "$(find /usr/share/info -mindepth 1 -type f 2>/dev/null | head -n 1)" ]]; then
+    find /usr/share/info -type f -delete 2>/dev/null || true
+    _trim_changed="true"
+fi
+if [[ -d /usr/share/doc ]] && [[ -n "$(find /usr/share/doc -type f ! -name 'copyright' 2>/dev/null | head -n 1)" ]]; then
+    find /usr/share/doc -type f ! -name 'copyright' -delete 2>/dev/null || true
+    _trim_changed="true"
+fi
+
+for _junk in \
+    /usr/local/test.mp4 \
+    /opt/linux-headers-current-ky_*.deb \
+    /opt/openwebui_*.deb \
+    /boot/boot.bmp \
+    /boot/logo.bmp \
+    /usr/local/bin/create_ap \
+    /usr/local/bin/blink_all_gpio \
+    /usr/local/bin/test_pwm.sh \
+    /usr/local/bin/spidev_test \
+    /usr/local/bin/w25q64_test \
+    /usr/local/bin/watchdog_test \
+    /usr/local/bin/stressapptest \
+    /usr/local/bin/memtester \
+    /usr/local/bin/auto_login_cli.sh \
+    /usr/local/bin/reset_ssh.sh \
+    /root/.debug \
+    /var/cache/man; do
+    if [[ -e "$_junk" ]]; then
+        rm -rf "$_junk"
+        _trim_changed="true"
+    fi
+done
+
+# Remove stale unused default PG18 cluster on microSD ONLY if live PGDATA is on /mnt/nvme_pgdata
+if [[ -d /var/lib/postgresql/18/main ]]; then
+    _live_pgdata="$(su - postgres -c "psql -At -c 'SHOW data_directory;'" 2>/dev/null || true)"
+    if [[ "$_live_pgdata" == /mnt/nvme_pgdata/* ]]; then
+        rm -rf /var/lib/postgresql/18/main
+        _trim_changed="true"
+    fi
+fi
+
+# Prune non-RV2-BlackDrive wireless/BT/VPU/x86/other-SoC firmware; preserve esos.elf, rtl_nic, regulatory.db*
+if [[ -d /usr/lib/firmware ]]; then
+    for _fw in \
+        aic8800d80 ap6210 ap6212 ap6275p arm aw87xxx_acf.bin \
+        BCM4345C0.hcd BCM4345C5.hcd bootsplash.orangepi brcm \
+        bt_configure_pskey.ini bt_configure_rf.ini clm_syn43711a0.blob \
+        dvb-* edid ene-ub6250 fw_bcm* fw_syn* hailo imx intel iwlwifi-* \
+        mediatek meson mt76* nvram_ap* rkwifi rockchip rt2870.bin \
+        RTL8192SU rtl_bt rtlbt rtlwifi rtw88 rtw89 s5p-mfc-v8.fw sdma \
+        SYN43711A0.hcd ti-connectivity uwe5621ds v4l-coda960-* vpu \
+        wcnmodem.bin wifi_* xr819; do
+        for _fw_path in /usr/lib/firmware/${_fw}; do
+            if [[ -e "$_fw_path" || -L "$_fw_path" ]]; then
+                rm -rf "$_fw_path"
+                _trim_changed="true"
             fi
         done
-        if (( ${#_installed_tc[@]} > 0 )); then
-            if command -v apt-mark >/dev/null 2>&1; then
-                for _pin in openssh-server network-manager netplan.io systemd-resolved fio linux-perf sysstat; do
-                    if [[ "$(dpkg-query -W -f='${Status}' "$_pin" 2>/dev/null || true)" == "install ok installed" ]]; then
-                        apt-mark manual "$_pin" >/dev/null 2>&1 || true
-                    fi
-                done
-            fi
-            DEBIAN_FRONTEND=noninteractive apt-get purge -y -o DPkg::Lock::Timeout=120 "${_installed_tc[@]}"
-            DEBIAN_FRONTEND=noninteractive apt-get autoremove -y -o DPkg::Lock::Timeout=120 --purge
-            apt-get clean
-            log_ok "Stripped compile-only appliance toolchain (0 DKMS modules): ${_installed_tc[*]}"
-        else
-            log_skip "Compile-only appliance toolchain already stripped"
-        fi
-    fi
+    done
+fi
+
+if [[ "$_trim_changed" == "true" ]]; then
+    log_ok "Completed race-car disk trim (locales, docs, manpages, factory media, non-RV2 firmware; esos.elf preserved)"
+else
+    log_skip "Race-car disk trim (locales, docs, factory junk, non-RV2 firmware) already converged"
 fi
 
 # ------------------------------------------------------------------------------

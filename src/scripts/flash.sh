@@ -83,6 +83,12 @@ _normalize_build_slug() {
         titan-bidrive|brakerbox-titan-bidrive|titan:bidrive|brakerbox-titan:bidrive|bidrive-titan|brakerbox/titan-bidrive)
             printf 'brakerbox/titan-bidrive\n'
             ;;
+        rv2-blackdrive|brakerbox-rv2-blackdrive|rv2:blackdrive|brakerbox-rv2:blackdrive|blackdrive-rv2|brakerbox/rv2-blackdrive)
+            printf 'brakerbox/rv2-blackdrive\n'
+            ;;
+        vf2-hailo8|blaisebox-vf2-hailo8|vf2:hailo8|blaisebox-vf2:hailo8|hailo8-vf2|blaisebox/vf2-hailo8)
+            printf 'blaisebox/vf2-hailo8\n'
+            ;;
         *)
             printf '%s\n' "$raw"
             ;;
