@@ -67,7 +67,7 @@ Options:
       --work-dir <dir>            Scratch working directory for raw .img assembly
                                   (default: auto tmpfs RAM disk when >=6 GiB RAM spare, else --out-dir)
       --image-name <file.img>     Output raw image filename
-                                  (default: brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img)
+                                  (default: brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img)
       --user <name>               Default appliance POSIX user at UID/GID 1000 (default: braker)
       --password <pass>           Default password for --user (default: raktime!)
       --password-file <path>      Read default password from first line of file
@@ -89,7 +89,7 @@ SYSPREP_DIR=""
 AUDIT_ONLY=""
 OUT_DIR="${BRAKERRAK_STAGING_DIR:-${REAL_HOME}/brakerrak-releases}"
 WORK_DIR=""
-IMAGE_NAME="brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img"
+IMAGE_NAME="brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img"
 TARGET_USER="braker"
 TARGET_PASS="raktime!"
 PASSWORD_FILE=""
@@ -589,8 +589,8 @@ PY
         chmod 0640 "${root_dir}/etc/brakerrak/node.env" 2>/dev/null || true
     fi
 
-    # 3b. Normalize DualDrive drop-in filenames (preserving exact numeric uid/gid/mode) & sync latest brakerrak engine
-    if [[ "$IMAGE_NAME" == *dualdrive* ]]; then
+    # 3b. Normalize BiDrive drop-in filenames (preserving exact numeric uid/gid/mode) & sync latest brakerrak engine
+    if [[ "$IMAGE_NAME" == *bidrive* ]]; then
         python3 - "$root_dir" <<'PY'
 import os, pathlib, sys
 
@@ -598,18 +598,18 @@ root = pathlib.Path(sys.argv[1])
 renames = [
     (
         root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-blackdrive.conf",
-        root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-dualdrive.conf",
+        root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-bidrive.conf",
     ),
     (
         root / "etc/sysctl.d/96-brakerbox-titan-blackdrive.conf",
-        root / "etc/sysctl.d/96-brakerbox-titan-dualdrive.conf",
+        root / "etc/sysctl.d/96-brakerbox-titan-bidrive.conf",
     ),
 ]
 for src, dst in renames:
     if src.is_file():
         st = src.stat()
         txt = src.read_text(encoding="utf-8").replace(
-            "BrakerBox-Titan:BlackDrive", "BrakerBox-Titan:DualDrive"
+            "BrakerBox-Titan:BlackDrive", "BrakerBox-Titan:BiDrive"
         )
         dst.write_text(txt, encoding="utf-8")
         os.chmod(dst, st.st_mode & 0o7777)
@@ -621,7 +621,7 @@ ganesha = root / "etc/ganesha/ganesha.conf"
 if ganesha.is_file():
     st = ganesha.stat()
     txt = ganesha.read_text(encoding="utf-8").replace(
-        "BrakerBox-Titan:BlackDrive", "BrakerBox-Titan:DualDrive"
+        "BrakerBox-Titan:BlackDrive", "BrakerBox-Titan:BiDrive"
     )
     ganesha.write_text(txt, encoding="utf-8")
     os.chmod(ganesha, st.st_mode & 0o7777)
@@ -688,7 +688,7 @@ PY
         cat > "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl" <<'EOF'
 mesh_name      = "__MESH_NAME__"
 node_id        = "__NODE_ID__"
-tags           = ["coop", "databroker", "riscv64", "dualdrive"]
+tags           = ["coop", "databroker", "riscv64", "bidrive"]
 self_observe   = true
 poll_interval  = "5s"
 spool_capacity = 10000
@@ -1351,7 +1351,7 @@ printf "  Image   : %s (%s MiB)\n" "$FINAL_ZST" "$ZST_MIB"
 printf "  SHA-256 : %s\n" "$ZST_SHA"
 printf "  Sidecar : %s.sha256\n" "$FINAL_ZST"
 printf "\nLocal test-flash command:\n"
-printf "  brakerrak flash titan-dualdrive nvme <disk> --from-staging --ssh-key auto\n"
-printf "  brakerrak flash titan-dualdrive usb  <disk> --from-staging\n"
-printf "\nOnce validated, pin in src/images/brakerbox/titan-dualdrive/media.json:\n"
+printf "  brakerrak flash titan-bidrive nvme <disk> --from-staging --ssh-key auto\n"
+printf "  brakerrak flash titan-bidrive usb  <disk> --from-staging\n"
+printf "\nOnce validated, pin in src/images/brakerbox/titan-bidrive/media.json:\n"
 printf '  "sha256": "%s"\n' "$ZST_SHA"

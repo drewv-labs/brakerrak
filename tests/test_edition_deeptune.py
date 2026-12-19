@@ -47,7 +47,7 @@ def test_edition_parity_between_python_profiles_and_lib_common() -> None:
     inputs = sorted(
         set(EDITION_ALIASES.keys())
         | set(EDITION_SPECS.keys())
-        | {"DUALDRIVE", "BlackVault", "HAILO-10H", "data", "ai", "iot", "unknown-edition"}
+        | {"BIDRIVE", "BlackVault", "HAILO-10H", "data", "ai", "iot", "unknown-edition"}
     )
     lines = [f"source {shlex.quote(str(LIB_COMMON_SH))}"]
     for idx, raw in enumerate(inputs):
@@ -103,7 +103,7 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
 @pytest.mark.parametrize(
     ("role", "edition", "target", "should_pass"),
     [
-        ("brakerbox", "dualdrive", "ultrarisc-dp1000", True),
+        ("brakerbox", "bidrive", "ultrarisc-dp1000", True),
         ("brakerbox", "blackdrive", "ultrarisc-dp1000", True),
         ("brakerbox", "singledrive", "eswin-eic7700x", True),
         ("brakerbox", "blackvault", "ultrarisc-dp1000", True),
@@ -120,18 +120,18 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
         ("blaisebox", "a100", "spacemit-k3", True),
         ("blaisebox", "kyx1", "spacemit-k1", True),
         ("blaisebox", "rockai", "eswin-eic7700x", True),
-        ("devbox", "dualdrive", "ultrarisc-dp1000", True),
+        ("devbox", "bidrive", "ultrarisc-dp1000", True),
         ("devbox", "blackhole", "ultrarisc-dp1000", True),
         # Cross-role rejections
         ("brakerbox", "blackhole", "ultrarisc-dp1000", False),
         ("brakerbox", "hailo10h", "eswin-eic7700x", False),
-        ("babbagebox", "dualdrive", "ultrarisc-dp1000", False),
+        ("babbagebox", "bidrive", "ultrarisc-dp1000", False),
         ("babbagebox", "hailo10h", "ultrarisc-dp1000", False),
         ("blaisebox", "blackvault", "eswin-eic7700x", False),
         ("blaisebox", "blackhole", "ultrarisc-dp1000", False),
         ("thingbox", "blackdrive", "starfive-jh7110", False),
         # Silicon boundary rejections (ESP32-P4 lacks MMU/PCIe)
-        ("devbox", "dualdrive", "espressif-esp32p4", False),
+        ("devbox", "bidrive", "espressif-esp32p4", False),
         ("devbox", "blackhole", "espressif-esp32p4", False),
     ],
 )
@@ -172,17 +172,17 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     eng = shlex.quote(str(REPO_ROOT))
     res = _run_bash(
         f"source {shlex.quote(str(LIB_COMMON_SH))}\n"
-        f'printf "1:%s\\n" "$(brak_resolve_edition_script {eng} brakerbox milkv/titan dualdrive)"\n'
+        f'printf "1:%s\\n" "$(brak_resolve_edition_script {eng} brakerbox milkv/titan bidrive)"\n'
         f'printf "2:%s\\n" "$(brak_resolve_edition_script {eng} brakerbox dp1000 blackvault)"\n'
-        f'printf "3:%s\\n" "$(brak_resolve_edition_script {eng} devbox titan dualdrive)"\n'
-        f'r4="$(brak_resolve_edition_script {eng} brakerbox p550 dualdrive || echo X)"\n'
+        f'printf "3:%s\\n" "$(brak_resolve_edition_script {eng} devbox titan bidrive)"\n'
+        f'r4="$(brak_resolve_edition_script {eng} brakerbox p550 bidrive || echo X)"\n'
         'printf "4:%s\\n" "$r4"\n'
     )
     assert res.returncode == 0, res.stderr
     out = dict(line.split(":", 1) for line in res.stdout.splitlines() if ":" in line)
-    assert out["1"].endswith("/src/deeptune/brakerbox-titan-dualdrive.sh")
+    assert out["1"].endswith("/src/deeptune/brakerbox-titan-bidrive.sh")
     assert out["2"].endswith("/src/deeptune/brakerbox-titan-blackvault.sh")
-    assert out["3"].endswith("/src/deeptune/brakerbox-titan-dualdrive.sh")
+    assert out["3"].endswith("/src/deeptune/brakerbox-titan-bidrive.sh")
     assert out["4"] == "X"
 
 
@@ -195,10 +195,10 @@ def test_deeptune_list_and_fail_fast_preconditions() -> None:
         check=False,
     )
     assert list_res.returncode == 0, list_res.stderr
-    assert "brakerbox-titan-dualdrive" in list_res.stdout
+    assert "brakerbox-titan-bidrive" in list_res.stdout
     assert "brakerbox-titan-blackvault" in list_res.stdout
 
-    for script_name in ("brakerbox-titan-dualdrive.sh", "brakerbox-titan-blackvault.sh"):
+    for script_name in ("brakerbox-titan-bidrive.sh", "brakerbox-titan-blackvault.sh"):
         chk = subprocess.run(
             ["bash", str(DEEPTUNE_STORE / script_name), "check"],
             capture_output=True,
@@ -210,14 +210,14 @@ def test_deeptune_list_and_fail_fast_preconditions() -> None:
 
 
 def test_rvdk_rejects_brakerrak_edition_tunes() -> None:
-    """Upstream RVDK rejects BrakerRak edition slugs (`blackvault`, `dualdrive`)."""
+    """Upstream RVDK rejects BrakerRak edition slugs (`blackvault`, `bidrive`)."""
     os_dt = RVDK_REPO / "src" / "os" / "deeptune.sh"
     titan_dt = RVDK_REPO / "src" / "boards" / "milkv" / "titan" / "deeptune.sh"
     if not os_dt.is_file() or not titan_dt.is_file():
         pytest.skip("Sibling riscv-data-kit checkout not present")
 
     for script in (os_dt, titan_dt):
-        for bad_tune in ("blackvault", "dualdrive", "blackhole", "hailo10h"):
+        for bad_tune in ("blackvault", "bidrive", "blackhole", "hailo10h"):
             res = subprocess.run(
                 ["bash", str(script), "--tune", bad_tune],
                 capture_output=True,

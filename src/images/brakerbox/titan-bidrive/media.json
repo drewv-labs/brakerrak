@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "board": "brakerbox/titan-dualdrive",
-  "tag": "titan-dualdrive",
-  "name": "BrakerBox-Titan:DualDrive (Milk-V Titan UR-DP1000)",
+  "board": "brakerbox/titan-bidrive",
+  "tag": "titan-bidrive",
+  "name": "BrakerBox-Titan:BiDrive (Milk-V Titan UR-DP1000)",
   "role": "brakerbox",
-  "variant": "dualdrive",
+  "variant": "bidrive",
   "soc": "ultrarisc/dp1000",
   "arch": "riscv64",
   "default_os": "ubuntu-24.04",
@@ -13,8 +13,8 @@
   "media": {
     "nvme": {
       "mode": "raw",
-      "description": "BrakerBox-Titan:DualDrive OS image for M.2 NVMe (UEFI/GPT, 512e guard + GPT fixup, PG18.7 io_uring + Ganesha 4.3 + PigeonCoop)",
-      "image": "brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst",
+      "description": "BrakerBox-Titan:BiDrive OS image for M.2 NVMe (UEFI/GPT, 512e guard + GPT fixup, PG18.7 io_uring + Ganesha 4.3 + PigeonCoop)",
+      "image": "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst",
       "sha256": "",
       "root_part": "auto",
       "require_512b_sector": true,
@@ -24,7 +24,7 @@
       "min_image_mib": 100,
       "post_flash_notes": [
         "======================================================================",
-        " BrakerBox-Titan:DualDrive (Milk-V Titan UR-DP1000) Bring-Up:",
+        " BrakerBox-Titan:BiDrive (Milk-V Titan UR-DP1000) Bring-Up:",
         "   1. Install the flashed 512e M.2 2280 NVMe SSD into the Titan M.2 slot.",
         "      Install a second PCIe NVMe SSD for the 4Kn Dual-LVM payload pool.",
         "   2. Milk-V Titan has NO onboard HDMI/display output.",
@@ -45,8 +45,8 @@
     },
     "usb": {
       "mode": "raw",
-      "description": "Bootable USB-A BrakerBox-Titan:DualDrive UEFI/GPT image (rear USB 3.0 Type-A, 512e guard + GPT fixup)",
-      "image": "brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst",
+      "description": "Bootable USB-A BrakerBox-Titan:BiDrive UEFI/GPT image (rear USB 3.0 Type-A, 512e guard + GPT fixup)",
+      "image": "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst",
       "sha256": "",
       "root_part": "auto",
       "require_512b_sector": true,
@@ -56,7 +56,7 @@
       "min_image_mib": 100,
       "post_flash_notes": [
         "======================================================================",
-        " BrakerBox-Titan:DualDrive Bootable USB-A Bring-Up:",
+        " BrakerBox-Titan:BiDrive Bootable USB-A Bring-Up:",
         "   1. Plug into a REAR USB 3.0 Type-A port (rear USB-C ports are",
         "      dedicated to UART debug / BMC flashing).",
         "   2. Select the USB drive in EDK2 UEFI Boot Manager if internal NVMe",

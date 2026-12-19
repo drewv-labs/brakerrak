@@ -80,8 +80,8 @@ _normalize_build_slug() {
     local lc=""
     lc="$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')"
     case "$lc" in
-        titan-dualdrive|brakerbox-titan-dualdrive|titan:dualdrive|brakerbox-titan:dualdrive|dualdrive-titan|brakerbox/titan-dualdrive)
-            printf 'brakerbox/titan-dualdrive\n'
+        titan-bidrive|brakerbox-titan-bidrive|titan:bidrive|brakerbox-titan:bidrive|bidrive-titan|brakerbox/titan-bidrive)
+            printf 'brakerbox/titan-bidrive\n'
             ;;
         *)
             printf '%s\n' "$raw"
@@ -97,7 +97,7 @@ Usage:
   brakerrak flash <build> <medium> <disk_number_or_path> [options]
 
 Description:
-  Flash BrakerRak golden appliance images (e.g. BrakerBox-Titan:DualDrive) to
+  Flash BrakerRak golden appliance images (e.g. BrakerBox-Titan:BiDrive) to
   NVMe or bootable USB media by wrapping RVDK's verified host flasher engine.
 
 BrakerRak Options:
@@ -119,9 +119,9 @@ RVDK Pass-Through Options:
 
 Examples:
   brakerrak flash list
-  brakerrak flash titan-dualdrive nvme /dev/disk4 --from-staging --ssh-key auto
-  brakerrak flash titan-dualdrive usb /dev/disk4 --image ~/brakerrak-releases/brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst
-  brakerrak flash titan-dualdrive nvme /dev/nvme1n1 --allow-non-removable --dry-run
+  brakerrak flash titan-bidrive nvme /dev/disk4 --from-staging --ssh-key auto
+  brakerrak flash titan-bidrive usb /dev/disk4 --image ~/brakerrak-releases/brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst
+  brakerrak flash titan-bidrive nvme /dev/nvme1n1 --allow-non-removable --dry-run
 EOF
 }
 

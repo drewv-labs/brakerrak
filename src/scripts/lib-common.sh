@@ -1460,7 +1460,7 @@ brak_normalize_edition_tune() {
     raw="$(tr '[:upper:]' '[:lower:]' <<< "$raw")"
     case "$raw" in
         blackdrive|singledrive)              printf 'blackdrive\n' ;;
-        dualdrive|blackdrive+)               printf 'dualdrive\n' ;;
+        bidrive|blackdrive+)               printf 'bidrive\n' ;;
         blackvault)                          printf 'blackvault\n' ;;
         decanic|10gbe)                       printf 'decanic\n' ;;
         inferbase)                           printf 'inferbase\n' ;;
@@ -1483,7 +1483,7 @@ brak_edition_to_rvdk_tune() {
     local ed
     ed="$(brak_normalize_edition_tune "${1:-}")"
     case "$ed" in
-        blackdrive|dualdrive|blackvault|decanic|inferbase|rockdrive|rockvault)
+        blackdrive|bidrive|blackvault|decanic|inferbase|rockdrive|rockvault)
             printf 'data\n' ;;
         blackhole)
             printf 'ai:blackhole\n' ;;
@@ -1501,7 +1501,7 @@ brak_edition_owner_role() {
     local ed
     ed="$(brak_normalize_edition_tune "${1:-}")"
     case "$ed" in
-        blackdrive|dualdrive|blackvault|decanic|inferbase|rockdrive|rockvault)
+        blackdrive|bidrive|blackvault|decanic|inferbase|rockdrive|rockvault)
             printf 'brakerbox\n' ;;
         blackhole|hailohive)
             printf 'babbagebox\n' ;;

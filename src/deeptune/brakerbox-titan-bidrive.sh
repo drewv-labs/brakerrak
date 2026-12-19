@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# DREW-V Labs // BrakerRak Edition DeepTune: BrakerBox-Titan:DualDrive
-# Path: brakerrak/src/deeptune/brakerbox-titan-dualdrive.sh
+# DREW-V Labs // BrakerRak Edition DeepTune: BrakerBox-Titan:BiDrive
+# Path: brakerrak/src/deeptune/brakerbox-titan-bidrive.sh
 #
 # Usage:
-#   bash src/deeptune/brakerbox-titan-dualdrive.sh check [--pre-forge]
-#   sudo bash src/deeptune/brakerbox-titan-dualdrive.sh apply
-#   bash src/deeptune/brakerbox-titan-dualdrive.sh status
+#   bash src/deeptune/brakerbox-titan-bidrive.sh check [--pre-forge]
+#   sudo bash src/deeptune/brakerbox-titan-bidrive.sh apply
+#   bash src/deeptune/brakerbox-titan-bidrive.sh status
 #
 # Preconditions (fail-fast):
 #   • Milk-V Titan (UltraRISC UR-DP1000, 8 harts, >= 28 GiB RAM)
@@ -15,8 +15,8 @@
 #     and PostgreSQL 18 + NFS-Ganesha 4.3 installed
 #
 # Applied Tuning Layers (100% idempotent [OK] / [SKIP]):
-#   1. Byte-bounded VM writeback + BBR + 16 MiB TCP sysctls (96-brakerbox-titan-dualdrive.conf)
-#   2. PostgreSQL 18.7 io_uring + strict Sv48 2MB HugePages (99-z-brakerbox-titan-dualdrive.conf)
+#   1. Byte-bounded VM writeback + BBR + 16 MiB TCP sysctls (96-brakerbox-titan-bidrive.conf)
+#   2. PostgreSQL 18.7 io_uring + strict Sv48 2MB HugePages (99-z-brakerbox-titan-bidrive.conf)
 #   3. Btrfs compress=zstd:1 NFS vault mount alignment + Ganesha 4.3 cgroup yield QoS
 #   4. PigeonCoop tuned batching (batch=4000, flush=50ms, queue=131072, GOMEMLIMIT=512MiB)
 #   5. Layer-4 tc htb + fq_codel + cls_flower egress QoS (brakerbox-titan-net-tune.service)
@@ -34,9 +34,9 @@ _REPO_ROOT=""
 if [[ -n "$_REPO_ROOT" && -f "${_REPO_ROOT}/src/scripts/lib-common.sh" ]]; then
     # shellcheck disable=SC1091
     source "${_REPO_ROOT}/src/scripts/lib-common.sh"
-    brak_log_init "BRAKERRAK:TITAN-DUALDRIVE"
+    brak_log_init "BRAKERRAK:TITAN-BIDRIVE"
 else
-    log_brak()  { printf "\033[1;35m[BRAKERRAK:TITAN-DUALDRIVE]\033[0m %s\n" "$1"; }
+    log_brak()  { printf "\033[1;35m[BRAKERRAK:TITAN-BIDRIVE]\033[0m %s\n" "$1"; }
     log_ok()    { printf "\033[1;32m  [OK]\033[0m %s\n" "$1"; }
     log_skip()  { printf "\033[1;33m[SKIP]\033[0m %s\n" "$1"; }
     log_warn()  { printf "\033[1;33m[WARN]\033[0m %s\n" "$1" >&2; }
@@ -60,9 +60,9 @@ while [[ $# -gt 0 ]]; do
         -h|--help)
             cat <<'EOF'
 Usage:
-  brakerbox-titan-dualdrive.sh check [--pre-forge]
-  sudo brakerbox-titan-dualdrive.sh apply
-  brakerbox-titan-dualdrive.sh status
+  brakerbox-titan-bidrive.sh check [--pre-forge]
+  sudo brakerbox-titan-bidrive.sh apply
+  brakerbox-titan-bidrive.sh status
 EOF
             exit 0
             ;;
@@ -72,14 +72,14 @@ EOF
     esac
 done
 
-SYSCTL_FILE="/etc/sysctl.d/96-brakerbox-titan-dualdrive.conf"
+SYSCTL_FILE="/etc/sysctl.d/96-brakerbox-titan-bidrive.conf"
 HUGEPAGES_FILE="/etc/sysctl.d/90-rvdk-pg18-hugepages.conf"
-PG_DROPIN="/etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-dualdrive.conf"
+PG_DROPIN="/etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-bidrive.conf"
 NET_SCRIPT="/usr/local/sbin/brakerbox-titan-net-tune.sh"
 NET_SERVICE="/etc/systemd/system/brakerbox-titan-net-tune.service"
-COOP_DROPIN="/etc/systemd/system/pigeoncoop.service.d/90-brakerbox-titan-dualdrive.conf"
-GANESHA_DROPIN="/etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-titan-dualdrive.conf"
-JOURNALD_DROPIN="/etc/systemd/journald.conf.d/96-brakerbox-titan-dualdrive.conf"
+COOP_DROPIN="/etc/systemd/system/pigeoncoop.service.d/90-brakerbox-titan-bidrive.conf"
+GANESHA_DROPIN="/etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-titan-bidrive.conf"
+JOURNALD_DROPIN="/etc/systemd/journald.conf.d/96-brakerbox-titan-bidrive.conf"
 
 _count_nvme_drives() {
     local count=0 d
@@ -111,7 +111,7 @@ _check_preconditions() {
     local dt_model=""
     [[ -r /proc/device-tree/model ]] && dt_model="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)"
     if [[ -n "$dt_model" ]] && ! grep -qiE 'titan|dp1000|ultrarisc' <<< "$dt_model"; then
-        missing+=("Board mismatch: detected '${dt_model}' (BrakerBox-Titan:DualDrive requires Milk-V Titan UR-DP1000)")
+        missing+=("Board mismatch: detected '${dt_model}' (BrakerBox-Titan:BiDrive requires Milk-V Titan UR-DP1000)")
     fi
 
     local harts mem_gb
@@ -121,7 +121,7 @@ _check_preconditions() {
         missing+=("CPU harts=${harts} < 8 (UR-DP1000 requires 8 UR-CP100 harts)")
     fi
     if (( mem_gb < 28 )); then
-        missing+=("Usable RAM=${mem_gb} GiB < 28 GiB (DualDrive reserves 8.65 GiB Sv48 HugePages + 24 GiB cache budget)")
+        missing+=("Usable RAM=${mem_gb} GiB < 28 GiB (BiDrive reserves 8.65 GiB Sv48 HugePages + 24 GiB cache budget)")
     fi
 
     # 2. Dual NVMe hardware presence (OS + separate dedicated payload NVMe)
@@ -129,7 +129,7 @@ _check_preconditions() {
     nvme_cnt="$(_count_nvme_drives)"
     payload_dev="$(_detect_payload_nvme)"
     if (( nvme_cnt < 2 )) || [[ -z "$payload_dev" ]]; then
-        missing+=("Dual-NVMe hardware missing: detected ${nvme_cnt} NVMe drive(s). DualDrive requires an M.2 OS NVMe + a second dedicated PCIe payload NVMe (use '--tune blackdrive' for single-NVMe Titan).")
+        missing+=("Dual-NVMe hardware missing: detected ${nvme_cnt} NVMe drive(s). BiDrive requires an M.2 OS NVMe + a second dedicated PCIe payload NVMe (use '--tune blackdrive' for single-NVMe Titan).")
     fi
 
     # 3. Post-forge runtime criteria (skipped under --pre-forge before Stage 2/4 runs)
@@ -154,14 +154,14 @@ _check_preconditions() {
     fi
 
     if (( ${#missing[@]} > 0 )); then
-        printf "\033[1;31m[BRAKERRAK:EDITION-CHECK:FAILED]\033[0m Missing criteria for BrakerBox-Titan:DualDrive:\n" >&2
+        printf "\033[1;31m[BRAKERRAK:EDITION-CHECK:FAILED]\033[0m Missing criteria for BrakerBox-Titan:BiDrive:\n" >&2
         local m
         for m in "${missing[@]}"; do
             printf "  • %s\n" "$m" >&2
         done
         return 1
     fi
-    log_ok "All BrakerBox-Titan:DualDrive preconditions satisfied (nvme_count=${nvme_cnt}, payload=${payload_dev:-ok}, harts=${harts}, ram=${mem_gb} GiB)"
+    log_ok "All BrakerBox-Titan:BiDrive preconditions satisfied (nvme_count=${nvme_cnt}, payload=${payload_dev:-ok}, harts=${harts}, ram=${mem_gb} GiB)"
     return 0
 }
 
@@ -171,7 +171,7 @@ if [[ "$ACTION" == "check" ]]; then
 fi
 
 if [[ "$ACTION" == "status" ]]; then
-    log_brak "Edition DeepTune Status: BrakerBox-Titan:DualDrive"
+    log_brak "Edition DeepTune Status: BrakerBox-Titan:BiDrive"
     printf "  • NVMe Drives       : %s (payload=%s)\n" "$(_count_nvme_drives)" "$(_detect_payload_nvme || echo none)"
     printf "  • Kernel Sysctl     : %s\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged (${SYSCTL_FILE})" || echo "missing")"
     printf "  • PG 18.7 Drop-In   : %s\n" "$([[ -f "$PG_DROPIN" ]] && echo "converged (${PG_DROPIN})" || echo "missing")"
@@ -185,7 +185,7 @@ if [[ "$ACTION" != "apply" ]]; then
 fi
 
 if [[ $EUID -ne 0 ]]; then
-    log_fatal "Root privileges required for 'brakerbox-titan-dualdrive.sh apply'."
+    log_fatal "Root privileges required for 'brakerbox-titan-bidrive.sh apply'."
 fi
 
 _check_preconditions
@@ -197,9 +197,9 @@ if ! grep -qx 'tcp_bbr' /etc/modules-load.d/brakerbox-bbr.conf 2>/dev/null; then
 fi
 modprobe tcp_bbr 2>/dev/null || true
 
-rm -f /etc/sysctl.d/96-brakerbox-titan-blackdrive.conf
+rm -f /etc/sysctl.d/96-brakerbox-titan-blackdrive.conf /etc/sysctl.d/96-brakerbox-titan-dualdrive.conf
 
-WANT_SYSCTL="# DREW-V Labs // BrakerBox-Titan:DualDrive Kernel VM & Network Tuning
+WANT_SYSCTL="# DREW-V Labs // BrakerBox-Titan:BiDrive Kernel VM & Network Tuning
 net.core.default_qdisc = fq
 net.ipv4.tcp_congestion_control = bbr
 net.core.rmem_max = 16777216
@@ -224,9 +224,9 @@ vm.min_free_kbytes = 131072"
 if ! printf '%s\n' "$WANT_SYSCTL" | cmp -s - "$SYSCTL_FILE" 2>/dev/null; then
     printf '%s\n' "$WANT_SYSCTL" | brak_atomic_write "$SYSCTL_FILE" 0644
     sysctl -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
-    log_ok "Applied DualDrive kernel VM & TCP sysctls (${SYSCTL_FILE})"
+    log_ok "Applied BiDrive kernel VM & TCP sysctls (${SYSCTL_FILE})"
 else
-    log_skip "DualDrive kernel VM & TCP sysctls already converged (${SYSCTL_FILE})"
+    log_skip "BiDrive kernel VM & TCP sysctls already converged (${SYSCTL_FILE})"
 fi
 
 # 2. PostgreSQL 18.7 io_uring + strict Sv48 2MB HugePages (4428 pages = 8.65 GiB)
@@ -239,9 +239,9 @@ else
     log_skip "Sv48 2MB HugePages reservation already converged (${WANT_HP})"
 fi
 
-rm -f /etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-blackdrive.conf
+rm -f /etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-blackdrive.conf /etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-dualdrive.conf
 
-WANT_PG="# DREW-V Labs // BrakerBox-Titan:DualDrive PostgreSQL 18.7 io_uring Tuning
+WANT_PG="# DREW-V Labs // BrakerBox-Titan:BiDrive PostgreSQL 18.7 io_uring Tuning
 # Target: Milk-V Titan (8x UR-CP100 4-Wide OoO @ 2.0GHz, 32GB RAM, 4Kn SN850X)
 max_connections = 250
 max_worker_processes = 16
@@ -286,9 +286,9 @@ if [[ -d /etc/postgresql/18/main/conf.d ]]; then
     if ! printf '%s\n' "$WANT_PG" | cmp -s - "$PG_DROPIN" 2>/dev/null; then
         printf '%s\n' "$WANT_PG" | brak_atomic_write "$PG_DROPIN" 0644 "postgres:postgres"
         systemctl restart postgresql@18-main 2>/dev/null || true
-        log_ok "Applied DualDrive PostgreSQL 18.7 drop-in (${PG_DROPIN}) & restarted cluster"
+        log_ok "Applied BiDrive PostgreSQL 18.7 drop-in (${PG_DROPIN}) & restarted cluster"
     else
-        log_skip "DualDrive PostgreSQL 18.7 drop-in already converged (${PG_DROPIN})"
+        log_skip "BiDrive PostgreSQL 18.7 drop-in already converged (${PG_DROPIN})"
     fi
 fi
 
@@ -302,6 +302,10 @@ else
 fi
 
 # 4. PigeonCoop & NFS-Ganesha cgroup QoS drop-ins
+rm -f \
+    /etc/systemd/system/pigeoncoop.service.d/90-brakerbox-titan-dualdrive.conf \
+    /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-titan-dualdrive.conf \
+    /etc/systemd/journald.conf.d/96-brakerbox-titan-dualdrive.conf
 if systemctl list-unit-files pigeoncoop.service >/dev/null 2>&1; then
     WANT_COOP="[Service]
 Environment=GOMEMLIMIT=512MiB
@@ -319,7 +323,7 @@ MemoryHigh=512M"
 fi
 
 if systemctl list-unit-files nfs-ganesha.service >/dev/null 2>&1; then
-    WANT_GANESHA="# Managed by BrakerRak (brakerbox-titan-dualdrive.sh)
+    WANT_GANESHA="# Managed by BrakerRak (brakerbox-titan-bidrive.sh)
 # Bounds Ganesha page/dirent cache below PostgreSQL 8GB shared_buffers & yields CPU/IO under contention
 [Service]
 CPUWeight=30
@@ -386,7 +390,7 @@ fi
 # 5. Layer-4 Egress QoS (tc htb + fq_codel + cls_flower) + st_gmac IRQ isolation
 read -r -d '' WANT_NET_SH <<'EOF' || true
 #!/usr/bin/env bash
-# DREW-V Labs // BrakerBox-Titan:DualDrive NIC IRQ Isolation & Layer-4 Egress QoS
+# DREW-V Labs // BrakerBox-Titan:BiDrive NIC IRQ Isolation & Layer-4 Egress QoS
 set -euo pipefail
 
 NIC=""
@@ -450,7 +454,7 @@ fi
 EOF
 
 WANT_NET_UNIT='[Unit]
-Description=DREW-V Labs BrakerBox-Titan:DualDrive NIC IRQ Isolation & L4 QoS
+Description=DREW-V Labs BrakerBox-Titan:BiDrive NIC IRQ Isolation & L4 QoS
 After=network-online.target systemd-networkd.service rvdk-titan-net-tune.service
 Wants=network-online.target
 
@@ -475,9 +479,9 @@ if [[ "$NET_DIRTY" == "true" ]] || ! systemctl is-enabled --quiet brakerbox-tita
     systemctl daemon-reload
     systemctl enable brakerbox-titan-net-tune.service >/dev/null
     systemctl restart brakerbox-titan-net-tune.service
-    log_ok "Converged DualDrive L4 tc QoS & IRQ isolation (brakerbox-titan-net-tune.service)"
+    log_ok "Converged BiDrive L4 tc QoS & IRQ isolation (brakerbox-titan-net-tune.service)"
 else
-    log_skip "DualDrive L4 tc QoS & IRQ isolation service already converged"
+    log_skip "BiDrive L4 tc QoS & IRQ isolation service already converged"
 fi
 
-log_ok "BrakerBox-Titan:DualDrive Edition DeepTune converged."
+log_ok "BrakerBox-Titan:BiDrive Edition DeepTune converged."

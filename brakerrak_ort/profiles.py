@@ -74,7 +74,7 @@ class EditionSpec:
 
 EDITION_SPECS: dict[str, EditionSpec] = {
     "blackdrive": EditionSpec(slug="blackdrive", owner_role="brakerbox", rvdk_tune="data"),
-    "dualdrive": EditionSpec(slug="dualdrive", owner_role="brakerbox", rvdk_tune="data"),
+    "bidrive": EditionSpec(slug="bidrive", owner_role="brakerbox", rvdk_tune="data"),
     "blackvault": EditionSpec(slug="blackvault", owner_role="brakerbox", rvdk_tune="data"),
     "decanic": EditionSpec(slug="decanic", owner_role="brakerbox", rvdk_tune="data"),
     "inferbase": EditionSpec(slug="inferbase", owner_role="brakerbox", rvdk_tune="data"),
@@ -93,8 +93,8 @@ EDITION_SPECS: dict[str, EditionSpec] = {
 EDITION_ALIASES: dict[str, str] = {
     "blackdrive": "blackdrive",
     "singledrive": "blackdrive",
-    "dualdrive": "dualdrive",
-    "blackdrive+": "dualdrive",
+    "bidrive": "bidrive",
+    "blackdrive+": "bidrive",
     "blackvault": "blackvault",
     "decanic": "decanic",
     "10gbe": "decanic",

@@ -98,11 +98,11 @@ _check_preconditions() {
     raid_disks="$(_count_raid_candidate_disks)"
     if [[ "$PRE_FORGE" == "true" ]]; then
         if ! _has_mounted_btrfs_raid && (( raid_disks < 2 )); then
-            missing+=("RAID storage extension missing: detected ${raid_disks} non-OS SATA/USB disk(s) and no mounted Btrfs RAID array. BlackVault requires a multi-bay SATA/USB RAID extension (>= 2 disks) — use '--tune dualdrive' or '--tune blackdrive' for NVMe-only Titan.")
+            missing+=("RAID storage extension missing: detected ${raid_disks} non-OS SATA/USB disk(s) and no mounted Btrfs RAID array. BlackVault requires a multi-bay SATA/USB RAID extension (>= 2 disks) — use '--tune bidrive' or '--tune blackdrive' for NVMe-only Titan.")
         fi
     else
         if ! _has_mounted_btrfs_raid; then
-            missing+=("No mounted multi-disk Btrfs RAID array detected (non-OS SATA/USB disks=${raid_disks}). Provision RAID storage via 'sudo brakerrak forge --role brakerbox --with-raid' first, or use '--tune dualdrive' / '--tune blackdrive' for NVMe-only Titan.")
+            missing+=("No mounted multi-disk Btrfs RAID array detected (non-OS SATA/USB disks=${raid_disks}). Provision RAID storage via 'sudo brakerrak forge --role brakerbox --with-raid' first, or use '--tune bidrive' / '--tune blackdrive' for NVMe-only Titan.")
         fi
     fi
 

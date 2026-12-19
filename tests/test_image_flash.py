@@ -16,7 +16,7 @@ FORGE_SH = REPO_ROOT / "forge.sh"
 FLASH_SH = REPO_ROOT / "src" / "scripts" / "flash.sh"
 BUILD_IMAGE_SH = REPO_ROOT / "src" / "tools" / "build-image.sh"
 INIT_PAYLOAD_SH = REPO_ROOT / "src" / "images" / "common" / "brakerbox-init-payload.sh"
-TITAN_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "titan-dualdrive" / "media.json"
+TITAN_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "titan-bidrive" / "media.json"
 
 
 def _make_fake_rvdk(tmp_path: Path) -> tuple[Path, Path]:
@@ -174,12 +174,12 @@ def _seed_dirty_rootfs(root: Path) -> None:
         (wants / svc).symlink_to(f"/lib/systemd/system/{svc}")
 
 
-def test_titan_dualdrive_media_manifest_schema() -> None:
-    """Validate Titan DualDrive manifest schema matches RVDK flasher expectations."""
+def test_titan_bidrive_media_manifest_schema() -> None:
+    """Validate Titan BiDrive manifest schema matches RVDK flasher expectations."""
     data = json.loads(TITAN_MEDIA_JSON.read_text(encoding="utf-8"))
     assert data["schema_version"] == 1
-    assert data["board"] == "brakerbox/titan-dualdrive"
-    assert data["tag"] == "titan-dualdrive"
+    assert data["board"] == "brakerbox/titan-bidrive"
+    assert data["tag"] == "titan-bidrive"
     assert data["default_user"] == "braker"
     assert set(data["media"].keys()) == {"nvme", "usb"}
 
@@ -188,7 +188,7 @@ def test_titan_dualdrive_media_manifest_schema() -> None:
         assert spec["mode"] == "raw"
         assert spec["require_512b_sector"] is True
         assert spec["gpt_fixup"] is True
-        assert spec["image"] == "brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst"
+        assert spec["image"] == "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
         notes = "\n".join(spec["post_flash_notes"])
         assert "braker" in notes
         assert "raktime!" in notes
@@ -208,10 +208,10 @@ def test_flash_list_detects_local_staged_image(tmp_path: Path) -> None:
         text=True,
         check=True,
     )
-    assert "brakerbox/titan-dualdrive" in proc_unreleased.stdout
+    assert "brakerbox/titan-bidrive" in proc_unreleased.stdout
     assert "unreleased" in proc_unreleased.stdout
 
-    staged = tmp_path / "brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst"
+    staged = tmp_path / "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
     staged.write_bytes(b"fake-zstd-payload")
 
     proc_staged = subprocess.run(
@@ -227,10 +227,10 @@ def test_flash_list_detects_local_staged_image(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "alias",
     [
-        "titan-dualdrive",
-        "brakerbox-titan-dualdrive",
-        "titan:dualdrive",
-        "brakerbox/titan-dualdrive",
+        "titan-bidrive",
+        "brakerbox-titan-bidrive",
+        "titan:bidrive",
+        "brakerbox/titan-bidrive",
     ],
 )
 def test_flash_wrapper_delegates_to_rvdk_with_staging_sha256(
@@ -240,8 +240,8 @@ def test_flash_wrapper_delegates_to_rvdk_with_staging_sha256(
     fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
     staging_dir = tmp_path / "brakerrak-releases"
     staging_dir.mkdir()
-    img_path = staging_dir / "brakerbox-titan-dualdrive-ubuntu-24.04-riscv64.img.zst"
-    payload = b"brakerbox-titan-dualdrive-test-image"
+    img_path = staging_dir / "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
+    payload = b"brakerbox-titan-bidrive-test-image"
     img_path.write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()
     (staging_dir / f"{img_path.name}.sha256").write_text(
@@ -280,7 +280,7 @@ def test_flash_wrapper_delegates_to_rvdk_with_staging_sha256(
     assert recorded["RVDK_CACHE_DIR"] == str(tmp_path / "cache")
     assert recorded["argv"] == [
         "flash",
-        "brakerbox/titan-dualdrive",
+        "brakerbox/titan-bidrive",
         "nvme",
         "/dev/disk9",
         "--ssh-key",
@@ -305,7 +305,7 @@ def test_flash_wrapper_rejects_conflicting_staging_and_image_flags(tmp_path: Pat
             "bash",
             str(FORGE_SH),
             "flash",
-            "titan-dualdrive",
+            "titan-bidrive",
             "nvme",
             "/dev/disk9",
             "--from-staging",
@@ -386,9 +386,9 @@ def test_build_image_sysprep_and_fail_closed_hygiene_audit(tmp_path: Path) -> No
     assert not list((root / "etc/lvm/archive").iterdir())
     assert not list((root / "etc/lvm/backup").iterdir())
     pg_conf_d = root / "etc/postgresql/18/main/conf.d"
-    assert (pg_conf_d / "99-z-brakerbox-titan-dualdrive.conf").is_file()
+    assert (pg_conf_d / "99-z-brakerbox-titan-bidrive.conf").is_file()
     assert not (pg_conf_d / "99-z-brakerbox-titan-blackdrive.conf").exists()
-    assert (root / "etc/sysctl.d/96-brakerbox-titan-dualdrive.conf").is_file()
+    assert (root / "etc/sysctl.d/96-brakerbox-titan-bidrive.conf").is_file()
     assert not (root / "etc/sysctl.d/96-brakerbox-titan-blackdrive.conf").exists()
     assert not (root / "etc/pigeoncoop/pigeoncoop.toml").exists()
     tmpl_txt = (root / "etc/pigeoncoop/pigeoncoop.toml.tmpl").read_text(encoding="utf-8")

@@ -71,7 +71,7 @@ Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, amd64, arm64)
   --role <role>                       brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox
   --tune <profile|edition>            Generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
-                                      Editions: blackdrive | dualdrive | blackvault | decanic | inferbase |
+                                      Editions: blackdrive | bidrive | blackvault | decanic | inferbase |
                                       blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 |
                                       rockdrive | rockvault | rockai (dispatches src/deeptune/{role}-{target}-{edition}.sh)
   --no-deeptune | --skip-deeptune     Skip automatic RVDK DeepTune during forge (--deeptune accepted for idempotency)
@@ -285,7 +285,7 @@ Generic RVDK Tunes:
   base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
 
 BrakerRak Edition DeepTunes (`src/deeptune/{role}-{target}-{edition}.sh`):
-  Data      : blackdrive | dualdrive | blackvault | decanic | inferbase | rockdrive | rockvault
+  Data      : blackdrive | bidrive | blackvault | decanic | inferbase | rockdrive | rockvault
   BabbageBox: blackhole | hailohive
   BlaiseBox : hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockai
 
@@ -1214,7 +1214,7 @@ case "$ACTION" in
                     DT_EDITION="$_norm_dt_ed"
                     DT_RESOLVED_TUNE="$(brak_edition_to_rvdk_tune "$_norm_dt_ed")"
                 else
-                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|dualdrive|blackvault|decanic|inferbase|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
+                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
                 fi
             fi
         fi
@@ -1941,7 +1941,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
             BRAKERRAK_EDITION="$_cli_norm_ed"
             RVDK_TUNE_PROFILE="$(brak_edition_to_rvdk_tune "$_cli_norm_ed")"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|dualdrive|blackvault|decanic|inferbase|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
         fi
     fi
 else
