@@ -188,7 +188,7 @@ def test_titan_bidrive_media_manifest_schema() -> None:
         assert spec["mode"] == "raw"
         assert spec["require_512b_sector"] is True
         assert spec["gpt_fixup"] is True
-        assert spec["image"] == "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
+        assert spec["image"] == "drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
         notes = "\n".join(spec["post_flash_notes"])
         assert "braker" in notes
         assert "raktime!" in notes
@@ -211,7 +211,7 @@ def test_flash_list_detects_local_staged_image(tmp_path: Path) -> None:
     assert "brakerbox/titan-bidrive" in proc_unreleased.stdout
     assert "unreleased" in proc_unreleased.stdout
 
-    staged = tmp_path / "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
+    staged = tmp_path / "drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
     staged.write_bytes(b"fake-zstd-payload")
 
     proc_staged = subprocess.run(
@@ -240,7 +240,7 @@ def test_flash_wrapper_delegates_to_rvdk_with_staging_sha256(
     fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
     staging_dir = tmp_path / "brakerrak-releases"
     staging_dir.mkdir()
-    img_path = staging_dir / "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
+    img_path = staging_dir / "drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst"
     payload = b"brakerbox-titan-bidrive-test-image"
     img_path.write_bytes(payload)
     digest = hashlib.sha256(payload).hexdigest()

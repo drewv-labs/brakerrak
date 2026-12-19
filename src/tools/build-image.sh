@@ -67,7 +67,7 @@ Options:
       --work-dir <dir>            Scratch working directory for raw .img assembly
                                   (default: auto tmpfs RAM disk when >=6 GiB RAM spare, else --out-dir)
       --image-name <file.img>     Output raw image filename
-                                  (default: brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img)
+                                  (default: drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img)
       --user <name>               Default appliance POSIX user at UID/GID 1000 (default: braker)
       --password <pass>           Default password for --user (default: raktime!)
       --password-file <path>      Read default password from first line of file
@@ -89,7 +89,7 @@ SYSPREP_DIR=""
 AUDIT_ONLY=""
 OUT_DIR="${BRAKERRAK_STAGING_DIR:-${REAL_HOME}/brakerrak-releases}"
 WORK_DIR=""
-IMAGE_NAME="brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img"
+IMAGE_NAME="drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img"
 TARGET_USER="braker"
 TARGET_PASS="raktime!"
 PASSWORD_FILE=""

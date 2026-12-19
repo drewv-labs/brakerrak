@@ -14,7 +14,7 @@
     "nvme": {
       "mode": "raw",
       "description": "BrakerBox-Titan:BiDrive OS image for M.2 NVMe (UEFI/GPT, 512e guard + GPT fixup, PG18.7 io_uring + Ganesha 4.3 + PigeonCoop)",
-      "image": "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst",
+      "image": "drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst",
       "sha256": "",
       "root_part": "auto",
       "require_512b_sector": true,
@@ -46,7 +46,7 @@
     "usb": {
       "mode": "raw",
       "description": "Bootable USB-A BrakerBox-Titan:BiDrive UEFI/GPT image (rear USB 3.0 Type-A, 512e guard + GPT fixup)",
-      "image": "brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst",
+      "image": "drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst",
       "sha256": "",
       "root_part": "auto",
       "require_512b_sector": true,

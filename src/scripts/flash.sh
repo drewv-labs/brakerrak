@@ -120,7 +120,7 @@ RVDK Pass-Through Options:
 Examples:
   brakerrak flash list
   brakerrak flash titan-bidrive nvme /dev/disk4 --from-staging --ssh-key auto
-  brakerrak flash titan-bidrive usb /dev/disk4 --image ~/brakerrak-releases/brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst
+  brakerrak flash titan-bidrive usb /dev/disk4 --image ~/brakerrak-releases/drewvlabs-brakerbox-titan-bidrive-ubuntu-24.04-riscv64.img.zst
   brakerrak flash titan-bidrive nvme /dev/nvme1n1 --allow-non-removable --dry-run
 EOF
 }
