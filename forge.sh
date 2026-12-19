@@ -526,12 +526,12 @@ _brak_resolve_rvdk_engine_dir() {
         local resolved="" dir="" parent=""
         resolved="$(readlink -f "$rvdk_cmd" 2>/dev/null || realpath "$rvdk_cmd" 2>/dev/null || printf '%s\n' "$rvdk_cmd")"
         dir="$(dirname "$resolved")"
-        if [[ -d "${dir}/boards" || -d "${dir}/bsp" || -d "${dir}/utils" ]]; then
+        if [[ -d "${dir}/boards" || -d "${dir}/bsp" || -d "${dir}/utils" || -d "${dir}/src/boards" || -d "${dir}/src/bsp" || -d "${dir}/src/utils" || -d "${dir}/src/mods" ]]; then
             printf '%s\n' "$dir"
             return 0
         fi
         parent="$(cd "${dir}/.." 2>/dev/null && pwd || true)"
-        if [[ -n "$parent" && ( -d "${parent}/boards" || -d "${parent}/bsp" || -d "${parent}/utils" ) ]]; then
+        if [[ -n "$parent" && ( -d "${parent}/boards" || -d "${parent}/bsp" || -d "${parent}/utils" || -d "${parent}/src/boards" || -d "${parent}/src/bsp" || -d "${parent}/src/utils" || -d "${parent}/src/mods" ) ]]; then
             printf '%s\n' "$parent"
             return 0
         fi
@@ -548,7 +548,8 @@ _brak_has_rvdk_script() {
     [[ -n "$rel_path" && "$rel_path" != /* && "$rel_path" != *".."* ]] || return 1
     local engine_dir=""
     engine_dir="$(_brak_resolve_rvdk_engine_dir || true)"
-    [[ -n "$engine_dir" && -f "${engine_dir}/${rel_path}" ]]
+    [[ -n "$engine_dir" ]] || return 1
+    [[ -f "${engine_dir}/${rel_path}" || -f "${engine_dir}/src/${rel_path}" ]]
 }
 
 _brak_resolve_board_slug() {
@@ -2289,11 +2290,6 @@ else
     else
         run_rvdk deeptune --tune "$RVDK_BASE_TUNE"
     fi
-    if [[ -n "${FORGE_EDITION_SCRIPT:-}" ]]; then
-        brak_prog 93 "Stage 5D+: BrakerRak Edition DeepTune (${BRAKERRAK_EDITION})" 50 "Applying ${BRAKERRAK_EDITION}..."
-        log_step "5D+. BrakerRak Edition DeepTune (${NODE_ROLE} | Edition: ${BRAKERRAK_EDITION})"
-        bash "$FORGE_EDITION_SCRIPT" apply
-    fi
 fi
 
 _brak_has_hailo_pci() {
@@ -2308,6 +2304,11 @@ _brak_should_provision_ai_accel() {
         ""|brakerbox|thingbox) return 1 ;;
     esac
     local _raw_tune="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}"
+    if [[ -n "$_raw_tune" && -z "$(brak_normalize_tune "$_raw_tune")" ]]; then
+        local _ed_rvdk=""
+        _ed_rvdk="$(brak_edition_to_rvdk_tune "$_raw_tune")"
+        [[ -n "$_ed_rvdk" ]] && _raw_tune="$_ed_rvdk"
+    fi
     if [[ -z "$_raw_tune" ]]; then
         _raw_tune="$(brak_role_to_rvdk_tune "${NODE_ROLE:-}")"
     fi
@@ -2319,6 +2320,11 @@ _brak_should_provision_ai_accel() {
 _brak_should_provision_hailo() {
     _brak_should_provision_ai_accel || return 1
     local _raw_tune="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-}}"
+    if [[ -n "$_raw_tune" && -z "$(brak_normalize_tune "$_raw_tune")" ]]; then
+        local _ed_rvdk=""
+        _ed_rvdk="$(brak_edition_to_rvdk_tune "$_raw_tune")"
+        [[ -n "$_ed_rvdk" ]] && _raw_tune="$_ed_rvdk"
+    fi
     local _sub=""
     _sub="$(brak_tune_accel "$_raw_tune")"
     if [[ -n "$_sub" && "$_sub" != "hailo" ]]; then
@@ -2335,8 +2341,12 @@ _brak_dispatch_stage5e() {
         return 0
     fi
 
+    local _raw_eff="${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-ai}}"
     local _eff_tune="" _accel_sub=""
-    _eff_tune="$(brak_normalize_tune "${CLI_DEEPTUNE_TUNE:-${RVDK_TUNE_PROFILE:-ai}}")"
+    _eff_tune="$(brak_normalize_tune "$_raw_eff")"
+    if [[ -z "$_eff_tune" ]]; then
+        _eff_tune="$(brak_edition_to_rvdk_tune "$_raw_eff")"
+    fi
     [[ -z "$_eff_tune" ]] && _eff_tune="ai"
     _accel_sub="$(brak_tune_accel "$_eff_tune")"
 
@@ -2399,6 +2409,13 @@ _brak_dispatch_stage5e() {
 }
 
 _brak_dispatch_stage5e
+
+# Stage 5F: BrakerRak Edition DeepTune (runs AFTER Stage 5E so newly installed accelerator drivers/runtimes are live)
+if [[ "$CLI_NO_DEEPTUNE" != "true" && "$RVDK_BASE_TUNE" != "base" && -n "${FORGE_EDITION_SCRIPT:-}" ]]; then
+    brak_prog 95 "Stage 5F: BrakerRak Edition DeepTune (${BRAKERRAK_EDITION})" 50 "Applying ${BRAKERRAK_EDITION}..."
+    log_step "5F. BrakerRak Edition DeepTune (${NODE_ROLE} | Edition: ${BRAKERRAK_EDITION})"
+    bash "$FORGE_EDITION_SCRIPT" apply
+fi
 
 _brak_unit_exists() {
     local unit="${1:-}"

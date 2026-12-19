@@ -105,6 +105,7 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
     [
         ("brakerbox", "bidrive", "ultrarisc-dp1000", True),
         ("brakerbox", "blackdrive", "ultrarisc-dp1000", True),
+        ("brakerbox", "blackdrive", "starfive-jh7110", True),
         ("brakerbox", "singledrive", "eswin-eic7700x", True),
         ("brakerbox", "blackvault", "ultrarisc-dp1000", True),
         ("brakerbox", "decanic", "ultrarisc-dp1000", True),
@@ -121,6 +122,7 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
         ("blaisebox", "kyx1", "spacemit-k1", True),
         ("blaisebox", "rockai", "eswin-eic7700x", True),
         ("devbox", "bidrive", "ultrarisc-dp1000", True),
+        ("devbox", "blackdrive", "starfive-jh7110", True),
         ("devbox", "blackhole", "ultrarisc-dp1000", True),
         # Cross-role rejections
         ("brakerbox", "blackhole", "ultrarisc-dp1000", False),
@@ -177,6 +179,20 @@ def test_flat_edition_store_naming_and_resolution() -> None:
         f'printf "3:%s\\n" "$(brak_resolve_edition_script {eng} devbox titan bidrive)"\n'
         f'r4="$(brak_resolve_edition_script {eng} brakerbox p550 bidrive || echo X)"\n'
         'printf "4:%s\\n" "$r4"\n'
+        f'printf "5:%s\\n" "$(brak_resolve_edition_script {eng} blaisebox starfive/vf2 hailo8)"\n'
+        f'printf "6:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox starfive-jh7110 hailo-8)"\n'
+        f'printf "7:%s\\n" "$(brak_resolve_edition_script {eng} devbox vf2 hailo8)"\n'
+        f'printf "8:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox orangepi/rv2 blackdrive)"\n'
+        f'printf "9:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox spacemit-k1 singledrive)"\n'
+        f'printf "10:%s\\n" "$(brak_resolve_edition_script {eng} devbox rv2 blackdrive)"\n'
+        f'printf "11:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox starfive/vf2 blackdrive)"\n'
+        f'printf "12:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox starfive-jh7110 blackdrive)"\n'
+        f'printf "13:%s\\n" "$(brak_resolve_edition_script {eng} devbox vf2 blackdrive)"\n'
     )
     assert res.returncode == 0, res.stderr
     out = dict(line.split(":", 1) for line in res.stdout.splitlines() if ":" in line)
@@ -184,9 +200,18 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     assert out["2"].endswith("/src/deeptune/brakerbox-titan-blackvault.sh")
     assert out["3"].endswith("/src/deeptune/brakerbox-titan-bidrive.sh")
     assert out["4"] == "X"
+    assert out["5"].endswith("/src/deeptune/blaisebox-vf2-hailo8.sh")
+    assert out["6"].endswith("/src/deeptune/blaisebox-vf2-hailo8.sh")
+    assert out["7"].endswith("/src/deeptune/blaisebox-vf2-hailo8.sh")
+    assert out["8"].endswith("/src/deeptune/brakerbox-rv2-blackdrive.sh")
+    assert out["9"].endswith("/src/deeptune/brakerbox-rv2-blackdrive.sh")
+    assert out["10"].endswith("/src/deeptune/brakerbox-rv2-blackdrive.sh")
+    assert out["11"].endswith("/src/deeptune/brakerbox-vf2-blackdrive.sh")
+    assert out["12"].endswith("/src/deeptune/brakerbox-vf2-blackdrive.sh")
+    assert out["13"].endswith("/src/deeptune/brakerbox-vf2-blackdrive.sh")
 
 
-def test_deeptune_list_and_fail_fast_preconditions() -> None:
+def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     """`brakerrak deeptune --list` enumerates editions and `check` fails fast off-target."""
     list_res = subprocess.run(
         ["bash", str(FORGE_SH), "deeptune", "--list"],
@@ -197,8 +222,17 @@ def test_deeptune_list_and_fail_fast_preconditions() -> None:
     assert list_res.returncode == 0, list_res.stderr
     assert "brakerbox-titan-bidrive" in list_res.stdout
     assert "brakerbox-titan-blackvault" in list_res.stdout
+    assert "brakerbox-rv2-blackdrive" in list_res.stdout
+    assert "brakerbox-vf2-blackdrive" in list_res.stdout
+    assert "blaisebox-vf2-hailo8" in list_res.stdout
 
-    for script_name in ("brakerbox-titan-bidrive.sh", "brakerbox-titan-blackvault.sh"):
+    for script_name in (
+        "brakerbox-titan-bidrive.sh",
+        "brakerbox-titan-blackvault.sh",
+        "brakerbox-rv2-blackdrive.sh",
+        "brakerbox-vf2-blackdrive.sh",
+        "blaisebox-vf2-hailo8.sh",
+    ):
         chk = subprocess.run(
             ["bash", str(DEEPTUNE_STORE / script_name), "check"],
             capture_output=True,
@@ -207,6 +241,132 @@ def test_deeptune_list_and_fail_fast_preconditions() -> None:
         )
         assert chk.returncode != 0
         assert "BRAKERRAK:EDITION-CHECK:FAILED" in chk.stderr
+
+    # Verify Hailo-8 vs Hailo-10H PCI device-ID discrimination in blaisebox-vf2-hailo8.sh
+    dt_dir = tmp_path / "dt"
+    dt_dir.mkdir()
+    (dt_dir / "model").write_text("StarFive VisionFive 2 v1.3B\x00", encoding="utf-8")
+    pci_dir = tmp_path / "sys" / "bus" / "pci" / "devices" / "0001:01:00.0"
+    pci_dir.mkdir(parents=True)
+    (pci_dir / "vendor").write_text("0x1e60\n", encoding="utf-8")
+    (pci_dir / "device").write_text("0x45c4\n", encoding="utf-8")
+    chk_h10 = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-vf2-hailo8.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+        },
+    )
+    assert chk_h10.returncode != 0
+    assert "hailo10h" in chk_h10.stderr.lower()
+
+    # Regression guard: Linux 6.12 blk-sysfs resets read_ahead_kb when add_random is written
+    vf2_src = (DEEPTUNE_STORE / "blaisebox-vf2-hailo8.sh").read_text(encoding="utf-8")
+    udev_line = next(
+        line for line in vf2_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+    )
+    assert udev_line.index('ATTR{queue/add_random}="0"') < udev_line.index(
+        'ATTR{queue/read_ahead_kb}="512"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+
+    # Verify RV2:BlackDrive board-mismatch rejection, udev ordering & systemd ordering guard
+    rv2_src = (DEEPTUNE_STORE / "brakerbox-rv2-blackdrive.sh").read_text(encoding="utf-8")
+    rv2_udev = next(
+        line for line in rv2_src.splitlines() if 'ATTR{queue/read_ahead_kb}="256"' in line
+    )
+    assert rv2_udev.index('ATTR{queue/add_random}="0"') < rv2_udev.index(
+        'ATTR{queue/read_ahead_kb}="256"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+    expected_after = (
+        "After=network-online.target multi-user.target spacemit-k1-irq-affinity.service"
+    )
+    assert expected_after in rv2_src
+    assert 'ethtool -K "$NIC" gro off' in rv2_src
+
+    chk_rv2_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-rv2-blackdrive.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+        },
+    )
+    assert chk_rv2_mismatch.returncode != 0
+    assert "board mismatch" in chk_rv2_mismatch.stderr.lower()
+
+    # Verify VF2:BlackDrive Hailo-only rejection, Linux 6.12 udev ordering & APST stdin guard
+    empty_dev = tmp_path / "empty_dev"
+    empty_dev.mkdir()
+    chk_vf2_bd = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-vf2-blackdrive.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_vf2_bd.returncode != 0
+    assert "blaisebox --tune hailo8" in chk_vf2_bd.stderr
+
+    vf2_bd_src = (DEEPTUNE_STORE / "brakerbox-vf2-blackdrive.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "512"):
+        bd_udev = next(
+            line
+            for line in vf2_bd_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert bd_udev.index('ATTR{queue/add_random}="0"') < bd_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in vf2_bd_src
+
+    # Verify BRAKERRAK_EDITION is persisted in node.env key allowlist
+    lib_src = LIB_COMMON_SH.read_text(encoding="utf-8")
+    assert "BRAKERRAK_EDITION" in lib_src
+
+
+def test_forge_rvdk_script_discovery_supports_src_layout(tmp_path: Path) -> None:
+    """`_brak_has_rvdk_script` discovers modules under both flat and `src/` RVDK engine layouts."""
+    forge_text = FORGE_SH.read_text(encoding="utf-8")
+    fn_block = ""
+    fn_names = (
+        "_brak_resolve_rvdk_cmd",
+        "_brak_resolve_rvdk_engine_dir",
+        "_brak_has_rvdk_script",
+    )
+    for fn_name in fn_names:
+        start = forge_text.index(f"{fn_name}() {{")
+        end = forge_text.index("\n}\n", start) + 3
+        fn_block += forge_text[start:end] + "\n"
+
+    src_engine = tmp_path / "rvdk-src-layout"
+    hailo_mod = src_engine / "src" / "mods" / "hailo"
+    hailo_mod.mkdir(parents=True)
+    (hailo_mod / "forge.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    bootstrap = src_engine / "bootstrap.sh"
+    bootstrap.write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+    bootstrap.chmod(0o755)
+
+    res = _run_bash(
+        fn_block
+        + f"RVDK_BIN={shlex.quote(str(bootstrap))}\n"
+        + 'if _brak_has_rvdk_script "mods/hailo/forge.sh"; '
+        + "then echo FOUND; else echo MISSING; fi\n"
+        + 'if _brak_has_rvdk_script "mods/nonexistent/forge.sh"; '
+        + "then echo BAD; else echo OK_MISS; fi\n"
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout.splitlines() == ["FOUND", "OK_MISS"]
 
 
 def test_rvdk_rejects_brakerrak_edition_tunes() -> None:

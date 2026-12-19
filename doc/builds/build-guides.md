@@ -70,6 +70,14 @@ Platform-exclusive editions built on alternate BSPs or vendor OS stacks that unl
 
 - **[BrakerBox-Titan:BiDrive](brakerbox/titan/bidrive/build.md):** High-velocity dual-NVMe Milk-V Titan (UltraRISC UR-DP1000, 8× 4-Wide OoO UR-CP100 @ 2.0 GHz, 32GB RAM) edge data broker pairing an onboard M.2 PCIe Gen4 ×4 OS SSD with a dedicated PCIe-adapted 4Kn Dual-LVM payload SSD (XFS + Btrfs zstd:1).
 
+- **[BrakerBox-RV2:BlackDrive](brakerbox/rv2/blackdrive/build.md):** Compact single-NVMe Orange Pi RV2 (SpacemiT K1 / Ky X1, 8× 2-Wide In-Order X60 @ 1.6 GHz, 8GB LPDDR4X) edge data broker pairing microSD root OS with a native 4Kn Dual-LVM 1TB WD_BLACK SN7100 payload NVMe, `x1_emac` `GRO=off` + Cluster-1 IRQ/RPS isolation (`84×` fewer retransmits), PostgreSQL 18.7 `io_uring` + `wal_compression=lz4`, warning-free NFS-Ganesha 6.5 over `Btrfs zstd:1`, and strict Hailo-8L inactivity ([Tuning Engineering Log](brakerbox/rv2/blackdrive/tuning-process.md)).
+
+- **[BrakerBox-VF2:BlackDrive](brakerbox/vf2/blackdrive/build.md):** Canonical 4-hart 2-Wide In-Order StarFive VisionFive 2 v1.3B (JH7110, 4× SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + native `4Kn` Dual-LVM `1TB WD_BLACK SN770` (`PCIe Gen2 ×1`) edge data broker featuring PostgreSQL 18.7 `io_uring` (`eic=16`, `io_combine_limit=256kB`, `Sv39` HugePages), SN770 `APST=0` / `io_timeout=3000ms` PLDA MSI-X hardening, 3-way PLIC IRQ isolation (`-48.2%` LAN RTT, `+80.4%` `c=1` SQL RO), warning-free NFS-Ganesha V15.13 (`MemoryHigh=2560M`, `+68.3%` `stat`), and `8,001 rows/s` zero-drop `PigeonCoop` ingestion ([Tuning Engineering Log](brakerbox/vf2/blackdrive/tuning-process.md)).
+
+### BlaiseBox:
+
+- **[BlaiseBox-VF2:Hailo8](blaisebox/vf2/hailo8/build.md):** Hyper-tuned StarFive VisionFive 2 v1.3B (JH7110, 4× 2-Wide In-Order SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + Hailo-8 M.2 NPU (26 TOPS INT8, PCIe Gen2 ×1) edge AI inference node with 3-way PLIC IRQ isolation, `MRRS=4096 B` / `D0` persistence, and `2.18×–5.39×` mixed-pipeline throughput scaling ([Tuning Engineering Log](blaisebox/vf2/hailo8/tuning-process.md)).
+
 
 ---
 
