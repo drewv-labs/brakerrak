@@ -14,12 +14,12 @@
 
 [DREW-V Labs](https://github.com/drewv-labs) presents **`BrakerBox-P550:BlackVault`** as a 1U rackmount, high-capacity RISC-V edge data broker, Continuous Telemetric Documentation (CTD) hub, and multi-tier NFSv4/PostgreSQL vault built around the **[SiFive HiFive Premier P550](https://www.sifive.com/development-platforms/hifive-premier-p550)** (`ESWIN EIC7700X`, 4× 3-Wide Out-of-Order SiFive `P550` harts @ `1.4 GHz`, `32GB LPDDR5-6400`).
 
-Within the `BrakerRak` build taxonomy, the **`BlackVault`** designation identifies a "heavy" single-NVMe + multi-bay external RAID payload `BrakerBox` architected for multi-terabyte tiered storage (contrast with **`BlackDrive`**, which is a streamlined 1–2 NVMe build without external HDD RAID enclosures). `BrakerBox-P550:BlackVault` pairs a PCIe Gen3 ×4 **`2TB WD_BLACK SN850X`** (`4Kn` Tier 0 transactional NVMe) with **`72 TB` raw / `33 TiB` usable** external USB 3.2 Gen 1 Btrfs RAID 10 storage across **two independent `5 Gbps` xHCI root controllers** (`BigRed` `4×12TB` CMR Warm Vault + `LilBlu` `4×6TB` Cold Archive) inside a `~10–11 W` motherboard power envelope (`INA226` verified).
+Within the `BrakerRak` build taxonomy, the **`BlackVault`** designation identifies a "heavy" single-NVMe + multi-bay external RAID payload `BrakerBox` architected for multi-terabyte tiered storage (contrast with **`BlackDrive`**, which is a streamlined 1–2 NVMe build without external HDD RAID enclosures). `BrakerBox-P550:BlackVault` pairs a PCIe Gen3 ×4 **`2TB WD_BLACK SN850X`** (`4Kn` Tier 0 transactional NVMe) with **`72 TB` raw / `33 TiB` usable** external USB 3.2 Gen 1 Btrfs RAID 10 storage across **two independent `5 Gbps` xHCI root controllers** (`WarmVault` `4×12TB` CMR Warm Vault + `ColdVault` `4×6TB` Cold Archive) inside a `~10–11 W` motherboard power envelope (`INA226` verified).
 
 Every layer from LBA geometry to 4-hart PLIC interrupt routing is empirically tuned and verified across cold reboots:
-* **3-Tier Storage & Dual-xHCI Bus Isolation:** Onboard `128GB` eMMC (`mmcblk0`) isolates Ubuntu `24.04.5 LTS` root OS from the PCIe Gen3 ×4 `4Kn` (`4096B` LBA) `2TB WD_BLACK SN850X` (`vg_braker/lv_pgdata`, `85%VG` XFS + `15%VG` CoW/growth reserve) dedicated to PostgreSQL 18.7 `PGDATA` and WAL. External `BigRed` (`4×12TB` WD Red Plus CMR, `ts_bigred_warm`) and `LilBlu` (`4×6TB` WD Blue, `ts_lilblu_cold`) Btrfs RAID 10 vaults reside on **separate** `dwc3` USB 3.0 controllers (`50490000.dwc3` and `50480000.dwc3`), scaling linearly to **`456 MB/s`** aggregate simultaneous read bandwidth (`98%` scaling) with `compress=zstd:1` cutting Btrfs write CPU by **`4.8×`** vs. `zstd:3`.
+* **3-Tier Storage & Dual-xHCI Bus Isolation:** Onboard `128GB` eMMC (`mmcblk0`) isolates Ubuntu `24.04.5 LTS` root OS from the PCIe Gen3 ×4 `4Kn` (`4096B` LBA) `2TB WD_BLACK SN850X` (`vg_braker/lv_pgdata`, `85%VG` XFS + `15%VG` CoW/growth reserve) dedicated to PostgreSQL 18.7 `PGDATA` and WAL. External `WarmVault` (`4×12TB` WD Red Plus CMR, `ts_warm_vault`) and `ColdVault` (`4×6TB` WD Blue, `ts_cold_vault`) Btrfs RAID 10 vaults reside on **separate** `dwc3` USB 3.0 controllers (`50490000.dwc3` and `50480000.dwc3`), scaling linearly to **`456 MB/s`** aggregate simultaneous read bandwidth (`98%` scaling) with `compress=zstd:1` cutting Btrfs write CPU by **`4.8×`** vs. `zstd:3`.
 * **PostgreSQL 18.7 (`io_uring` + Strict `Sv48` 2MB HugePages):** Native `-O3 -march=rv64gc_zba_zbb` build compiled against `liburing.so.2`, tuned for 4-hart `EIC7700X` execution (`io_combine_limit = 256kB`, `io_max_concurrency = 128`, `max_worker_processes = 12`, `max_parallel_workers = 4`, `max_parallel_workers_per_gather = 3`, `max_connections = 250`, strict `huge_pages = on` backed by `4,283` exact `2MB` `Sv48` HugePages).
-* **Userspace NFS-Ganesha 4.3 (`FSAL_VFS` Dual-Export):** Warning-free NFSv4.1/4.2 server exporting both `BigRed` (`Export_Id = 10`) and `LilBlu` (`Export_Id = 20`) with `1 MiB` `MaxRead`/`MaxWrite`, `RPC_Ioq_ThrdMax = 256`, 17-partition `MDCACHE` (`100,000` entries), and cgroup v2 yield priority (`CPUWeight=30`, `IOWeight=25`), lifting remote `1M` sequential write throughput by **`+67–69%`** while cutting p99 tail latency by **`-24%` to `-34%`**.
+* **Userspace NFS-Ganesha 4.3 (`FSAL_VFS` Dual-Export):** Warning-free NFSv4.1/4.2 server exporting both `WarmVault` (`Export_Id = 10`) and `ColdVault` (`Export_Id = 20`) with `1 MiB` `MaxRead`/`MaxWrite`, `RPC_Ioq_ThrdMax = 256`, 17-partition `MDCACHE` (`100,000` entries), and cgroup v2 yield priority (`CPUWeight=30`, `IOWeight=25`), lifting remote `1M` sequential write throughput by **`+67–69%`** while cutting p99 tail latency by **`-24%` to `-34%`**.
 * **`PigeonCoop` Unified CTD Hub:** Pure-Go (`CGO_ENABLED=0`, `GORISCV64=rva20u64`) embedded `mochi-mqtt` hub writing into `pigeons_ctd` via least-privilege `ctd_ingestor` RBAC (`pigeoncare_ro` read-only boundary preserved) with tuned `pgx.CopyFrom` batching (`batch_size = 2000`, `flush_interval = 50ms`, `queue_size = 65536`), boosting zero-drop CTD ingestion by **`+50%`** (`8,000` -> **`12,000` events/sec** at `100.00%` delivery under `32.0 MiB` RSS).
 * **Dual-1GbE `bond0` (`balance-alb`), 4-Hart PLIC IRQ Isolation & Single-LLC Queue Discipline:** Bonds onboard `end0` + `end1` (`2000 Mb/s` multi-peer fabric), expands rings (`512` -> `1024`), slashes `st_gmac` interrupt coalescing (`rx-usecs 204 -> 32`, `tx-usecs 5000 -> 128`), isolates `end0` (`CPU 2`), `end1` (`CPU 3`), and dual xHCI USB 3.0 controllers (`CPU 1` / `CPU 3`) completely off `CPU 0` (reserved for NVMe PCI-MSI), and keeps **`rq_affinity = 1`** on `nvme0n1`—preventing single-LLC cross-hart SBI IPI storms (`+40.3%` 8K read IOPS and `-62.1%` p99 latency).
 
@@ -36,8 +36,8 @@ Every layer from LBA geometry to 4-hart PLIC interrupt routing is empirically tu
 | **System Memory** | 32GB LPDDR5-6400 (31.4 GiB usable, soldered on SOM) | 8.63 GiB (4,420–4,427 × 2MB Sv48 HugePages) reserved for PostgreSQL 18.7 |
 | **Boot / Root OS** | 128GB Soldered eMMC (mmcblk0, 116.5 GiB usable) | Ubuntu 24.04.5 LTS (Linux 6.12.33-1-premier, headless multi-user.target) |
 | **Tier 0 (Hot NVMe)** | 2TB WD_BLACK SN850X (nvme0n1, FW 620381WD) + be quiet! MC1 Pro | PCIe Gen3 ×4 (01:00.0 via StarTech PEX4M2E1 + folded ribbon riser), native **4Kn (4096B LBA, lbaf=1)**, max_hw_sectors_kb=128 |
-| **Tier 1 (Warm RAID)** | BigRed — 4-Bay USB 3.2 Gen 1 JBOD (4× 12TB WD Red Plus CMR) | WDC WD120EFBX (7200 RPM), JMicron JMS567 on **Bus 004 (50490000.dwc3, xhci-hcd:usb3)**, 22 TiB usable Btrfs RAID 10 (zstd:1, /mnt/bigred_wdr48, ts_bigred_warm) |
-| **Tier 2 (Cold RAID)** | LilBlu — 4-Bay USB 3.2 Gen 1 JBOD (4× 6TB WD Blue) | WDC WD60EZAZ (5400 RPM), JMicron JMS567 on **Bus 002 (50480000.dwc3, xhci-hcd:usb1)**, 11 TiB usable Btrfs RAID 10 (zstd:1, /mnt/lilblu_wdb24, ts_lilblu_cold) |
+| **Tier 1 (Warm RAID)** | WarmVault — 4-Bay USB 3.2 Gen 1 JBOD (4× 12TB WD Red Plus CMR) | WDC WD120EFBX (7200 RPM), JMicron JMS567 on **Bus 004 (50490000.dwc3, xhci-hcd:usb3)**, 22 TiB usable Btrfs RAID 10 (zstd:1, /mnt/warm_vault, ts_warm_vault) |
+| **Tier 2 (Cold RAID)** | ColdVault — 4-Bay USB 3.2 Gen 1 JBOD (4× 6TB WD Blue) | WDC WD60EZAZ (5400 RPM), JMicron JMS567 on **Bus 002 (50480000.dwc3, xhci-hcd:usb1)**, 11 TiB usable Btrfs RAID 10 (zstd:1, /mnt/cold_vault, ts_cold_vault) |
 | **Primary Network** | Dual Onboard 1GbE st_gmac (end0 + end1 -> bond0 balance-alb) | 2000 Mb/s multi-peer adaptive load balancing, 1024/1024 rings, rx-usecs=32 / tx-usecs=128, PLIC IRQs on CPU 2 & CPU 3 |
 | **Hardware Telemetry** | Dual pvt (hwmon1/2) + ina226 (hwmon4) + nvme (hwmon3) + eswin_fan_control (hwmon0) | Dual SoC die temps + Vcore mV rails, real-time 12V board power (W/A/V), NVMe temp, CPU PWM fan + rvdk-thermal-guard failsafe |
 | **Out-of-Band BMC** | STM32 MCU BMC (BMC Version 2.7, dedicated OOB Ethernet) | HTTP JSON API (:80 power/restart/PVT/INA226), Telnet (:23), in-band es-bmcd over /dev/ttyS2 (PLIC IRQ 14 pinned to cpu1–3) |
@@ -45,7 +45,7 @@ Every layer from LBA geometry to 4-hart PLIC interrupt routing is empirically tu
 ### PCIe Gen3 ×4, Dual-xHCI USB 3.0 & 4-Hart Interrupt Topology Notes
 * **PCIe Gen3 ×4 & `arm-smmu-v3` Strict Mode (`54000000.pcie` -> `01:00.0`):** The ESWIN PCIe root port (`1fe1:2030`) negotiates `8.0 GT/s ×4` (`MaxPayload 512B`, `MaxReadReq 512B`) and sits in `IOMMU Group 5` behind `arm-smmu-v3` (`42-bit IAS/OAS`, `Translated`, `strict` TLB invalidation) with a block-layer hardware ceiling of **`max_hw_sectors_kb = 128`** (even though the SN850X advertises `MDTS = 7` / `512 KiB`).
   * **Silicon Stability Note (`6.12.33-1-premier`):** While real PostgreSQL 18.7 `io_uring` workloads (including 72 consecutive cold-cache 50M-row passes and `QD=32×2` `fio` random I/O up to `102k IOPS`) are rock-solid, saturating all 4 harts simultaneously with synthetic `O_DIRECT` `4K` random reads (`numjobs=4`, both `libaio` and `io_uring`) or `128K` multi-job `O_DIRECT` reads (`QD=16×2`) can trigger an immediate kernel hard lockup (`SOM OS: Stopped (code=1)` via BMC; zero NVMe SMART/error-log faults) due to `arm-smmu-v3` `strict` TLB-sync contention combined with `CPU 0` NVMe MSI saturation. Keeping `fio` `O_DIRECT` benchmarks at `numjobs=2` (and `128K` at `QD=8×1`) and preserving `CPU 0` exclusively for NVMe MSI completions avoids this boundary completely.
-* **Dual Independent USB 3.2 Gen 1 Controllers (`50480000.dwc3` & `50490000.dwc3`):** Live bus and interrupt inspection disproves the single-hub assumption: `LilBlu` (`sda–sdd`) attaches directly to **`xhci-hcd:usb1`** (`50480000.dwc3`, `PLIC IRQ 85`, `5000M`), while `BigRed` (`sde–sdh`) attaches via the onboard `GL3523` hub to **`xhci-hcd:usb3`** (`50490000.dwc3`, `PLIC IRQ 86`, `5000M`). Simultaneous `1M` `O_DIRECT` reads scale linearly from `240` + `226 MB/s` individually to **`456 MB/s` aggregate (`98%` scaling)**.
+* **Dual Independent USB 3.2 Gen 1 Controllers (`50480000.dwc3` & `50490000.dwc3`):** Live bus and interrupt inspection disproves the single-hub assumption: `ColdVault` (`sda–sdd`) attaches directly to **`xhci-hcd:usb1`** (`50480000.dwc3`, `PLIC IRQ 85`, `5000M`), while `WarmVault` (`sde–sdh`) attaches via the onboard `GL3523` hub to **`xhci-hcd:usb3`** (`50490000.dwc3`, `PLIC IRQ 86`, `5000M`). Simultaneous `1M` `O_DIRECT` reads scale linearly from `240` + `226 MB/s` individually to **`456 MB/s` aggregate (`98%` scaling)**.
 * **4-Hart Silicon PLIC IRQ Isolation:** By default, all five NVMe MSI-X queues (`nvme0q0..q4`, IRQs `45–49`), `end1` (`PLIC 70`, IRQ `85`), and both USB controllers funnel onto **`CPU 0`**, causing heavy NIC/NVMe hardirq collisions. Pinning **`end0` -> `CPU 2`**, **`end1` -> `CPU 3`**, and **`xhci-hcd:usb3`/`usb1` -> `CPU 1` / `CPU 3`** (with RPS `0xe` across `CPUs 1–3`) achieves **100.0% isolation**—verified during Triple-Play saturation with `33,593` NVMe IRQs on `CPU 0` and **`0`** NIC/USB IRQs on `CPU 0`.
 
 ---
@@ -58,8 +58,8 @@ Every layer from LBA geometry to 4-hart PLIC interrupt routing is empirically tu
 | Tier & Volume | Usable Capacity | Filesystem & Verified Mount Options | Mountpoint & Role |
 | :--- | :--- | :--- | :--- |
 | **Tier 0: /dev/vg_braker/lv_pgdata** | 1.55 TiB (85%VG + 279 GiB reserve) | **XFS (4Kn)** rw,noatime,nodiratime,attr2,inode64,logbufs=8,logbsize=256k,noquota | /mnt/nvme_pgdata — PostgreSQL 18.7 PGDATA, WAL, pigeons_ctd ledger |
-| **Tier 1: BigRed (BIGRED_VAULT)** | 22 TiB (4× 12TB CMR RAID 10) | **Btrfs** rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail | /mnt/bigred_wdr48 — NFS-Ganesha Export 10 (models, FITS, SigMF, pg_backups, ctd-vault) + PG ts_bigred_warm |
-| **Tier 2: LilBlu (LILBLU_ARCH)** | 11 TiB (4× 6TB RAID 10) | **Btrfs** rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail | /mnt/lilblu_wdb24 — NFS-Ganesha Export 20 (long-term cold archives) + PG ts_lilblu_cold |
+| **Tier 1: WarmVault (WARM_VAULT)** | 22 TiB (4× 12TB CMR RAID 10) | **Btrfs** rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail | /mnt/warm_vault — NFS-Ganesha Export 10 (models, datasets, artifacts, pg_backups, ctd-vault) + PG ts_warm_vault |
+| **Tier 2: ColdVault (COLD_VAULT)** | 11 TiB (4× 6TB RAID 10) | **Btrfs** rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail | /mnt/cold_vault — NFS-Ganesha Export 20 (long-term cold archives) + PG ts_cold_vault |
 
 **Single-LLC Block Queue Tuning (`/etc/udev/rules.d/60-brakerbox-p550-storage-tune.rules`):**
 * **NVMe (`nvme0n1`):** `scheduler=none`, **`rq_affinity=1`**, `read_ahead_kb=256`, `add_random=0`. *Critical Silicon Finding:* Unlike dual-cluster Milk-V Titan (where `rq_affinity=2` gains `+7.3%`), P550's 4 harts share a **single unified 4MB L3**. Forcing `rq_affinity=2` fires cross-hart RISC-V SBI IPIs from `CPU 0` on every NVMe completion, **regressing throughput by `-21%` to `-53%`**! Keeping `rq_affinity=1` alongside `CPU 0` IRQ isolation instead boosts `8K` random read IOPS by **`+40.3%`** (`69.9k -> 98.1k IOPS`) and cuts p99 latency by **`-62.1%`**.
@@ -81,7 +81,7 @@ Layered cleanly after RVDK's `99-rvdk-sifive-p550.conf` (with cgroup v2 VIP QoS 
 
 ### D. Userspace NFS-Ganesha 4.3 Dual-Vault Tuning (`/etc/ganesha/ganesha.conf`)
 * Eliminates all three Ganesha 4.3 startup warnings from RVDK defaults (`Nb_Worker`, `Chunks_LWMark`, missing `Protocols = 4` inside `CLIENT`).
-* Sets `RPC_Ioq_ThrdMax = 256`, `RPC_Max_Connections = 256`, `NFSV4 { Graceless = true; Minor_Versions = 1, 2; }`, partitioned `MDCACHE` (`NParts = 17`, `Entries_HWMark = 100000`, `Chunks_HWMark = 1024`, `Dir_Chunk = 128`), and `1 MiB` `MaxRead`/`MaxWrite`/`PrefRead`/`PrefWrite` + `Attr_Expiration_Time = 60` on **both** `BigRed` (`Export_Id = 10`) and `LilBlu` (`Export_Id = 20`).
+* Sets `RPC_Ioq_ThrdMax = 256`, `RPC_Max_Connections = 256`, `NFSV4 { Graceless = true; Minor_Versions = 1, 2; }`, partitioned `MDCACHE` (`NParts = 17`, `Entries_HWMark = 100000`, `Chunks_HWMark = 1024`, `Dir_Chunk = 128`), and `1 MiB` `MaxRead`/`MaxWrite`/`PrefRead`/`PrefWrite` + `Attr_Expiration_Time = 60` on **both** `WarmVault` (`Export_Id = 10`) and `ColdVault` (`Export_Id = 20`).
 * Runs under cgroup v2 yield QoS (`CPUWeight=30`, `IOWeight=25`, `Nice=5`, `IOSchedulingPriority=6`).
 
 ### E. `PigeonCoop` Unified CTD Hub (`/etc/pigeons/pigeoncoop.toml`)
@@ -93,7 +93,7 @@ Layered cleanly after RVDK's `99-rvdk-sifive-p550.conf` (with cgroup v2 VIP QoS 
 
 ## 4. Reference Telemetry & Benchmarks (`2026-12-17` Characterization Log)
 
-> **Testbed & Methodology Note:** All local storage, compilation, and PostgreSQL 18.7 cold-cache ablations were executed directly on bare-metal `SiFive HiFive Premier P550` (`Linux 6.12.33-1-premier riscv64`, `32GB` LPDDR5, `2TB WD_BLACK SN850X` `4Kn` XFS, `BigRed` `4×12TB` + `LilBlu` `4×6TB` Btrfs RAID 10, `1U SST-RM100` chassis). All remote network, OLTP (`pgbench`), NFSv4.2 (`fio` + metadata), `PigeonCoop` MQTT firehose, and Triple-Play contention tests were driven over a switched LAN from an x86_64 `MuleBox` load generator (`Intel Core i9-9900K` 8C/16T, `32GB` DDR4, `2.5GbE` NIC) into P550's `bond0` (`end0 + end1`).
+> **Testbed & Methodology Note:** All local storage, compilation, and PostgreSQL 18.7 cold-cache ablations were executed directly on bare-metal `SiFive HiFive Premier P550` (`Linux 6.12.33-1-premier riscv64`, `32GB` LPDDR5, `2TB WD_BLACK SN850X` `4Kn` XFS, `WarmVault` `4×12TB` + `ColdVault` `4×6TB` Btrfs RAID 10, `1U SST-RM100` chassis). All remote network, OLTP (`pgbench`), NFSv4.2 (`fio` + metadata), `PigeonCoop` MQTT firehose, and Triple-Play contention tests were driven over a switched LAN from an x86_64 `MuleBox` load generator (`Intel Core i9-9900K` 8C/16T, `32GB` DDR4, `2.5GbE` NIC) into P550's `bond0` (`end0 + end1`).
 
 ### A. Zero-Cache PostgreSQL 18.7 Source Compilation (`perf stat` + `INA226` Power)
 * **Compiler Flags:** `-O3 -pipe -march=rv64gc_zba_zbb -mabi=lp64d` (`gcc 13.3.0`, linked against `liburing.so.2`, producing `postgresql-18` `18.7-1.pgdg24.04+5`).
@@ -117,14 +117,14 @@ Layered cleanly after RVDK's `99-rvdk-sifive-p550.conf` (with cgroup v2 VIP QoS 
 | **128K Seq Read (io_uring, 8×1)** | **1,772 MB/s (13.5k IOPS, p99 594 µs)** | 1,028 MB/s (7.8k IOPS, -42.0%) | 1,541 MB/s (11.8k IOPS, p99 635 µs) | Safe single-job Gen3 ×4 read ceiling |
 | **128K Seq Write (io_uring, 8×1)** | **1,208 MB/s (9,217 IOPS, p99 1,172 µs)** | 808 MB/s (6,161 IOPS, -33.1%) | — | Safe single-job Gen3 ×4 write ceiling |
 
-#### 2. Tier 1 (`BigRed`) & Tier 2 (`LilBlu`) Btrfs RAID 10 + Dual-xHCI Scaling + `zstd:3` vs. `zstd:1` CPU Ablation
-| Workload & Array (USB 3.2 Gen 1, 5000M) | BigRed (4×12TB CMR, xhci-hcd:usb3) | LilBlu (4×6TB, xhci-hcd:usb1) | Combined / Finding |
+#### 2. Tier 1 (`WarmVault`) & Tier 2 (`ColdVault`) Btrfs RAID 10 + Dual-xHCI Scaling + `zstd:3` vs. `zstd:1` CPU Ablation
+| Workload & Array (USB 3.2 Gen 1, 5000M) | WarmVault (4×12TB CMR, xhci-hcd:usb3) | ColdVault (4×6TB, xhci-hcd:usb1) | Combined / Finding |
 | :--- | :--- | :--- | :--- |
 | **1M Seq Read (O_DIRECT QD=16×1)** | **240 MB/s (229 MiB/s)** | **226 MB/s (215 MiB/s)** | **Simultaneous Dual-xHCI Read: 456 MB/s (435 MiB/s — 98% linear scaling!)** |
 | **1M Seq Write (O_DIRECT QD=16×1)** | **114 MB/s (109 MiB/s)** | 62.1 MB/s (59.2 MiB/s) | 7200 RPM CMR vs. 5400 RPM archive drives |
 | **4K Rand Read (O_DIRECT QD=16×2)** | 248 IOPS (1.03 MB/s) | 452 IOPS (1.87 MB/s) | Spinning-disk seek ceiling (OLTP stays on Tier 0 NVMe at 98.1k IOPS) |
 | **1M Buffered Write (50% comp., zstd:3 stock)** | 92.2 MB/s — **54.55% sys CPU** | 55.2 MB/s — **33.06% sys CPU** | Heavy zstd:3 compression tax on 4× 1.4 GHz harts |
-| **1M Buffered Write (50% comp., zstd:1 + 256MB dirty cap)** | 73.4 MB/s — **11.28% sys CPU** | 49.8 MB/s — **8.06% sys CPU** | **4.8× (BigRed) & 4.1× (LilBlu) lower write CPU**; frees ~0.43 cores for PG + NFS |
+| **1M Buffered Write (50% comp., zstd:1 + 256MB dirty cap)** | 73.4 MB/s — **11.28% sys CPU** | 49.8 MB/s — **8.06% sys CPU** | **4.8× (WarmVault) & 4.1× (ColdVault) lower write CPU**; frees ~0.43 cores for PG + NFS |
 | **1M Buffered Cold Read (zstd:1, ra=1024k)** | **190 MB/s** (39.5% sys CPU) | **116 MB/s** (24.1% sys CPU) | Easily saturates 1GbE NFS read path |
 
 ---
@@ -138,7 +138,7 @@ Measured from the x86_64 `MuleBox` (`2.5GbE`) into `BrakerBox-P550` (`bond0` `ba
 | **1-Stream TCP TX / RX (iperf3)** | 941 Mbps TX / 941 Mbps RX (0 out retrans) | **943 Mbps TX / 941 Mbps RX (0 out retrans)** | Full 1GbE line-rate saturation with tc htb 985mbit active |
 | **4-Stream Bidir (iperf3 -P 4 --bidir)** | 935 Mbps RX-C (0 out retrans) | 905–917 Mbps RX-C (4 out retrans at 960mbit; 0 at 985mbit) | Zero host NIC RX drops/FIFO overflows across 12.4M+ pkts (inbound retrs are 2.5G->1G switch tail-drop) |
 | **LAN ICMP Ping RTT (30 pkts)** | 0.171 / 0.250 / 0.321 ms (min/avg/max) | **0.133 / 0.227 / 0.309 ms** (0.142/0.232 ms w/ RPS e) | **-22.2% min RTT / -9.2% avg RTT** (tx-usecs cut 39× from 5000µs -> 128µs) |
-| **4-Hart IRQ Placement (45s Triple-Play)** | NVMe + end1 (8.31M) + USB1/3 all collide on CPU 0 | **CPU 0: 33.6k NVMe (0 NIC/USB) · CPU 1: 47.3k BigRed USB3 · CPU 2: 305.2k end0 · CPU 3: 15.1k end1** | **100.0% surgical 4-hart hardirq isolation** verified |
+| **4-Hart IRQ Placement (45s Triple-Play)** | NVMe + end1 (8.31M) + USB1/3 all collide on CPU 0 | **CPU 0: 33.6k NVMe (0 NIC/USB) · CPU 1: 47.3k WarmVault USB3 · CPU 2: 305.2k end0 · CPU 3: 15.1k end1** | **100.0% surgical 4-hart hardirq isolation** verified |
 
 ---
 
@@ -208,25 +208,25 @@ Executed remotely from the x86_64 `MuleBox` load generator (`pgbench -M prepared
 | PostgreSQL Tablespace | Storage Backing | LOGGED Insert + CHECKPOINT | Cold-Cache Parallel Seq Scan | Tiering Role |
 | :--- | :--- | ---: | ---: | :--- |
 | **pg_default (Tier 0)** | 4Kn XFS 2TB WD_BLACK SN850X (PCIe Gen3 ×4) | **86.38 s** (57,885 rows/s) | **3,424.4 ms** (308.4 MB/s) | Active OLTP, CTD ledger, hot indexes |
-| **ts_bigred_warm (Tier 1)** | BigRed 4×12TB CMR Btrfs RAID 10 (zstd:1, USB3) | **98.14 s** (50,948 rows/s, -13.6%) | **13,123.6 ms** (80.5 MB/s, 3.83× slower) | Warm historical partitions & inventory schemas (lab) |
+| **ts_warm_vault (Tier 1)** | WarmVault 4×12TB CMR Btrfs RAID 10 (zstd:1, USB3) | **98.14 s** (50,948 rows/s, -13.6%) | **13,123.6 ms** (80.5 MB/s, 3.83× slower) | Warm historical partitions & inventory schemas (lab) |
 
 ---
 
-### F. Remote NFS-Ganesha 4.3 Dual-Vault Performance (`BigRed` + `LilBlu`)
+### F. Remote NFS-Ganesha 4.3 Dual-Vault Performance (`WarmVault` + `ColdVault`)
 
 Driven from the x86_64 `MuleBox` (`15s` steady-state + `3s` ramp; tuned mounts use `vers=4.2,proto=tcp,rsize=1048576,wsize=1048576,nconnect=4,noatime,hard`):
 
 | Export & Workload (fio libaio / Python metadata) | Pre-Tune Stock (zstd:3, Nb_Worker=16, vers=4.1, nconnect=1) | Tuned BlackVault Ganesha 4.3 (zstd:1, RPC_Ioq_ThrdMax=256, NParts=17, vers=4.2, nconnect=4) | Improvement |
 | :--- | :--- | :--- | :--- |
-| **BigRed — 1M Seq Write (QD=16×1)** | 30.2 MB/s (p99 = 684 ms) | **51.1 MB/s (p99 = 518 ms)** | **+69.2% throughput / -24.3% p99 latency** |
-| **BigRed — 1M Seq Read (QD=16×1)** | 118 MB/s (p99 = 146 ms) | **118 MB/s (112 MiB/s, p99 = 255 ms)** | Full 1GbE line-rate saturation (0 tc drops) |
-| **BigRed — 4K Rand Read (QD=32×4, warm cache)** | 45.6 MB/s (11.1k IOPS) | **54.8 MB/s (13.4k IOPS)** | **+20.7% random read IOPS** |
-| **BigRed — 4K Rand Write (QD=32×4)**\* | — | 3.35 MB/s (807 IOPS, p99 = 222 ms) | \*Synchronous FILE_SYNC4 HDD RAID + Btrfs CoW ceiling |
-| **BigRed — 8K 70/30 RandRW (QD=16×4)** | 13.6 R / 5.97 W MB/s (2,385 IOPS) | 12.2 R / 5.36 W MB/s (2,133 IOPS) | Sync HDD write-bound (use Tier 0 NVMe for mixed RW) |
-| **BigRed — Metadata (1,000 × 4KB files)** | 189.8 create/s · 2,815.1 stat/s · 1,070.5 unlink/s | **182.8 create/s · 3,059.1 stat/s · 1,199.9 unlink/s** | **+8.7% stat / +12.1% unlink**; zero config warnings |
-| **LilBlu — 1M Seq Write (QD=16×1)** | 24.8 MB/s (p99 = 844 ms) | **41.4 MB/s (p99 = 558 ms)** | **+66.9% throughput / -33.9% p99 latency** |
-| **LilBlu — 1M Seq Read (QD=16×1)** | **118 MB/s (112 MiB/s)** | 93.4 MB/s (post-write background flush) | Full 1GbE read line rate when quiescent |
-| **LilBlu — Metadata (500 × 4KB files)** | 162.8 create/s · 2,906.7 stat/s · 1,148.2 unlink/s | **151.9 create/s · 3,048.7 stat/s · 1,202.3 unlink/s** | **+4.9% stat / +4.7% unlink** |
+| **WarmVault — 1M Seq Write (QD=16×1)** | 30.2 MB/s (p99 = 684 ms) | **51.1 MB/s (p99 = 518 ms)** | **+69.2% throughput / -24.3% p99 latency** |
+| **WarmVault — 1M Seq Read (QD=16×1)** | 118 MB/s (p99 = 146 ms) | **118 MB/s (112 MiB/s, p99 = 255 ms)** | Full 1GbE line-rate saturation (0 tc drops) |
+| **WarmVault — 4K Rand Read (QD=32×4, warm cache)** | 45.6 MB/s (11.1k IOPS) | **54.8 MB/s (13.4k IOPS)** | **+20.7% random read IOPS** |
+| **WarmVault — 4K Rand Write (QD=32×4)**\* | — | 3.35 MB/s (807 IOPS, p99 = 222 ms) | \*Synchronous FILE_SYNC4 HDD RAID + Btrfs CoW ceiling |
+| **WarmVault — 8K 70/30 RandRW (QD=16×4)** | 13.6 R / 5.97 W MB/s (2,385 IOPS) | 12.2 R / 5.36 W MB/s (2,133 IOPS) | Sync HDD write-bound (use Tier 0 NVMe for mixed RW) |
+| **WarmVault — Metadata (1,000 × 4KB files)** | 189.8 create/s · 2,815.1 stat/s · 1,070.5 unlink/s | **182.8 create/s · 3,059.1 stat/s · 1,199.9 unlink/s** | **+8.7% stat / +12.1% unlink**; zero config warnings |
+| **ColdVault — 1M Seq Write (QD=16×1)** | 24.8 MB/s (p99 = 844 ms) | **41.4 MB/s (p99 = 558 ms)** | **+66.9% throughput / -33.9% p99 latency** |
+| **ColdVault — 1M Seq Read (QD=16×1)** | **118 MB/s (112 MiB/s)** | 93.4 MB/s (post-write background flush) | Full 1GbE read line rate when quiescent |
+| **ColdVault — Metadata (500 × 4KB files)** | 162.8 create/s · 2,906.7 stat/s · 1,148.2 unlink/s | **151.9 create/s · 3,048.7 stat/s · 1,202.3 unlink/s** | **+4.9% stat / +4.7% unlink** |
 
 ---
 
@@ -252,14 +252,14 @@ Driven remotely from the x86_64 `MuleBox` across `16` concurrent authenticated `
 
 ### H. Combined "BlackVault Triple-Play" Contention, 1 Hz Thermal/Wattage & 4-Hart IRQ Characterization
 
-Simultaneously ran **PostgreSQL 18.7 OLTP (`Scale 1000`, `15 GB`, `c=16`, TPC-B RW)** + **NFS-Ganesha 4.3 Bulk `1M` Streaming on `BigRed`** + **`PigeonCoop` `4,000 ev/s` CTD Firehose** from the x86_64 `MuleBox`:
+Simultaneously ran **PostgreSQL 18.7 OLTP (`Scale 1000`, `15 GB`, `c=16`, TPC-B RW)** + **NFS-Ganesha 4.3 Bulk `1M` Streaming on `WarmVault`** + **`PigeonCoop` `4,000 ev/s` CTD Firehose** from the x86_64 `MuleBox`:
 
-| Scenario | PG18 Scale 1000 OLTP (c=16) | NFS-Ganesha BigRed (1M) | PigeonCoop Firehose (4k ev/s) | Bottleneck & Architectural Insight |
+| Scenario | PG18 Scale 1000 OLTP (c=16) | NFS-Ganesha WarmVault (1M) | PigeonCoop Firehose (4k ev/s) | Bottleneck & Architectural Insight |
 | :--- | :--- | :--- | :--- | :--- |
 | **Standalone Baselines** | 1,550.6 TPS (10.32 ms) | 118 MB/s R / 51.1 MB/s W | 4,000.0 ev/s (100.0%) | Individual subsystem ceilings |
 | **Duplex Triple-Play — Unshaped (45s)** | 495.1 TPS (32.32 ms) | 29.9 MB/s R + 31.2 MB/s W | **4,000.3 ev/s (100.00%, 179,984/179,984)** | 4-hart CPU saturation (Load1m = 26.6); HDD RAID uses ~25% of 1GbE |
 | **Duplex Triple-Play — tc htb + fq_codel (45s)** | 473.1 TPS (33.82 ms) | 29.6 MB/s R + 30.7 MB/s W | **4,000.0 ev/s (100.00%, 179,968/179,968)** | **0 VIP drops** across 183,736 pkts (1:10); 100% 4-hart IRQ isolation verified |
-| **Egress Triple-Play — Unshaped (30s, NFS Read)** | **508.2 TPS (31.48 ms)** | **113 MB/s Read (108 MiB/s)** | **4,000.3 ev/s (100.00%, 119,968/119,968)** | 4 cores at 100% CPU while BigRed saturates 96% of 1GbE egress |
+| **Egress Triple-Play — Unshaped (30s, NFS Read)** | **508.2 TPS (31.48 ms)** | **113 MB/s Read (108 MiB/s)** | **4,000.3 ev/s (100.00%, 119,968/119,968)** | 4 cores at 100% CPU while WarmVault saturates 96% of 1GbE egress |
 | **Egress Triple-Play — tc htb + fq_codel (30s, NFS Read)** | 461.2 TPS (34.69 ms) | **112 MB/s Read (107 MiB/s)** | **4,000.0 ev/s (100.00%, 119,968/119,968)** | **0 VIP drops** across 147,714 pkts while 1:20 absorbs 30,586 overlimits; ~9% software-tc CPU tax on 4× 1.4 GHz harts |
 
 * **1 Hz Hardware Thermal, `INA226` Wattage & Voltage Telemetry (`49` Samples @ 1 Hz, 45s Duplex Triple-Play Soak):**
@@ -267,14 +267,14 @@ Simultaneously ran **PostgreSQL 18.7 OLTP (`Scale 1000`, `15 GB`, `c=16`, TPC-B 
   * **Tier 0 NVMe Composite (`be quiet! MC1 Pro`):** `26.85` -> `27.09` mean -> **`28.85 °C` peak** (`+2.0 °C` delta under sustained contention).
   * **Motherboard Power (`INA226`, excludes external JBOD & 1U chassis fans):** `10.88` -> `10.76 W` mean -> **`11.12 W` peak** (`12V` rail `12.086–12.105 V`, `PVT1 Vcore 789–793 mV`, `PVT2 Vcore 782–790 mV`).
   * **CPU Fan (`eswin_fan_control`, glitch-filtered):** `3,008–3,288 RPM` (`3,179 RPM` mean; 1 raw tach glitch filtered).
-  * **4-Hart Architectural Insight vs. Milk-V Titan:** Whereas 8-hart `UR-DP1000` is 1GbE-bottlenecked during Triple-Play (`load 5.98/8`), 4-hart `EIC7700X` becomes **CPU-bound (`Load1m = 26.6`)** before saturating NVMe or `bond0`—yet still maintains **`100.00%` zero-drop `PigeonCoop` telemetry (`4,000 ev/s`)**, **`112 MB/s` wire-rate `BigRed` NFS reads**, and **`461–508 TPS` `Scale 1000` OLTP** simultaneously inside an **`11.12 W`** motherboard envelope.
+  * **4-Hart Architectural Insight vs. Milk-V Titan:** Whereas 8-hart `UR-DP1000` is 1GbE-bottlenecked during Triple-Play (`load 5.98/8`), 4-hart `EIC7700X` becomes **CPU-bound (`Load1m = 26.6`)** before saturating NVMe or `bond0`—yet still maintains **`100.00%` zero-drop `PigeonCoop` telemetry (`4,000 ev/s`)**, **`112 MB/s` wire-rate `WarmVault` NFS reads**, and **`461–508 TPS` `Scale 1000` OLTP** simultaneously inside an **`11.12 W`** motherboard envelope.
 
 ---
 
 ### I. Cold-Reboot Persistence & Day-1 ORT Verification
-* **Pass-2 Idempotency (`sudo brakerrak verify --noprogbar`):** Converged cleanly with **`59 [SKIP]` markers**, unchanged XFS UUID, unchanged PostgreSQL `system_identifier`, and zero Btrfs errors on `BigRed` & `LilBlu`. *(Note: after running `brakerrak verify`, re-apply custom `/etc/fstab` `zstd:1` mount options and tuned `/etc/ganesha/ganesha.conf`, as RVDK's default `btrfs-raid` and `nfs-vault` templates currently emit `zstd:3` and stock Ganesha defaults.)*
+* **Pass-2 Idempotency (`sudo brakerrak verify --noprogbar`):** Converged cleanly with **`59 [SKIP]` markers**, unchanged XFS UUID, unchanged PostgreSQL `system_identifier`, and zero Btrfs errors on `WarmVault` & `ColdVault`. *(Note: after running `brakerrak verify`, re-apply custom `/etc/fstab` `zstd:1` mount options and tuned `/etc/ganesha/ganesha.conf`, as RVDK's default `btrfs-raid` and `nfs-vault` templates currently emit `zstd:3` and stock Ganesha defaults.)*
 * **Cold-Reboot Cycle (`sudo systemctl reboot` + OOB STM32 BMC `Version 2.7` Verification):** Verified **`90 s`** boot-to-SSH-ready time with **`9/9` services active** (`postgresql@18-main`, `nfs-ganesha`, `pigeoncoop`, `mosquitto`, `es-bmcd`, `fancontrol`, `rvdk-thermal-guard`, `brakerbox-p550-net-tune`, `ssh`), zero Ganesha config warnings, `zstd:1` active on both RAIDs, `rq_affinity=1` / `ra=1024` persisted, `1024/1024` rings + `32/128 µs` coalescing + `htb + fq_codel` active on `end0` & `end1`, and OOB BMC reporting `SOM OS: Running`, **`9.62 W`**, `38.75 °C`, `2,796 RPM`.
-* **Post-Reboot Day-1 ORT (`sudo brakerrak ort --stage day1-post-forge`):** **`20/20 [PASS]`** (`ORT-01`..`ORT-09` + `ORT-D1_NVME_4KN=4096` + `ORT-D1_NVME_XFS_MOUNT` + `ORT-D1_POSTGRES_ACTIVE` + `ORT-D1_POSTGRES_IO_URING` + `ORT-D1_VM_HUGEPAGES=4420/on` + `ORT-D1_BIGRED_BTRFS_MOUNT/STATS=0` + `ORT-D1_LILBLU_BTRFS_MOUNT/STATS=0` + `ORT-D1_MQTT_ACTIVE` + `ORT-D1_NFS_ACTIVE`; quiescent idle `38.45 °C` mean die, `26.85 °C` NVMe, `1400.0 MHz` locked).
+* **Post-Reboot Day-1 ORT (`sudo brakerrak ort --stage day1-post-forge`):** **`20/20 [PASS]`** (`ORT-01`..`ORT-09` + `ORT-D1_NVME_4KN=4096` + `ORT-D1_NVME_XFS_MOUNT` + `ORT-D1_POSTGRES_ACTIVE` + `ORT-D1_POSTGRES_IO_URING` + `ORT-D1_VM_HUGEPAGES=4420/on` + `ORT-D1_WARM_VAULT_BTRFS_MOUNT/STATS=0` + `ORT-D1_COLD_VAULT_BTRFS_MOUNT/STATS=0` + `ORT-D1_MQTT_ACTIVE` + `ORT-D1_NFS_ACTIVE`; quiescent idle `38.45 °C` mean die, `26.85 °C` NVMe, `1400.0 MHz` locked).
 
 ---
 
@@ -328,34 +328,34 @@ VG_NAME="vg_braker"
 LV_NAME="lv_pgdata"
 FS_LABEL="PGDATA_NVME"
 
-# BlackVault Dual-xHCI USB 3.2 Gen 1 Btrfs RAID 10 Arrays (BigRed 48TB Raw / LilBlu 24TB Raw)
+# BlackVault Dual-xHCI USB 3.2 Gen 1 Btrfs RAID 10 Arrays (WarmVault 48TB Raw / ColdVault 24TB Raw)
 WITH_RAID="true"
 RAID_ARRAYS_JSON='[
   {
-    "name": "BigRed",
-    "id": "bigred",
+    "name": "WarmVault",
+    "id": "warm_vault",
     "type": "warm",
-    "label": "BIGRED_VAULT",
-    "mount": "/mnt/bigred_wdr48",
-    "md_dev": "/dev/md/bigred",
+    "label": "WARM_VAULT",
+    "mount": "/mnt/warm_vault",
+    "md_dev": "/dev/md/warm_vault",
     "disks": 4,
     "min_bytes": 11000000000000,
     "max_bytes": 13000000000000,
-    "tablespace": "ts_bigred_warm",
+    "tablespace": "ts_warm_vault",
     "nfs_fsid": 10,
-    "nfs_dirs": ["models/hailo8", "models/hailo8l", "sigmf", "fits", "pg_backups", "ctd-vault"]
+    "nfs_dirs": ["models/hailo8", "models/hailo8l", "datasets", "artifacts", "pg_backups", "ctd-vault"]
   },
   {
-    "name": "LilBlu",
-    "id": "lilblu",
+    "name": "ColdVault",
+    "id": "cold_vault",
     "type": "cold",
-    "label": "LILBLU_ARCH",
-    "mount": "/mnt/lilblu_wdb24",
-    "md_dev": "/dev/md/lilblu",
+    "label": "COLD_VAULT",
+    "mount": "/mnt/cold_vault",
+    "md_dev": "/dev/md/cold_vault",
     "disks": 4,
     "min_bytes": 5500000000000,
     "max_bytes": 6500000000000,
-    "tablespace": "ts_lilblu_cold",
+    "tablespace": "ts_cold_vault",
     "nfs_fsid": 20,
     "nfs_dirs": ["archives"]
   }
@@ -417,7 +417,7 @@ bgwriter_lru_multiplier = 4.0
 #### 3. `/etc/ganesha/ganesha.conf`
 ```conf
 # DREW-V Labs // BrakerBox-P550:BlackVault Tuned NFS-Ganesha 4.3 (FSAL_VFS)
-# Dual-xHCI USB 3.2 Gen 1 Btrfs RAID 10 Vaults (BigRed Warm + LilBlu Cold)
+# Dual-xHCI USB 3.2 Gen 1 Btrfs RAID 10 Vaults (WarmVault Warm + ColdVault Cold)
 NFS_CORE_PARAM {
     Protocols = 4;
     Enable_NLM = false;
@@ -441,8 +441,8 @@ MDCACHE {
 
 EXPORT {
     Export_Id = 10;
-    Path = "/mnt/bigred_wdr48";
-    Pseudo = "/mnt/bigred_wdr48";
+    Path = "/mnt/warm_vault";
+    Pseudo = "/mnt/warm_vault";
     Protocols = 4;
     Transports = TCP;
     Access_Type = None;
@@ -466,8 +466,8 @@ EXPORT {
 
 EXPORT {
     Export_Id = 20;
-    Path = "/mnt/lilblu_wdb24";
-    Pseudo = "/mnt/lilblu_wdb24";
+    Path = "/mnt/cold_vault";
+    Pseudo = "/mnt/cold_vault";
     Protocols = 4;
     Transports = TCP;
     Access_Type = None;
@@ -559,8 +559,8 @@ network:
 ```fstab
 # /etc/fstab (Tier 0 4Kn XFS + Tier 1/2 Btrfs RAID 10 with zstd:1)
 LABEL=PGDATA_NVME   /mnt/nvme_pgdata   xfs    rw,noatime,nodiratime,attr2,inode64,logbsize=256k,noquota,nofail,x-systemd.device-timeout=15s  0  2
-LABEL=BIGRED_VAULT  /mnt/bigred_wdr48  btrfs  rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail,x-systemd.device-timeout=30s       0  2
-LABEL=LILBLU_ARCH   /mnt/lilblu_wdb24  btrfs  rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail,x-systemd.device-timeout=30s       0  2
+LABEL=WARM_VAULT  /mnt/warm_vault  btrfs  rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail,x-systemd.device-timeout=30s       0  2
+LABEL=COLD_VAULT   /mnt/cold_vault  btrfs  rw,noatime,nodiratime,compress=zstd:1,space_cache=v2,nofail,x-systemd.device-timeout=30s       0  2
 ```
 
 ```ini

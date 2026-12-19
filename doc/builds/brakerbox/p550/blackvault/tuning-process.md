@@ -27,7 +27,7 @@ flowchart LR
 
 ### Core Experimental Invariants
 1. **Zero-Loss Production Discipline:** Because `BrakerBox-P550` acts as an active lab CTD hub and NFS archive vault, the exercise began by pausing the telemetry mesh via `PauseRnr --all`, taking checksummed logical PostgreSQL backups (`pg_dumpall --globals-only`, `pg_dump -Fc` of `pigeons_ctd` [`4,063,668` rows + 2 certified PMVs] and `lab`), archiving all `/etc/*` service configs, and verifying `SHA256SUMS` across a full `52 GiB` (`488`-file) backup of both NFS-Ganesha RAID vaults before changing a single knob.
-2. **Before/After Parity & Honest Reversion:** Every major layer (Tier 0 `4Kn` NVMe queues, Tier 1/2 `BigRed` + `LilBlu` Btrfs `zstd:3` vs. `zstd:1`, `bond0` NIC rings/coalescing/IRQs/`tc`, PostgreSQL `18.7` `io_combine_limit` and `io_method`, NFS-Ganesha 4.3, `PigeonCoop` batching) was measured before and after tuning under matching workloads. Regressions (such as `rq_affinity=2` on P550's single shared L3) were immediately reverted, diagnosed from first principles, and documented rather than hidden.
+2. **Before/After Parity & Honest Reversion:** Every major layer (Tier 0 `4Kn` NVMe queues, Tier 1/2 `WarmVault` + `ColdVault` Btrfs `zstd:3` vs. `zstd:1`, `bond0` NIC rings/coalescing/IRQs/`tc`, PostgreSQL `18.7` `io_combine_limit` and `io_method`, NFS-Ganesha 4.3, `PigeonCoop` batching) was measured before and after tuning under matching workloads. Regressions (such as `rq_affinity=2` on P550's single shared L3) were immediately reverted, diagnosed from first principles, and documented rather than hidden.
 3. **Cold-Cache Determinism & Full Hardware PMU (`Sscofpmf`):** Every PostgreSQL `18.7` `io_method` pass executed `systemctl stop postgresql` -> `sync && echo 3 > /proc/sys/vm/drop_caches` -> `systemctl start postgresql` -> `pg_stat_reset()` + `pg_stat_reset_shared('io')` across `N = 3` randomized iterations (`seed = 20261217`, `72` total cold passes), aggregated via PyArrow (`src/benchmarks/analyze_showdown.py`) with full hardware PMU capture (`cycles`, `instructions`, `IPC`, `L1-dcache-load-misses`, `LLC-load-misses`, `dTLB-load-misses`, `context-switches`).
 4. **External Load Generation & Cold-Reboot Proof:** All network, `pgbench`, NFSv4.2, `PigeonCoop` firehose, and Triple-Play contention tests were driven from a physically separate x86_64 `MuleBox` (`Intel Core i9-9900K` 8C/16T, `32GB` DDR4, `2.5GbE` NIC). No tuning was declared complete until it survived a full cold reboot (`U-Boot` -> `Linux` -> `systemd`) verified via the out-of-band STM32 BMC HTTP API and `20/20 [PASS]` Day-1 ORT assertions.
 
@@ -46,7 +46,7 @@ Before tuning anything, we inspected live sysfs, `lspci -vv`, `lsusb -t`, `/dev/
 | MMU & ISA | Sv48 (Linux 6.12.33-1-premier); rv64imafdch_zicsr_zifencei_zca_zcd_zba_zbb_sscofpmf | Native Sv48 2MB HugePages + Sscofpmf hardware PMU overflow (full L1d/LLC/dTLB perf counters work natively!) |
 | IOMMU / SMMU | arm-smmu-v3 (50c00000.iommu): 42-bit IAS/OAS, Default=Translated, TLB invalidation=strict | PCIe NVMe (Group 5) & USB3 dwc3 (Groups 1–2) run behind strict SMMU; Ethernet end0/end1 (Groups 8–9) use identity bypass |
 | PCIe & Tier 0 NVMe | 54000000.pcie (1fe1:2030) Gen3 ×4 (8.0 GT/s, MPS 512B, MRRS 512B) -> 2TB WD_BLACK SN850X (4Kn, lbaf=1) | SN850X advertises MDTS=7 (512 KiB), but kernel/bus caps max_hw_sectors_kb=128 KiB |
-| Dual USB 3.0 Controllers | 50480000.dwc3 (xhci-hcd:usb1, PLIC 85, Bus 002) -> LilBlu; 50490000.dwc3 (xhci-hcd:usb3, PLIC 86, Bus 004 via GL3523) -> BigRed | Disproves shared single-hub assumption: two independent 5 Gbps xHCI controllers scale linearly to 456 MB/s! |
+| Dual USB 3.0 Controllers | 50480000.dwc3 (xhci-hcd:usb1, PLIC 85, Bus 002) -> ColdVault; 50490000.dwc3 (xhci-hcd:usb3, PLIC 86, Bus 004 via GL3523) -> WarmVault | Disproves shared single-hub assumption: two independent 5 Gbps xHCI controllers scale linearly to 456 MB/s! |
 | Dual-1GbE Fabric | end0 (50400000.ethernet, PLIC 61) + end1 (50410000.ethernet, PLIC 70) -> bond0 (balance-alb, 2000 Mb/s) | Multi-peer TX/RX balancing across unmanaged 2.5GbE switch; stock tx-usecs=5000µs (5 ms!) inflated every small RPC |
 | Hardware Sensors & Power | hwmon0 (eswin_fan_control), hwmon1/2 (dual pvt die/Vcore), hwmon3 (nvme), hwmon4 (ina226 12V W/A/V) | Live board wattage (9.44 W idle -> 11.12 W Triple-Play peak); filter known eswin_fan_control tach counter glitches (>15k RPM) |
 | Out-of-Band BMC | STM32 MCU (BMC Version 2.7), HTTP JSON API (:80 /power_status, /soc-status, /power_consum, /pvt_info, /restart), Telnet (:23), in-band es-bmcd (/dev/ttyS2 IRQ 14 pinned cpu1–3) | Deterministic out-of-band power recovery and independent wattage/OS-liveness verification when kernel locks up |
@@ -112,12 +112,12 @@ We tested that exact hypothesis on `BrakerBox-P550` (`udev`: `scheduler=none`, `
 > [!IMPORTANT]
 > **Transferable RISC-V Study Rule:** Never blindly copy storage tunings across SoCs without checking LLC topology (`/sys/devices/system/cpu/cpu*/cache/` or silicon block diagram). Multi-cluster SoCs (`UR-DP1000`, `SpacemiT K3`) benefit from `rq_affinity=2`; single-LLC 4-hart SoCs with a single-CPU PCI-MSI funnel (`EIC7700X`, `JH7110`) **must stay on `rq_affinity=1`**.
 
-### 4.2 Dual-xHCI USB 3.0 RAID 10 Proof (`BigRed` + `LilBlu`) & `zstd:3` vs. `zstd:1` CPU Ablation
+### 4.2 Dual-xHCI USB 3.0 RAID 10 Proof (`WarmVault` + `ColdVault`) & `zstd:3` vs. `zstd:1` CPU Ablation
 Testing both external 4-bay JBOD Btrfs RAID 10 enclosures locally exposed two major `BlackVault` architectural facts:
-1. **Linear Dual-Controller Scaling:** Running `1M` `O_DIRECT` reads (`QD=16×1`) individually measured **`240 MB/s` (`229 MiB/s`)** on `BigRed` (`4×12TB` 7200-RPM WD Red Plus CMR, `50490000.dwc3`) and **`226 MB/s` (`215 MiB/s`)** on `LilBlu` (`4×6TB` 5400-RPM WD Blue, `50480000.dwc3`). Launching both simultaneously achieved **`456 MB/s` (`435 MiB/s` = `97.9%` of the `444 MiB/s` sum)**—definitively proving independent `5 Gbps` USB 3.0 paths.
+1. **Linear Dual-Controller Scaling:** Running `1M` `O_DIRECT` reads (`QD=16×1`) individually measured **`240 MB/s` (`229 MiB/s`)** on `WarmVault` (`4×12TB` 7200-RPM WD Red Plus CMR, `50490000.dwc3`) and **`226 MB/s` (`215 MiB/s`)** on `ColdVault` (`4×6TB` 5400-RPM WD Blue, `50480000.dwc3`). Launching both simultaneously achieved **`456 MB/s` (`435 MiB/s` = `97.9%` of the `444 MiB/s` sum)**—definitively proving independent `5 Gbps` USB 3.0 paths.
 2. **Btrfs `zstd:3` -> `zstd:1` Cuts Compression CPU by `4.8×`:**
-   * Writing `1 GiB` of 50%-compressible buffered data (`+ end_fsync=1`) under stock `compress=zstd:3` burned **`54.55%` kernel sys CPU** on `BigRed` (`92.2 MB/s`) and **`33.06%` sys CPU** on `LilBlu` (`55.2 MB/s`)—starving nearly half a core on a 4-hart `1.4 GHz` CPU!
-   * Remounting both arrays to **`compress=zstd:1,noatime,nodiratime`** alongside byte-bounded dirty writeback (`vm.dirty_background_bytes = 64MB`, `vm.dirty_bytes = 256MB`) and `read_ahead_kb = 1024` slashed write sys CPU to **`11.28%` (`-79.3%` / `4.8×` lower)** on `BigRed` and **`8.06%` (`-75.6%` / `4.1×` lower)** on `LilBlu`!
+   * Writing `1 GiB` of 50%-compressible buffered data (`+ end_fsync=1`) under stock `compress=zstd:3` burned **`54.55%` kernel sys CPU** on `WarmVault` (`92.2 MB/s`) and **`33.06%` sys CPU** on `ColdVault` (`55.2 MB/s`)—starving nearly half a core on a 4-hart `1.4 GHz` CPU!
+   * Remounting both arrays to **`compress=zstd:1,noatime,nodiratime`** alongside byte-bounded dirty writeback (`vm.dirty_background_bytes = 64MB`, `vm.dirty_bytes = 256MB`) and `read_ahead_kb = 1024` slashed write sys CPU to **`11.28%` (`-79.3%` / `4.8×` lower)** on `WarmVault` and **`8.06%` (`-75.6%` / `4.1×` lower)** on `ColdVault`!
    * *Why local buffered write rate dipped slightly (`92.2 -> 73.4 MB/s`) while remote NFS write jumped `+69%`:* Under stock `vm.dirty_ratio = 20` (`6.4 GB`), local `fio` dumped the entire `1 GiB` file into RAM instantly and compressed across all 4 cores during `fsync`, whereas `vm.dirty_bytes = 256MB` paces local buffered writes smoothly to prevent multi-second checkpoint stalls. Under real synchronous NFSv4 writes (Phase 5), `zstd:1`'s `4.8×` lower CPU + Ganesha 4.3 tuning unlocked a **`+69.2%`** remote write speedup!
 
 ---
@@ -138,9 +138,9 @@ Testing both external 4-bay JBOD Btrfs RAID 10 enclosures locally exposed two ma
 ### 5.2 100.0% 4-Hart PLIC IRQ Isolation Proof
 Configuring `/usr/local/sbin/brakerbox-p550-net-tune.sh` pinned every high-frequency interrupt off `CPU 0`:
 * **`CPU 0`:** Exclusively `nvme0q0..q4` PCI-MSI (`+33,593` IRQs during 45s Triple-Play; **`0`** NIC or USB IRQs)
-* **`CPU 1`:** `xhci-hcd:usb3` (`BigRed`, `+47,280` IRQs; **`0`** elsewhere)
+* **`CPU 1`:** `xhci-hcd:usb3` (`WarmVault`, `+47,280` IRQs; **`0`** elsewhere)
 * **`CPU 2`:** `end0` (`PLIC 61`, `+305,171` IRQs; **`0`** elsewhere)
-* **`CPU 3`:** `end1` (`PLIC 70`, `+15,115` IRQs; **`0`** elsewhere) + `xhci-hcd:usb1` (`LilBlu` post-boot)
+* **`CPU 3`:** `end1` (`PLIC 70`, `+15,115` IRQs; **`0`** elsewhere) + `xhci-hcd:usb1` (`ColdVault` post-boot)
 
 ---
 
@@ -195,11 +195,11 @@ Auditing `pg_settings` on the pre-tuned node caught five concrete bottlenecks:
 4. **Remote OLTP & RAID Tablespace Tiering:**
    * `Scale 100` (`1.5 GB`) peaked at **`2,133.6 TPS` RW (`c=16`, exact 4 clients/hart sweet spot)** and **`16,777.8 TPS` RO (`c=8`)**; single-client `SELECT` latency (`0.291 ms`) sat just `64 µs` over wire RTT.
    * `Scale 1000` (`15 GB`, ~2× `shared_buffers`) retained **`72.7%`** of in-memory write peak (**`1,550.6 TPS` RW / `10,067.2 TPS` RO at `c=16`**).
-   * Comparing `5,000,000` rows (`1,056 MB`) on **`pg_default` (Tier 0 NVMe)** vs. **`ts_bigred_warm` (Tier 1 `BigRed` RAID 10)** proved why `BlackVault` tiering works: LOGGED bulk ingest took `86.38 s` vs. `98.14 s` (only `-13.6%` penalty on `BigRed`, as `zstd:1` + 4× CMR absorbs WAL-paced writes), while cold Parallel Seq Scan took `3.42 s` (`308 MB/s`) vs. `13.12 s` (`80.5 MB/s`, `3.83×` slower)—quantifying the exact hot vs. warm tablespace boundary.
+   * Comparing `5,000,000` rows (`1,056 MB`) on **`pg_default` (Tier 0 NVMe)** vs. **`ts_warm_vault` (Tier 1 `WarmVault` RAID 10)** proved why `BlackVault` tiering works: LOGGED bulk ingest took `86.38 s` vs. `98.14 s` (only `-13.6%` penalty on `WarmVault`, as `zstd:1` + 4× CMR absorbs WAL-paced writes), while cold Parallel Seq Scan took `3.42 s` (`308 MB/s`) vs. `13.12 s` (`80.5 MB/s`, `3.83×` slower)—quantifying the exact hot vs. warm tablespace boundary.
 
 ---
 
-## 7. Phase 5 — NFS-Ganesha 4.3 Dual-Vault Tuning (`BigRed` CMR vs. `LilBlu` Archive)
+## 7. Phase 5 — NFS-Ganesha 4.3 Dual-Vault Tuning (`WarmVault` CMR vs. `ColdVault` Archive)
 
 Inspecting `/var/log/ganesha/ganesha.log` caught the exact same three Ganesha `4.3` silent configuration defects found on Titan:
 1. `Deprecated parameter (Nb_Worker) - This parameter has been replaced with _9P { Nb_Worker}` (ignored for NFSv4; real knob is **`RPC_Ioq_ThrdMax = 256`**).
@@ -207,11 +207,11 @@ Inspecting `/var/log/ganesha/ganesha.log` caught the exact same three Ganesha `4
 3. `A protocol is specified for a CLIENT block that is not enabled in NFS_CORE_PARAM, fixing up` (×2, one per export; fixed by adding `Protocols = 4;` inside both `CLIENT` blocks).
 
 Replacing stock defaults with our warning-free dual-export config (`RPC_Ioq_ThrdMax = 256`, `RPC_Max_Connections = 256`, `NFSV4 { Graceless = true; Minor_Versions = 1, 2; }`, `MDCACHE { NParts = 17; Entries_HWMark = 100000; Chunks_HWMark = 1024; Dir_Chunk = 128; }`, `1 MiB` `MaxRead`/`MaxWrite` inside both `EXPORT` blocks) paired with `Btrfs compress=zstd:1`, tuned `bond0` (`rx=32/tx=128 µs`), and client `NFSv4.2 nconnect=4` yielded:
-* **`BigRed` `1M` Seq Write:** `30.2 MB/s (p99 684 ms)` -> **`51.1 MB/s (p99 518 ms)`** (**`+69.2%` throughput, `-24.3%` p99**)
-* **`LilBlu` `1M` Seq Write:** `24.8 MB/s (p99 844 ms)` -> **`41.4 MB/s (p99 558 ms)`** (**`+66.9%` throughput, `-33.9%` p99**)
-* **`BigRed` `4K` Rand Read (warm cache):** `11.1k IOPS (45.6 MB/s)` -> **`13.4k IOPS (54.8 MB/s)`** (**`+20.7%`**)
-* **Metadata (`stat` / `unlink`):** `BigRed` **`+8.7%` / `+12.1%`** (`3,059` stat/s, `1,200` unlink/s); `LilBlu` **`+4.9%` / `+4.7%`** (`3,049` stat/s, `1,202` unlink/s); **zero `ganesha.conf` warnings**.
-* **CMR vs. Archive Media Insight:** Immediately after writing `2 GiB` and dropping caches, `BigRed` (7200-RPM WD Red Plus CMR) immediately read back at full 1GbE line rate (`118 MB/s`), whereas `LilBlu` (5400-RPM WD Blue) dipped to `93.4 MB/s` (`p99 634 ms`) during post-write background housekeeping (while hitting full `118 MB/s` when quiescent)—directly validating Tier 1 (Warm CMR) vs. Tier 2 (Cold Archive) role separation.
+* **`WarmVault` `1M` Seq Write:** `30.2 MB/s (p99 684 ms)` -> **`51.1 MB/s (p99 518 ms)`** (**`+69.2%` throughput, `-24.3%` p99**)
+* **`ColdVault` `1M` Seq Write:** `24.8 MB/s (p99 844 ms)` -> **`41.4 MB/s (p99 558 ms)`** (**`+66.9%` throughput, `-33.9%` p99**)
+* **`WarmVault` `4K` Rand Read (warm cache):** `11.1k IOPS (45.6 MB/s)` -> **`13.4k IOPS (54.8 MB/s)`** (**`+20.7%`**)
+* **Metadata (`stat` / `unlink`):** `WarmVault` **`+8.7%` / `+12.1%`** (`3,059` stat/s, `1,200` unlink/s); `ColdVault` **`+4.9%` / `+4.7%`** (`3,049` stat/s, `1,202` unlink/s); **zero `ganesha.conf` warnings**.
+* **CMR vs. Archive Media Insight:** Immediately after writing `2 GiB` and dropping caches, `WarmVault` (7200-RPM WD Red Plus CMR) immediately read back at full 1GbE line rate (`118 MB/s`), whereas `ColdVault` (5400-RPM WD Blue) dipped to `93.4 MB/s` (`p99 634 ms`) during post-write background housekeeping (while hitting full `118 MB/s` when quiescent)—directly validating Tier 1 (Warm CMR) vs. Tier 2 (Cold Archive) role separation.
 
 ---
 
@@ -227,19 +227,19 @@ Cross-compiled fresh static `riscv64` (`CGO_ENABLED=0 GORISCV64=rva20u64`) binar
 
 ## 9. Phase 7 — Combined "BlackVault Triple-Play" Contention & 4-Hart vs. 8-Hart Bottleneck Physics
 
-Launching all three production workloads simultaneously from the x86_64 `MuleBox` — **PG 18.7 `Scale 1000` OLTP (`15 GB`, `c=16`, TPC-B RW)** + **NFS-Ganesha `BigRed` `1M` Streaming** + **`PigeonCoop` `4,000 ev/s` CTD Firehose** — uncovered a striking architectural contrast against 8-hart `BrakerBox-Titan`:
+Launching all three production workloads simultaneously from the x86_64 `MuleBox` — **PG 18.7 `Scale 1000` OLTP (`15 GB`, `c=16`, TPC-B RW)** + **NFS-Ganesha `WarmVault` `1M` Streaming** + **`PigeonCoop` `4,000 ev/s` CTD Firehose** — uncovered a striking architectural contrast against 8-hart `BrakerBox-Titan`:
 
-| Contention Experiment | PG18 Scale 1000 OLTP (c=16) | NFS-Ganesha BigRed (1M) | PigeonCoop (4k ev/s) | Verified Bottleneck & Proof |
+| Contention Experiment | PG18 Scale 1000 OLTP (c=16) | NFS-Ganesha WarmVault (1M) | PigeonCoop (4k ev/s) | Verified Bottleneck & Proof |
 | :--- | :--- | :--- | :--- | :--- |
 | Standalone Baselines | 1,550.6 TPS (10.32 ms) | 118 MB/s R / 51.1 MB/s W | 4,000.0 ev/s (100.0%) | Uncontended subsystem ceilings |
 | Duplex Triple-Play — Unshaped (45s) | 495.1 TPS (32.32 ms) | 29.9 MB/s R + 31.2 MB/s W | 4,000.3 ev/s (100.00%, 179,984/179,984) | 4-hart CPU saturated (Load1m=26.6); HDD duplex uses ~25% of 1GbE |
 | Duplex Triple-Play — tc htb + fq_codel (45s) | 473.1 TPS (33.82 ms) | 29.6 MB/s R + 30.7 MB/s W | 4,000.0 ev/s (100.00%, 179,968/179,968) | 0 VIP drops (183,736 pkts); 100.0% 4-hart IRQ isolation; 11.12 W peak |
-| Egress Triple-Play — Unshaped (30s, NFS Read) | 508.2 TPS (31.48 ms) | 113 MB/s Read (108 MiB/s) | 4,000.3 ev/s (100.00%, 119,968/119,968) | All 4 harts saturated while BigRed fills 96% of 1GbE egress |
+| Egress Triple-Play — Unshaped (30s, NFS Read) | 508.2 TPS (31.48 ms) | 113 MB/s Read (108 MiB/s) | 4,000.3 ev/s (100.00%, 119,968/119,968) | All 4 harts saturated while WarmVault fills 96% of 1GbE egress |
 | Egress Triple-Play — tc htb + fq_codel (30s, NFS Read) | 461.2 TPS (34.69 ms) | 112 MB/s Read (107 MiB/s) | 4,000.0 ev/s (100.00%, 119,968/119,968) | 0 VIP drops (147,714 pkts), 30,586 Bulk overlimits; ~9% software-tc CPU tax |
 
 ### Study Lesson — Why `tc` Helped 7.25× on 8-Hart Titan Yet Cost ~9% on 4-Hart P550 Under Full Saturation
 * On **8-hart `Titan` (`2.0 GHz`)**, Triple-Play left CPU headroom (`load 5.98 / 8`), so NIC egress queue bufferbloat was the sole bottleneck—`tc htb + fq_codel` vaulted OLTP `7.25×` (`448 -> 3,246 TPS`).
-* On **4-hart `P550` (`1.4 GHz`)**, 16 concurrent PG OLTP backends + `4,000 ev/s` MQTT/COPY ingestion + `112 MB/s` userspace Ganesha RPCs drive **`Load1m = 26.6`** (100% CPU saturation across all 4 harts). Running software `cls_flower + htb + fq_codel` over `2.21M` egress packets consumes ~`0.35` cores of softirq CPU (`508 -> 461 TPS`, `-9.2%`), yet guarantees **`0` VIP packet drops** (`1:10` `2ms` CoDel target) and **`100.00%` `PigeonCoop` delivery** even when multiple LAN clients pull `BigRed` + `LilBlu` simultaneously over `bond0`.
+* On **4-hart `P550` (`1.4 GHz`)**, 16 concurrent PG OLTP backends + `4,000 ev/s` MQTT/COPY ingestion + `112 MB/s` userspace Ganesha RPCs drive **`Load1m = 26.6`** (100% CPU saturation across all 4 harts). Running software `cls_flower + htb + fq_codel` over `2.21M` egress packets consumes ~`0.35` cores of softirq CPU (`508 -> 461 TPS`, `-9.2%`), yet guarantees **`0` VIP packet drops** (`1:10` `2ms` CoDel target) and **`100.00%` `PigeonCoop` delivery** even when multiple LAN clients pull `WarmVault` + `ColdVault` simultaneously over `bond0`.
 * **1 Hz Thermal & `INA226` Stability (`49` Samples @ 1 Hz, 45s Duplex Soak):** `PVT1` `40.61 -> 42.23 °C` peak | `PVT2` `41.07 -> 42.69 °C` peak | `NVMe` `26.85 -> 28.85 °C` peak | **`INA226` Board Power `10.76 W` mean / `11.12 W` peak** (`12V` `12.086–12.105 V`, `Vcore` `782–793 mV`, `Fan` `3,008–3,288 RPM` with `1` tach glitch filtered).
 
 ---
@@ -248,7 +248,7 @@ Launching all three production workloads simultaneously from the x86_64 `MuleBox
 
 ### Root-Cause Postmortem #3 — Convergence Template Drift Caught Before Final Reboot
 Running Pass-2 idempotency (`sudo brakerrak verify --noprogbar`) converged cleanly with **`59 [SKIP]` markers** and **`20/20 [PASS]` Day-1 ORT**, and Cold Reboot #1 returned in **`89 s`** with `9/9` services active. **However, our post-reboot config audit caught two silent regressions introduced by `brakerrak verify`:**
-1. `rvdk mods/btrfs-raid` rewrote `BIGRED_VAULT` and `LILBLU_ARCH` entries in `/etc/fstab` back to RVDK's default `compress=zstd:3` (discarding our `4.8×` lower-CPU `compress=zstd:1,nodiratime`).
+1. `rvdk mods/btrfs-raid` rewrote `WARM_VAULT` and `COLD_VAULT` entries in `/etc/fstab` back to RVDK's default `compress=zstd:3` (discarding our `4.8×` lower-CPU `compress=zstd:1,nodiratime`).
 2. `rvdk mods/nfs-vault` overwrote `/etc/ganesha/ganesha.conf` back to RVDK's default template (re-introducing `Nb_Worker=16` and `Chunks_LWMark=64`, stripping `RPC_Ioq_ThrdMax=256`, `NParts=17`, and `1 MiB` transfer caps).
 
 *Note:* PostgreSQL's `99-z-brakerbox-p550-blackvault.conf` drop-in, `96-brakerbox-p550-blackvault.conf` sysctl, `60-brakerbox-p550-storage-tune.rules` udev rule, `brakerbox-p550-net-tune.service`, and `pigeoncoop` drop-in survived `brakerrak verify` untouched because they live in cleanly layered drop-in paths.
@@ -257,11 +257,11 @@ Running Pass-2 idempotency (`sudo brakerrak verify --noprogbar`) converged clean
 * Re-applied tuned `/etc/fstab` (`compress=zstd:1,nodiratime`) and warning-free `/etc/ganesha/ganesha.conf`, then executed **Cold Reboot #2** (`sudo systemctl reboot`).
 * **Verified Result (`90 s` boot-to-SSH):**
   * **Services (`9/9 active`):** `postgresql@18-main`, `nfs-ganesha`, `pigeoncoop`, `mosquitto`, `es-bmcd`, `fancontrol`, `rvdk-thermal-guard`, `brakerbox-p550-net-tune`, `ssh`.
-  * **Storage & Mounts:** `PGDATA_NVME` (`4Kn` XFS, `none / rq_affinity=1 / ra=256`), `BIGRED_VAULT` & `LILBLU_ARCH` (`btrfs zstd:1,nodiratime`, `mq-deadline / ra=1024`).
+  * **Storage & Mounts:** `PGDATA_NVME` (`4Kn` XFS, `none / rq_affinity=1 / ra=256`), `WARM_VAULT` & `COLD_VAULT` (`btrfs zstd:1,nodiratime`, `mq-deadline / ra=1024`).
   * **Network & IRQs:** `end0` & `end1` `1024/1024` rings, `32/128 µs` coalescing, `rps=e`, `htb 1: root`, PLIC IRQs `end0 -> CPU 2`, `end1 -> CPU 3`, `usb3 -> CPU 1`, `usb1 -> CPU 3` (`0` on `CPU 0`).
   * **Services:** PG `18.7` (`io_method=io_uring`, `io_combine_limit=256kB`, `huge_pages_status=on`, `vm.nr_hugepages=4420`), Ganesha `4.3` (**zero `ganesha.conf` config warnings**), `PigeonCoop` (`ctd_ingestor` active).
   * **Day-1 ORT (`brakerrak ort --stage day1-post-forge`):** **`20/20 [PASS]`** (`38.45 °C` mean die, `26.85 °C` NVMe, `1400.0 MHz` locked); OOB BMC reported `SOM OS: Running`, **`9.62 W`**, `38.75 °C`, `2,796 RPM`.
-* **Post-Workout Mesh Heal & Data Integrity:** Aborted `PauseRnr --all`, verified both active mesh nodes returned to `active / running` with live telemetry incrementing (`+26` rows in 10s, `4,064,118` total ledger rows, `2` certified PMVs), confirmed all 6 `lab` tables on `ts_bigred_warm` and all `52 GiB` of `LilBlu` archives intact over live NFS mounts (`0` restoration required), and settled at **`9.44 W`** quiescent BMC power (`38.52 °C` die).
+* **Post-Workout Mesh Heal & Data Integrity:** Aborted `PauseRnr --all`, verified both active mesh nodes returned to `active / running` with live telemetry incrementing (`+26` rows in 10s, `4,064,118` total ledger rows, `2` certified PMVs), confirmed all 6 `lab` tables on `ts_warm_vault` and all `52 GiB` of `ColdVault` archives intact over live NFS mounts (`0` restoration required), and settled at **`9.44 W`** quiescent BMC power (`38.52 °C` die).
 
 ---
 
