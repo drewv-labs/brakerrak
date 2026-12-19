@@ -945,6 +945,30 @@ _reset_legacy_compat_enabled() {
     esac
 }
 
+_reset_collect_pg_packages() {
+    command -v dpkg-query >/dev/null 2>&1 || return 0
+    (dpkg-query -W -f='${Status}\t${Package}\n' 'postgresql*' 2>/dev/null || true) \
+        | awk -F'\t' '$1 !~ /not-installed/ && $2 ~ /^postgresql(-(client|server-dev|doc|plperl|plpython3|pltcl))?-(1[89]|[2-9][0-9])(-|$)|^postgresql-(client-)?common(-|$)/ { print $2 }' \
+        | LC_ALL=C sort -u
+}
+
+_reset_purge_pgdg_apt_sources() {
+    local sources_dir="${1:-/etc/apt/sources.list.d}"
+    local apt_lists_dir="${2:-/var/lib/apt/lists}"
+    if [[ -d "$sources_dir" && ! -L "$sources_dir" ]]; then
+        rm -f \
+            "${sources_dir}/pgdg.list" \
+            "${sources_dir}/rvdk-local-pgdg.list" \
+            "${sources_dir}/rvdk-local-pgdg-"*.list \
+            "${sources_dir}/drewv-local-pgdg.list"
+    fi
+    if [[ -d "$apt_lists_dir" && ! -L "$apt_lists_dir" ]]; then
+        rm -f \
+            "${apt_lists_dir}/_opt_drewv-pgdg-riscv64"* \
+            "${apt_lists_dir}/_var_lib_rvdk_pgdg-riscv64"*
+    fi
+}
+
 # Quarantined legacy RVDK cleanup used only when `rvdk reset` is unavailable and
 # BRAKERRAK_LEGACY_RVDK_COMPAT=true (scheduled for removal).
 _reset_legacy_rvdk_compat() {
@@ -952,17 +976,22 @@ _reset_legacy_rvdk_compat() {
         log_fatal "Refusing _reset_legacy_rvdk_compat execution while BRAKERRAK_LEGACY_RVDK_COMPAT=false."
     fi
     if command -v apt-get >/dev/null 2>&1; then
-        apt-get -o DPkg::Lock::Timeout=120 purge -y "postgresql-18*" "postgresql-client-18*" "postgresql-common*" 2>/dev/null || true
+        local -a _pg_pkgs=()
+        local _pkg=""
+        while IFS= read -r _pkg; do
+            [[ -n "$_pkg" ]] && _pg_pkgs+=("$_pkg")
+        done < <(_reset_collect_pg_packages)
+        if (( ${#_pg_pkgs[@]} > 0 )); then
+            apt-get -o DPkg::Lock::Timeout=120 purge -y "${_pg_pkgs[@]}" 2>/dev/null || true
+        elif ! command -v dpkg-query >/dev/null 2>&1; then
+            apt-get -o DPkg::Lock::Timeout=120 purge -y "postgresql-18*" "postgresql-client-18*" "postgresql-common*" 2>/dev/null || true
+        fi
         apt-get -o DPkg::Lock::Timeout=120 autoremove -y --purge >/dev/null 2>&1 || true
     fi
     rm -rf /etc/postgresql /etc/postgresql-common /var/lib/postgresql /var/log/postgresql
     rm -rf /var/lib/rvdk/pgdg-riscv64 /opt/drewv-pgdg-riscv64
 
-    rm -f /etc/apt/sources.list.d/pgdg.list \
-          /etc/apt/sources.list.d/rvdk-local-pgdg.list \
-          /etc/apt/sources.list.d/drewv-local-pgdg.list \
-          /var/lib/apt/lists/_opt_drewv-pgdg-riscv64* \
-          /var/lib/apt/lists/_var_lib_rvdk_pgdg-riscv64*
+    _reset_purge_pgdg_apt_sources
     rm -f /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
     rm -f /etc/needrestart/conf.d/90-rvdk-stateful.conf
     rm -f /etc/mosquitto/conf.d/99-rvdk-broker.conf
@@ -1251,9 +1280,16 @@ _reset_main() {
             rm -rf -- "${PGDG_BACKUP_DIR:?}"
             install -d -m 0700 "$PGDG_BACKUP_DIR"
         fi
-        cp -a "${RVDK_PG_DEBS}/"*.deb "${PGDG_BACKUP_DIR}/" 2>/dev/null || \
-        cp -a /opt/drewv-pgdg-riscv64/debs/*.deb "${PGDG_BACKUP_DIR}/" 2>/dev/null || \
-        cp -a "${MOUNT_POINT}/.pkg-cache/pgdg-riscv64/"*.deb "${PGDG_BACKUP_DIR}/" 2>/dev/null || true
+        if compgen -G "${RVDK_PG_DEBS}/*.deb" >/dev/null 2>&1; then
+            cp -a "${RVDK_PG_DEBS}/"*.deb "${PGDG_BACKUP_DIR}/" 2>/dev/null || true
+            if [[ -f "${RVDK_PG_DEBS}/.rvdk-debs.sha256" && ! -L "${RVDK_PG_DEBS}/.rvdk-debs.sha256" ]]; then
+                cp -a "${RVDK_PG_DEBS}/.rvdk-debs.sha256" "${PGDG_BACKUP_DIR}/" 2>/dev/null || true
+            fi
+        elif compgen -G "/opt/drewv-pgdg-riscv64/debs/*.deb" >/dev/null 2>&1; then
+            cp -a /opt/drewv-pgdg-riscv64/debs/*.deb "${PGDG_BACKUP_DIR}/" 2>/dev/null || true
+        else
+            cp -a "${MOUNT_POINT}/.pkg-cache/pgdg-riscv64/"*.deb "${PGDG_BACKUP_DIR}/" 2>/dev/null || true
+        fi
     else
         rm -rf -- "${PGDG_BACKUP_DIR:?}"
         rmdir --ignore-fail-on-non-empty /var/cache/brakerrak 2>/dev/null || true
@@ -1490,6 +1526,10 @@ _reset_main() {
         chmod 0755 /var/lib/rvdk /var/lib/rvdk/pgdg-riscv64 "$RVDK_PG_DEBS"
         cp -a "${PGDG_BACKUP_DIR}/"*.deb "$RVDK_PG_DEBS/"
         chmod 0644 "${RVDK_PG_DEBS}/"*.deb 2>/dev/null || true
+        if [[ -f "${PGDG_BACKUP_DIR}/.rvdk-debs.sha256" && ! -L "${PGDG_BACKUP_DIR}/.rvdk-debs.sha256" ]]; then
+            cp -a "${PGDG_BACKUP_DIR}/.rvdk-debs.sha256" "$RVDK_PG_DEBS/"
+            chmod 0644 "${RVDK_PG_DEBS}/.rvdk-debs.sha256" 2>/dev/null || true
+        fi
         rm -rf -- "${PGDG_BACKUP_DIR:?}"
         rmdir --ignore-fail-on-non-empty /var/cache/brakerrak 2>/dev/null || true
         log_ok "Restored cached PostgreSQL .deb packages to ${RVDK_PG_DEBS}"

@@ -124,7 +124,10 @@ if [[ -n "$TUNE_OVERRIDE" ]]; then
     _raw_tune="$TUNE_OVERRIDE"
     TUNE_OVERRIDE="$(brak_normalize_tune "$_raw_tune")"
     if [[ -z "$TUNE_OVERRIDE" ]]; then
-        log_fatal "Unknown tune '${_raw_tune}' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native)"
+        TUNE_OVERRIDE="$(brak_edition_to_rvdk_tune "$_raw_tune")"
+    fi
+    if [[ -z "$TUNE_OVERRIDE" ]]; then
+        log_fatal "Unknown tune '${_raw_tune}' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native or BrakerRak edition)"
     fi
     FORWARD_ARGS+=("--tune" "$TUNE_OVERRIDE")
 fi

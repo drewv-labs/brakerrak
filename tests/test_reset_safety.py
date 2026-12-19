@@ -1103,3 +1103,90 @@ _reset_strict_umount {shlex.quote(str(active_mnt))}
 
     calls = fuser_log.read_text(encoding="utf-8").splitlines()
     assert calls == [f"-km {active_mnt}", f"-km {active_mnt}"]
+
+
+def test_reset_legacy_compat_collects_pg18_pg19_packages_and_purges_versioned_pgdg_lists(
+    tmp_path: Path,
+) -> None:
+    bin_dir = tmp_path / "bin"
+    _write_exec(
+        bin_dir / "dpkg-query",
+        """#!/usr/bin/env bash
+cat <<'EOF'
+install ok installed\tpostgresql-18
+install ok installed\tpostgresql-client-18
+deinstall ok config-files\tpostgresql-19
+install ok installed\tpostgresql-client-19
+install ok installed\tpostgresql-client-common
+install ok installed\tpostgresql-common
+install ok installed\tpostgresql-common-dev
+unknown ok not-installed\tpostgresql-doc-19
+install ok installed\tlibpq5
+install ok installed\tpython3
+EOF
+""",
+    )
+
+    sources_dir = tmp_path / "sources.list.d"
+    sources_dir.mkdir()
+    apt_lists_dir = tmp_path / "apt-lists"
+    apt_lists_dir.mkdir()
+
+    for name in (
+        "pgdg.list",
+        "rvdk-local-pgdg.list",
+        "rvdk-local-pgdg-19.list",
+        "rvdk-local-pgdg-20.list",
+        "drewv-local-pgdg.list",
+        "debian-custom.list",
+    ):
+        (sources_dir / name).write_text(
+            "deb [trusted=yes] file:///var/lib/rvdk/pgdg-riscv64/19/debs ./\n",
+            encoding="utf-8",
+        )
+
+    stale_cache_19 = apt_lists_dir / "_var_lib_rvdk_pgdg-riscv64_19_debs_._Packages"
+    stale_cache_opt = apt_lists_dir / "_opt_drewv-pgdg-riscv64_debs_._Packages"
+    unrelated_cache = apt_lists_dir / "deb.debian.org_debian_dists_trixie_InRelease"
+    for p in (stale_cache_19, stale_cache_opt, unrelated_cache):
+        p.write_text("cached\n", encoding="utf-8")
+
+    script = f"""
+source {shlex.quote(str(RESET_DAY0_SH))}
+brak_log_init "RESET"
+_reset_collect_pg_packages
+printf -- "---PURGE---\\n"
+_reset_purge_pgdg_apt_sources {shlex.quote(str(sources_dir))} {shlex.quote(str(apt_lists_dir))}
+"""
+    proc = _run_bash(script, _isolated_env(tmp_path, extra_path=bin_dir))
+    assert proc.returncode == 0, proc.stderr
+
+    pkgs_part = proc.stdout.split("---PURGE---", 1)[0].strip().splitlines()
+    assert pkgs_part == [
+        "postgresql-18",
+        "postgresql-19",
+        "postgresql-client-18",
+        "postgresql-client-19",
+        "postgresql-client-common",
+        "postgresql-common",
+        "postgresql-common-dev",
+    ]
+
+    for removed in (
+        "pgdg.list",
+        "rvdk-local-pgdg.list",
+        "rvdk-local-pgdg-19.list",
+        "rvdk-local-pgdg-20.list",
+        "drewv-local-pgdg.list",
+    ):
+        assert not (sources_dir / removed).exists(), f"{removed} must be purged"
+    assert (sources_dir / "debian-custom.list").is_file()
+    assert not stale_cache_19.exists()
+    assert not stale_cache_opt.exists()
+    assert unrelated_cache.is_file()
+
+    # Static check: _reset_legacy_rvdk_compat invokes both helpers
+    text = RESET_DAY0_SH.read_text(encoding="utf-8")
+    assert "_reset_collect_pg_packages" in text
+    assert "_reset_purge_pgdg_apt_sources" in text
+

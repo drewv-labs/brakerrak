@@ -331,6 +331,13 @@ Tears down services and LVM volumes, hardware-reformats the NVMe back to factory
 
 ---
 
+## Project Roadmap
+
+1. Heavily AI assisted bare-metal shell scripted wireframing & bringup.
+2. Golang port by hand with AI hardening & optimization. 
+
+---
+
 <div align="center">
 
 𓃰 [DREW-V LABS](https://github.com/drewv-labs) // Indie RISC-V Data Systems & Edge AI R&D<br>

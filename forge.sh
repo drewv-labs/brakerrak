@@ -1806,18 +1806,24 @@ if [[ -z "$CLI_STAGE_DIR" && -z "${BRAKERRAK_NODE_ENV:-}" && -n "$FACTORY_USER" 
     log_ok "Adopted Pass 1 node.env from /home/${FACTORY_USER}/.brakerrak/node.env -> ${NODE_ENV}"
 fi
 
-# Validate explicit --tune fail-fast before reading/mutating node.env
+# Validate explicit --tune fail-fast before reading/mutating node.env (generic or Edition slug)
 if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
     _norm_cli_tune="$(brak_normalize_tune "$CLI_DEEPTUNE_TUNE")"
-    if [[ -z "$_norm_cli_tune" ]]; then
-        log_fatal "Unknown --tune profile '${CLI_DEEPTUNE_TUNE}' (expected: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native)"
+    if [[ -n "$_norm_cli_tune" ]]; then
+        CLI_DEEPTUNE_TUNE="$_norm_cli_tune"
+    else
+        _norm_cli_ed="$(brak_normalize_edition_tune "$CLI_DEEPTUNE_TUNE")"
+        if [[ -n "$_norm_cli_ed" ]]; then
+            CLI_DEEPTUNE_TUNE="$_norm_cli_ed"
+        else
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockdrive | rockvault | rockai)"
+        fi
     fi
-    CLI_DEEPTUNE_TUNE="$_norm_cli_tune"
 fi
 
-# Ensure LAB_SUBNET, ENABLE_POSTGRES, and RVDK_TUNE_PROFILE start unset so absent keys in node.env
-# are distinguishable from explicit persisted values.
-unset LAB_SUBNET ENABLE_POSTGRES RVDK_TUNE_PROFILE
+# Ensure LAB_SUBNET, ENABLE_POSTGRES, RVDK_TUNE_PROFILE, and BRAKERRAK_EDITION start unset so
+# absent keys in node.env are distinguishable from explicit persisted values.
+unset LAB_SUBNET ENABLE_POSTGRES RVDK_TUNE_PROFILE BRAKERRAK_EDITION
 
 WRITE_NODE_ENV="false"
 _ROLE_FLIPPED="false"
@@ -1886,6 +1892,10 @@ if [[ -f "$NODE_ENV" ]]; then
     fi
 
     _REQ_DEVBOX_TUNE="${CLI_DEEPTUNE_TUNE:-${_IMPLIED_LEGACY_TUNE:-}}"
+    if [[ -n "$_REQ_DEVBOX_TUNE" ]]; then
+        _req_ed_rvdk="$(brak_edition_to_rvdk_tune "$_REQ_DEVBOX_TUNE")"
+        [[ -n "$_req_ed_rvdk" ]] && _REQ_DEVBOX_TUNE="$_req_ed_rvdk"
+    fi
     if [[ ( "$NODE_ROLE" == "devbox" || "$NODE_ROLE" == "mulebox" ) && "$_ROLE_FLIPPED" != "true" && -n "$_REQ_DEVBOX_TUNE" ]]; then
         if [[ "$_REQ_DEVBOX_TUNE" != "$SAVED_TUNE" ]]; then
             _TUNE_FLIPPED="true"

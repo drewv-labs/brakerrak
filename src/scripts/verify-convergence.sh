@@ -128,22 +128,40 @@ while [[ $# -gt 0 ]]; do
         --tune|-t)
             brak_require_arg "$1" "${2:-}"
             _tune_norm="$(brak_normalize_tune "$2")"
-            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${2}'; expected base, data, iot, ai, ai:blackhole, ai:hailo, ai:gpu, or ai:native."
-            CLI_TUNE="$_tune_norm"
-            PASS1_ARGS+=("--tune" "$_tune_norm")
-            PASS2_ARGS+=("--tune" "$_tune_norm")
-            ORT_ARGS+=("--tune" "$_tune_norm")
+            if [[ -n "$_tune_norm" ]]; then
+                CLI_TUNE="$_tune_norm"
+                PASS1_ARGS+=("--tune" "$_tune_norm")
+                PASS2_ARGS+=("--tune" "$_tune_norm")
+                ORT_ARGS+=("--tune" "$_tune_norm")
+            else
+                _ed_norm="$(brak_normalize_edition_tune "$2")"
+                [[ -n "$_ed_norm" ]] || log_fatal "Unsupported --tune '${2}'; expected generic profile (base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native) or BrakerRak edition."
+                _ed_rvdk="$(brak_edition_to_rvdk_tune "$_ed_norm")"
+                CLI_TUNE="$_ed_rvdk"
+                PASS1_ARGS+=("--tune" "$_ed_norm")
+                PASS2_ARGS+=("--tune" "$_ed_norm")
+                ORT_ARGS+=("--tune" "$_ed_rvdk")
+            fi
             shift 2
             ;;
         --tune=*)
             _tune_raw="${1#*=}"
             brak_require_arg "--tune" "$_tune_raw"
             _tune_norm="$(brak_normalize_tune "$_tune_raw")"
-            [[ -n "$_tune_norm" ]] || log_fatal "Unsupported --tune '${_tune_raw}'; expected base, data, iot, ai, ai:blackhole, ai:hailo, ai:gpu, or ai:native."
-            CLI_TUNE="$_tune_norm"
-            PASS1_ARGS+=("--tune" "$_tune_norm")
-            PASS2_ARGS+=("--tune" "$_tune_norm")
-            ORT_ARGS+=("--tune" "$_tune_norm")
+            if [[ -n "$_tune_norm" ]]; then
+                CLI_TUNE="$_tune_norm"
+                PASS1_ARGS+=("--tune" "$_tune_norm")
+                PASS2_ARGS+=("--tune" "$_tune_norm")
+                ORT_ARGS+=("--tune" "$_tune_norm")
+            else
+                _ed_norm="$(brak_normalize_edition_tune "$_tune_raw")"
+                [[ -n "$_ed_norm" ]] || log_fatal "Unsupported --tune '${_tune_raw}'; expected generic profile (base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native) or BrakerRak edition."
+                _ed_rvdk="$(brak_edition_to_rvdk_tune "$_ed_norm")"
+                CLI_TUNE="$_ed_rvdk"
+                PASS1_ARGS+=("--tune" "$_ed_norm")
+                PASS2_ARGS+=("--tune" "$_ed_norm")
+                ORT_ARGS+=("--tune" "$_ed_rvdk")
+            fi
             shift
             ;;
         --media)
