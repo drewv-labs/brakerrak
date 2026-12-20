@@ -1465,6 +1465,8 @@ brak_normalize_edition_tune() {
         blackvault)                          printf 'blackvault\n' ;;
         decanic|10gbe)                       printf 'decanic\n' ;;
         inferbase)                           printf 'inferbase\n' ;;
+        slonik)                              printf 'slonik\n' ;;
+        ganesha|nfs-ganesha)                 printf 'ganesha\n' ;;
         rockdrive)                           printf 'rockdrive\n' ;;
         rockvault)                           printf 'rockvault\n' ;;
         blackhole|p150a)                     printf 'blackhole\n' ;;
@@ -1484,7 +1486,7 @@ brak_edition_to_rvdk_tune() {
     local ed
     ed="$(brak_normalize_edition_tune "${1:-}")"
     case "$ed" in
-        blackdrive|bidrive|blackvault|decanic|inferbase|rockdrive|rockvault)
+        blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|rockdrive|rockvault)
             printf 'data\n' ;;
         blackhole)
             printf 'ai:blackhole\n' ;;
@@ -1502,12 +1504,26 @@ brak_edition_owner_role() {
     local ed
     ed="$(brak_normalize_edition_tune "${1:-}")"
     case "$ed" in
-        blackdrive|bidrive|blackvault|decanic|inferbase|rockdrive|rockvault)
+        blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|rockdrive|rockvault)
             printf 'brakerbox\n' ;;
         blackhole|hailohive)
             printf 'babbagebox\n' ;;
         hailo8l|hailo8|hailo10h|a100|kyx1|rockai)
             printf 'blaisebox\n' ;;
+        *)
+            printf '\n' ;;
+    esac
+}
+
+# Emit pure-service Edition defaults as space-separated KEY=VAL tokens (empty for standard editions).
+brak_edition_service_defaults() {
+    local ed
+    ed="$(brak_normalize_edition_tune "${1:-}")"
+    case "$ed" in
+        slonik)
+            printf 'ENABLE_POSTGRES=true ENABLE_MQTT_BROKER=false ENABLE_NFS_SERVER=false\n' ;;
+        ganesha)
+            printf 'ENABLE_POSTGRES=false ENABLE_MQTT_BROKER=false ENABLE_NFS_SERVER=true NFS_BACKEND=ganesha\n' ;;
         *)
             printf '\n' ;;
     esac

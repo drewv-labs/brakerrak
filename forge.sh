@@ -71,7 +71,7 @@ Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, amd64, arm64)
   --role <role>                       brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox
   --tune <profile|edition>            Generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
-                                      Editions: blackdrive | bidrive | blackvault | decanic | inferbase |
+                                      Editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha |
                                       blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 |
                                       rockdrive | rockvault | rockai (dispatches src/deeptune/{role}-{target}-{edition}.sh)
   --no-deeptune | --skip-deeptune     Skip automatic RVDK DeepTune during forge (--deeptune accepted for idempotency)
@@ -285,7 +285,7 @@ Generic RVDK Tunes:
   base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
 
 BrakerRak Edition DeepTunes (`src/deeptune/{role}-{target}-{edition}.sh`):
-  Data      : blackdrive | bidrive | blackvault | decanic | inferbase | rockdrive | rockvault
+  Data      : blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | rockdrive | rockvault
   BabbageBox: blackhole | hailohive
   BlaiseBox : hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockai
 
@@ -1215,7 +1215,7 @@ case "$ACTION" in
                     DT_EDITION="$_norm_dt_ed"
                     DT_RESOLVED_TUNE="$(brak_edition_to_rvdk_tune "$_norm_dt_ed")"
                 else
-                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
+                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
                 fi
             fi
         fi
@@ -1817,7 +1817,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
         if [[ -n "$_norm_cli_ed" ]]; then
             CLI_DEEPTUNE_TUNE="$_norm_cli_ed"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockdrive | rockvault | rockai)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockdrive | rockvault | rockai)"
         fi
     fi
 fi
@@ -1829,9 +1829,11 @@ unset LAB_SUBNET ENABLE_POSTGRES RVDK_TUNE_PROFILE BRAKERRAK_EDITION
 WRITE_NODE_ENV="false"
 _ROLE_FLIPPED="false"
 _TUNE_FLIPPED="false"
+_EDITION_FLIPPED="false"
 _HAD_SAVED_ENABLE_PG="false"
 _RAW_SAVED_TUNE=""
 _IMPLIED_LEGACY_TUNE=""
+SAVED_EDITION=""
 
 if [[ -f "$NODE_ENV" ]]; then
     FORGE_PASS="2"
@@ -1841,6 +1843,7 @@ if [[ -f "$NODE_ENV" ]]; then
     _RAW_SAVED_TUNE="${RVDK_TUNE_PROFILE:-}"
     _RAW_SAVED_ROLE="${NODE_ROLE:-brakerbox}"
     _SAVED_LEGACY_HINT="$(brak_legacy_role_default_tune "$_RAW_SAVED_ROLE")"
+    SAVED_EDITION="$(brak_normalize_edition_tune "${BRAKERRAK_EDITION:-}")"
 
     SAVED_ROLE="$(brak_normalize_role "$_RAW_SAVED_ROLE")"
     [[ -z "$SAVED_ROLE" ]] && SAVED_ROLE="brakerbox"
@@ -1909,6 +1912,17 @@ if [[ -f "$NODE_ENV" ]]; then
         fi
     fi
 
+    if [[ "$_ROLE_FLIPPED" != "true" && -n "$CLI_DEEPTUNE_TUNE" ]]; then
+        _req_edition="$(brak_normalize_edition_tune "$CLI_DEEPTUNE_TUNE")"
+        if [[ "$_req_edition" != "$SAVED_EDITION" ]]; then
+            _EDITION_FLIPPED="true"
+            WRITE_NODE_ENV="true"
+            if [[ -n "$(brak_edition_service_defaults "$SAVED_EDITION")" || -n "$(brak_edition_service_defaults "$_req_edition")" ]]; then
+                unset ENABLE_POSTGRES ENABLE_MQTT_BROKER ENABLE_NFS_SERVER
+            fi
+        fi
+    fi
+
     if [[ "$CLI_TOPOLOGY_OVERRIDE" == "true" ]]; then
         WRITE_NODE_ENV="true"
     fi
@@ -1952,7 +1966,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
             BRAKERRAK_EDITION="$_cli_norm_ed"
             RVDK_TUNE_PROFILE="$(brak_edition_to_rvdk_tune "$_cli_norm_ed")"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
         fi
     fi
 else
@@ -1977,6 +1991,23 @@ if [[ ( "$NODE_ROLE" == "devbox" || "$NODE_ROLE" == "mulebox" ) && -z "$CLI_ENAB
         else
             ENABLE_POSTGRES="false"
         fi
+    fi
+fi
+
+# Apply pure-service Edition defaults (e.g., slonik = PG-only, ganesha = NFS-Ganesha-only)
+# on Pass 1 or persona/tune/edition flip; explicit CLI flags below always take precedence.
+if [[ -n "${BRAKERRAK_EDITION:-}" ]] && [[ "$FORGE_PASS" == "1" || "$_ROLE_FLIPPED" == "true" || "$_TUNE_FLIPPED" == "true" || "$_EDITION_FLIPPED" == "true" ]]; then
+    _ed_svc_defaults="$(brak_edition_service_defaults "$BRAKERRAK_EDITION")"
+    if [[ -n "$_ed_svc_defaults" ]]; then
+        read -r -a _ed_svc_arr <<< "$_ed_svc_defaults"
+        for _ed_kv in "${_ed_svc_arr[@]}"; do
+            case "$_ed_kv" in
+                ENABLE_POSTGRES=*)    ENABLE_POSTGRES="${_ed_kv#*=}" ;;
+                ENABLE_MQTT_BROKER=*) ENABLE_MQTT_BROKER="${_ed_kv#*=}" ;;
+                ENABLE_NFS_SERVER=*)  ENABLE_NFS_SERVER="${_ed_kv#*=}" ;;
+                NFS_BACKEND=*)        NFS_BACKEND="${_ed_kv#*=}" ;;
+            esac
+        done
     fi
 fi
 

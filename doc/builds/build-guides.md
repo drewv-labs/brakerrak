@@ -28,6 +28,8 @@ Every curated BrakerRak reference build follows a canonical three-part grammar: 
 | **BlackVault** | BlackDrive NVMe foundation + multi-bay external USB 3.2 or PCIe SATA HDD Btrfs RAID 10 storage | High-capacity, multi-tier big-storage hub node pairing Tier 0 transactional NVMe with multi-terabyte warm/cold PostgreSQL tablespaces and NFS-Ganesha vaults. |
 | **DecaNIC** | BlackDrive NVMe foundation + discrete PCIe 10GbE NIC | High-speed LAN data server removing the 1GbE wire-speed bottleneck so concurrent PostgreSQL OLTP, NFSv4 streaming, and high-velocity telemetry replication can tap PCIe Gen4 NVMe bandwidth. |
 | **InferBase** | BlackDrive NVMe foundation + onboard or discrete AI accelerator | Hybrid intelligent edge data broker uniting full transactional brokering (PostgreSQL 18 + NFSv4 + PigeonCoop) with local edge inference and lightweight LLM / embedding support. |
+| **Slonik** | BlackDrive or BiDrive 4Kn WD_BLACK NVMe foundation dedicated exclusively to PostgreSQL PGDATA & WAL | Pure PostgreSQL server build with NFS-Ganesha, MQTT, and auxiliary brokering services stripped out—dedicating 100% of CPU harts, RAM/HugePages, IRQ lanes, and 4Kn NVMe io_uring bandwidth to PostgreSQL 18 OLTP/OLAP throughput and deterministic tail latency. |
+| **Ganesha** | BlackDrive NVMe or BlackVault multi-tier NVMe + Btrfs RAID 10 storage foundation | Pure NFS-Ganesha file server build with PostgreSQL, MQTT, and auxiliary brokering services stripped out—dedicating 100% of CPU harts, memory/cache headroom, NIC queues, and Btrfs zstd:1 storage I/O to userspace NFSv4 throughput and low-latency metadata operations. |
 
 ### Edge AI Editions (`BlaiseBox`)
 

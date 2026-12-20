@@ -47,33 +47,63 @@ def test_edition_parity_between_python_profiles_and_lib_common() -> None:
     inputs = sorted(
         set(EDITION_ALIASES.keys())
         | set(EDITION_SPECS.keys())
-        | {"BIDRIVE", "BlackVault", "HAILO-10H", "data", "ai", "iot", "unknown-edition"}
+        | {
+            "BIDRIVE",
+            "BlackVault",
+            "Slonik",
+            "Ganesha",
+            "NFS-Ganesha",
+            "HAILO-10H",
+            "data",
+            "ai",
+            "iot",
+            "unknown-edition",
+        }
     )
     lines = [f"source {shlex.quote(str(LIB_COMMON_SH))}"]
     for idx, raw in enumerate(inputs):
         q = shlex.quote(raw)
         lines.append(
-            f'printf "ED|{idx}|%s|%s|%s\\n" '
+            f'printf "ED|{idx}|%s|%s|%s|%s\\n" '
             f'"$(brak_normalize_edition_tune {q})" '
             f'"$(brak_edition_to_rvdk_tune {q})" '
-            f'"$(brak_edition_owner_role {q})"'
+            f'"$(brak_edition_owner_role {q})" '
+            f'"$(brak_edition_service_defaults {q})"'
         )
     res = _run_bash("\n".join(lines))
     assert res.returncode == 0, res.stderr
 
-    parsed: dict[int, tuple[str, str, str]] = {}
+    parsed: dict[int, tuple[str, str, str, str]] = {}
     for line in res.stdout.splitlines():
         if not line.startswith("ED|"):
             continue
-        _, idx_s, norm, rvdk_t, owner = line.split("|", 4)
-        parsed[int(idx_s)] = (norm, rvdk_t, owner)
+        _, idx_s, norm, rvdk_t, owner, svc_defaults = line.split("|", 5)
+        parsed[int(idx_s)] = (norm, rvdk_t, owner, svc_defaults)
 
     assert len(parsed) == len(inputs)
     for idx, raw in enumerate(inputs):
         py_norm = normalize_edition_tune(raw)
         py_rvdk = edition_to_rvdk_tune(raw)
-        py_owner = EDITION_SPECS[py_norm].owner_role if py_norm is not None else None
-        assert parsed[idx] == (py_norm or "", py_rvdk or "", py_owner or ""), (
+        py_spec = EDITION_SPECS[py_norm] if py_norm is not None else None
+        py_owner = py_spec.owner_role if py_spec is not None else None
+        expected_svc_tokens: list[str] = []
+        if py_spec is not None:
+            if py_spec.enable_postgres is not None:
+                expected_svc_tokens.append(
+                    f"ENABLE_POSTGRES={'true' if py_spec.enable_postgres else 'false'}"
+                )
+            if py_spec.enable_mqtt_broker is not None:
+                expected_svc_tokens.append(
+                    f"ENABLE_MQTT_BROKER={'true' if py_spec.enable_mqtt_broker else 'false'}"
+                )
+            if py_spec.enable_nfs_server is not None:
+                expected_svc_tokens.append(
+                    f"ENABLE_NFS_SERVER={'true' if py_spec.enable_nfs_server else 'false'}"
+                )
+            if py_spec.nfs_backend is not None:
+                expected_svc_tokens.append(f"NFS_BACKEND={py_spec.nfs_backend}")
+        py_svc = " ".join(expected_svc_tokens)
+        assert parsed[idx] == (py_norm or "", py_rvdk or "", py_owner or "", py_svc), (
             f"Mismatch for {raw!r}"
         )
 
@@ -110,6 +140,10 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
         ("brakerbox", "blackvault", "ultrarisc-dp1000", True),
         ("brakerbox", "decanic", "ultrarisc-dp1000", True),
         ("brakerbox", "inferbase", "eswin-eic7700x", True),
+        ("brakerbox", "slonik", "ultrarisc-dp1000", True),
+        ("brakerbox", "slonik", "starfive-jh7110", True),
+        ("brakerbox", "ganesha", "eswin-eic7700x", True),
+        ("brakerbox", "nfs-ganesha", "ultrarisc-dp1000", True),
         ("brakerbox", "rockdrive", "eswin-eic7700x", True),
         ("brakerbox", "rockvault", "eswin-eic7700x", True),
         ("babbagebox", "blackhole", "ultrarisc-dp1000", True),
@@ -123,17 +157,24 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
         ("blaisebox", "rockai", "eswin-eic7700x", True),
         ("devbox", "bidrive", "ultrarisc-dp1000", True),
         ("devbox", "blackdrive", "starfive-jh7110", True),
+        ("devbox", "slonik", "starfive-jh7110", True),
+        ("devbox", "ganesha", "eswin-eic7700x", True),
         ("devbox", "blackhole", "ultrarisc-dp1000", True),
         # Cross-role rejections
         ("brakerbox", "blackhole", "ultrarisc-dp1000", False),
         ("brakerbox", "hailo10h", "eswin-eic7700x", False),
         ("babbagebox", "bidrive", "ultrarisc-dp1000", False),
+        ("babbagebox", "slonik", "ultrarisc-dp1000", False),
         ("babbagebox", "hailo10h", "ultrarisc-dp1000", False),
         ("blaisebox", "blackvault", "eswin-eic7700x", False),
+        ("blaisebox", "ganesha", "eswin-eic7700x", False),
         ("blaisebox", "blackhole", "ultrarisc-dp1000", False),
         ("thingbox", "blackdrive", "starfive-jh7110", False),
+        ("thingbox", "slonik", "starfive-jh7110", False),
         # Silicon boundary rejections (ESP32-P4 lacks MMU/PCIe)
         ("devbox", "bidrive", "espressif-esp32p4", False),
+        ("devbox", "slonik", "espressif-esp32p4", False),
+        ("devbox", "ganesha", "espressif-esp32p4", False),
         ("devbox", "blackhole", "espressif-esp32p4", False),
     ],
 )
@@ -369,15 +410,40 @@ def test_forge_rvdk_script_discovery_supports_src_layout(tmp_path: Path) -> None
     assert res.stdout.splitlines() == ["FOUND", "OK_MISS"]
 
 
+def test_pure_service_editions_cli_help_and_defaults() -> None:
+    """`slonik` (pure PgSQL) and `ganesha` (pure NFS-Ganesha) surface in help & service defaults."""
+    for args in (["--help"], ["deeptune", "--help"]):
+        res = subprocess.run(
+            ["bash", str(FORGE_SH), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert res.returncode == 0, res.stderr
+        assert "slonik" in res.stdout
+        assert "ganesha" in res.stdout
+
+    slonik = EDITION_SPECS["slonik"]
+    assert slonik.enable_postgres is True
+    assert slonik.enable_mqtt_broker is False
+    assert slonik.enable_nfs_server is False
+
+    ganesha = EDITION_SPECS["ganesha"]
+    assert ganesha.enable_postgres is False
+    assert ganesha.enable_mqtt_broker is False
+    assert ganesha.enable_nfs_server is True
+    assert ganesha.nfs_backend == "ganesha"
+
+
 def test_rvdk_rejects_brakerrak_edition_tunes() -> None:
-    """Upstream RVDK rejects BrakerRak edition slugs (`blackvault`, `bidrive`)."""
+    """Upstream RVDK rejects BrakerRak edition slugs (blackvault, bidrive, slonik, ganesha)."""
     os_dt = RVDK_REPO / "src" / "os" / "deeptune.sh"
     titan_dt = RVDK_REPO / "src" / "boards" / "milkv" / "titan" / "deeptune.sh"
     if not os_dt.is_file() or not titan_dt.is_file():
         pytest.skip("Sibling riscv-data-kit checkout not present")
 
     for script in (os_dt, titan_dt):
-        for bad_tune in ("blackvault", "bidrive", "blackhole", "hailo10h"):
+        for bad_tune in ("blackvault", "bidrive", "slonik", "ganesha", "blackhole", "hailo10h"):
             res = subprocess.run(
                 ["bash", str(script), "--tune", bad_tune],
                 capture_output=True,

@@ -70,6 +70,10 @@ class EditionSpec:
     slug: str
     owner_role: str
     rvdk_tune: str
+    enable_postgres: bool | None = None
+    enable_mqtt_broker: bool | None = None
+    enable_nfs_server: bool | None = None
+    nfs_backend: str | None = None
 
 
 EDITION_SPECS: dict[str, EditionSpec] = {
@@ -78,6 +82,23 @@ EDITION_SPECS: dict[str, EditionSpec] = {
     "blackvault": EditionSpec(slug="blackvault", owner_role="brakerbox", rvdk_tune="data"),
     "decanic": EditionSpec(slug="decanic", owner_role="brakerbox", rvdk_tune="data"),
     "inferbase": EditionSpec(slug="inferbase", owner_role="brakerbox", rvdk_tune="data"),
+    "slonik": EditionSpec(
+        slug="slonik",
+        owner_role="brakerbox",
+        rvdk_tune="data",
+        enable_postgres=True,
+        enable_mqtt_broker=False,
+        enable_nfs_server=False,
+    ),
+    "ganesha": EditionSpec(
+        slug="ganesha",
+        owner_role="brakerbox",
+        rvdk_tune="data",
+        enable_postgres=False,
+        enable_mqtt_broker=False,
+        enable_nfs_server=True,
+        nfs_backend="ganesha",
+    ),
     "rockdrive": EditionSpec(slug="rockdrive", owner_role="brakerbox", rvdk_tune="data"),
     "rockvault": EditionSpec(slug="rockvault", owner_role="brakerbox", rvdk_tune="data"),
     "blackhole": EditionSpec(slug="blackhole", owner_role="babbagebox", rvdk_tune="ai:blackhole"),
@@ -99,6 +120,9 @@ EDITION_ALIASES: dict[str, str] = {
     "decanic": "decanic",
     "10gbe": "decanic",
     "inferbase": "inferbase",
+    "slonik": "slonik",
+    "ganesha": "ganesha",
+    "nfs-ganesha": "ganesha",
     "rockdrive": "rockdrive",
     "rockvault": "rockvault",
     "blackhole": "blackhole",
