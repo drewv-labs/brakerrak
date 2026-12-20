@@ -55,7 +55,7 @@ Subcommands:
   deeptune [--role <r>] [--tune <t>]  Apply role-mapped RVDK DeepTune or BrakerRak Edition (`--list` | `status`)
   storage [status|grow-psql|grow-nfs|shrink-nfs|autotune]
                                       Manage Dual-LVM elastic pool via RVDK
-  cpugov [eco|perf|status] [options]  Toggle CPU clock governor via RVDK (`eco`=powersave, `perf`=performance)
+  cpugov [eco|perf|status] [options]  Toggle CPU clock governor via RVDK (`eco`=schedutil/dynamic, `perf`=performance)
   ort [--stage <tag>] [--out-dir <d>] Capture read-only Day-0/Day-1 ORT & CTD provenance snapshot
   bench [seed|showdown|analyze]       Run PG18 io_uring torture benchmarks & PyArrow telemetry analysis
   verify [forge-options]              Run end-to-end convergence & Pass-2 idempotency harness
