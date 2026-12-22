@@ -618,6 +618,18 @@ _reset_rvdk_teardown
     assert proc.returncode == 0, proc.stderr
     assert rvdk_log.read_text(encoding="utf-8").splitlines() == ["reset"]
 
+    # When KEEP_CACHE=true, _reset_rvdk_teardown forwards --keep-pg-cache to rvdk reset
+    rvdk_log.write_text("", encoding="utf-8")
+    script_keep = f"""
+source {shlex.quote(str(RESET_DAY0_SH))}
+brak_log_init "RESET"
+KEEP_CACHE="true"
+_reset_rvdk_teardown
+"""
+    proc_keep = _run_bash(script_keep, env)
+    assert proc_keep.returncode == 0, proc_keep.stderr
+    assert rvdk_log.read_text(encoding="utf-8").splitlines() == ["reset --keep-pg-cache"]
+
 
 def test_wipe_nvme_targets_aborts_when_child_lv_mounted_even_with_findmnt_present(
     tmp_path: Path,

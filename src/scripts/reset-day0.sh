@@ -1027,13 +1027,17 @@ _reset_rvdk_teardown() {
     fi
 
     if [[ -n "$rvdk_cmd" ]]; then
-        log_brak "Delegating RVDK service & drop-in teardown to '${rvdk_cmd} reset'..."
-        if "$rvdk_cmd" reset; then
-            log_ok "Completed RVDK teardown via 'rvdk reset'"
+        local -a _rvdk_reset_args=("reset")
+        if [[ "${KEEP_CACHE:-false}" == "true" ]]; then
+            _rvdk_reset_args+=("--keep-pg-cache")
+        fi
+        log_brak "Delegating RVDK service & drop-in teardown to '${rvdk_cmd} ${_rvdk_reset_args[*]}'..."
+        if "$rvdk_cmd" "${_rvdk_reset_args[@]}"; then
+            log_ok "Completed RVDK teardown via 'rvdk ${_rvdk_reset_args[*]}'"
             return 0
         fi
         if ! _reset_legacy_compat_enabled; then
-            log_fatal "RVDK teardown failed: '${rvdk_cmd} reset' is unavailable or returned non-zero and BRAKERRAK_LEGACY_RVDK_COMPAT=false."
+            log_fatal "RVDK teardown failed: '${rvdk_cmd} ${_rvdk_reset_args[*]}' is unavailable or returned non-zero and BRAKERRAK_LEGACY_RVDK_COMPAT=false."
         fi
         log_warn "DEPRECATED: BRAKERRAK_LEGACY_RVDK_COMPAT fallback active (scheduled for removal; 'rvdk reset' delegation is canonical) — 'rvdk reset' failed or unsupported; running _reset_legacy_rvdk_compat."
     else
@@ -1513,6 +1517,9 @@ _reset_main() {
         done
     fi
 
+    rm -rf /opt/drewv-pgdg-riscv64
+    rm -f /etc/apt/sources.list.d/drewv-local-pgdg.list \
+          /var/lib/apt/lists/_opt_drewv-pgdg-riscv64*
     rm -f /etc/mosquitto/conf.d/brakerrak.conf \
           /etc/mosquitto/conf.d/99-brakerrak.conf
     rm -f /etc/exports.d/brakerrak-vaults.exports
