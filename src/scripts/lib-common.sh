@@ -1330,7 +1330,7 @@ brak_resolve_silicon() {
                 board="starfive-jh7110"; tag="vf2"; factory_user="user" ;;
             *"aibox-k3"*|*"firefly-k3"*|*"firefly k3"*|*"firefly"*k3*)
                 board="spacemit-k3"; tag="aiboxk3" ;;
-            *"jupiter 2"*|*"jupiter2"*|*"spacemit k3"*|*"spacemit-k3"*|*"spacemit"*k3*)
+            *"jupiter 2"*|*"jupiter2"*|*"jupiter-2"*|*"k3-pico"*|*"k3 pico"*|*"spacemit k3"*|*"spacemit-k3"*|*"spacemit"*k3*)
                 board="spacemit-k3"; tag="jptr2" ;;
             *"bpi-f3"*|*"banana pi f3"*|*"bananapi-f3"*)
                 board="spacemit-k1"; tag="bpif3" ;;
@@ -1389,7 +1389,7 @@ brak_resolve_silicon() {
                 board="spacemit-k1"; [[ -z "$tag" ]] && tag="jptr1" ;;
             firefly-aibox-k3|firefly/aibox-k3|aibox-k3|aiboxk3)
                 board="spacemit-k3"; [[ -z "$tag" ]] && tag="aiboxk3" ;;
-            spacemit-k3|spacemit/k3|milkv-jupiter2|milkv/jupiter2|jupiter2|jptr2)
+            spacemit-k3|spacemit/k3|spacemit-k3-pico-itx|k3-pico-itx|milkv-jupiter2|milkv-jupiter-2|milkv/jupiter2|milk-v/jupiter2|milk-v/jupiter-2|jupiter2|jupiter-2|jptr2)
                 board="spacemit-k3"; [[ -z "$tag" ]] && tag="jptr2" ;;
             ultrarisc-dp1000|ultrarisc/dp1000|milkv-titan|milkv/titan|titan|dp1000)
                 board="ultrarisc-dp1000"; [[ -z "$tag" ]] && tag="titan" ;;
@@ -1577,7 +1577,7 @@ brak_board_short_tag() {
         sifive/p550|sifive-p550|p550|eswin-eic7700x|eswin/eic7700x)             printf 'p550\n' ;;
         starfive/vf2|starfive-vf2|vf2|starfive-jh7110)                          printf 'vf2\n' ;;
         starfive/vf2-lite|starfive-vf2-lite|vf2-lite)                           printf 'vf2-lite\n' ;;
-        milkv/jupiter2|milkv-jupiter2|jupiter2|spacemit-k3)                     printf 'jupiter2\n' ;;
+        milkv/jupiter2|milk-v/jupiter2|milk-v/jupiter-2|milkv-jupiter2|milkv-jupiter-2|jupiter2|jupiter-2|jptr2|spacemit-k3|spacemit/k3|k3-pico-itx) printf 'jupiter2\n' ;;
         milkv/jupiter|milkv-jupiter|jupiter)                                    printf 'jupiter\n' ;;
         orangepi/rv2|orangepi-rv2|rv2|spacemit-k1)                              printf 'rv2\n' ;;
         tenstorrent/atlantis|tenstorrent-atlantis|atlantis)                     printf 'atlantis\n' ;;
