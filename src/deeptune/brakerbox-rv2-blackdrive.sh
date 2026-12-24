@@ -508,6 +508,7 @@ HAILO_LIBS_REMOVED="false"
 for _stale_hailo in \
     /etc/modules-load.d/rvdk-hailo.conf \
     /etc/udev/rules.d/51-hailo-udev.rules \
+    /usr/bin/hailortcli \
     /usr/local/bin/hailortcli \
     /usr/local/lib/libhailort.so* \
     /usr/local/include/hailo* \

@@ -96,6 +96,38 @@ _GANESHA_CLIENT_HDR_RE = re.compile(r"\bCLIENT\s*\{", re.IGNORECASE)
 _GANESHA_KV_RE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*;?\s*$")
 _GANESHA_INCLUDE_RE = re.compile(r'^\s*%include\s+"?([^"\s]+)"?\s*$', re.IGNORECASE)
 
+STANDARD_PATH_DIRS: tuple[str, ...] = (
+    "/usr/local/sbin",
+    "/usr/local/bin",
+    "/usr/sbin",
+    "/usr/bin",
+    "/sbin",
+    "/bin",
+)
+
+
+def build_probe_env(
+    base_env: Mapping[str, str] | None = None,
+    extra_path_dirs: Sequence[str] = STANDARD_PATH_DIRS,
+) -> dict[str, str]:
+    """Return subprocess environment with standard FHS bin dirs appended if absent.
+
+    Distros such as Debian forky/sid configure `sudo` with
+    `secure_path="/usr/sbin:/usr/bin:/sbin:/bin"`, omitting `/usr/local/bin`
+    where RVDK installs `hailortcli`, `tt-smi`, and source-built `psql`.
+    Appending missing standard directories preserves caller/test PATH precedence
+    while keeping `/usr/local/bin` tools discoverable under `sudo`.
+    """
+    env = dict(os.environ if base_env is None else base_env)
+    parts = [entry for entry in env.get("PATH", "").split(os.pathsep) if entry]
+    seen = set(parts)
+    for path_dir in extra_path_dirs:
+        if path_dir and path_dir not in seen:
+            parts.append(path_dir)
+            seen.add(path_dir)
+    env["PATH"] = os.pathsep.join(parts)
+    return env
+
 
 def read_sysfs(path: str) -> str | None:
     """Read a sysfs, procfs, or config file safely, returning None if unavailable."""
@@ -108,6 +140,9 @@ def read_sysfs(path: str) -> str | None:
 
 class LocalSystemProbe:
     """Default SystemProbe implementation reading directly from the local OS."""
+
+    def __init__(self, *, extra_path_dirs: Sequence[str] = STANDARD_PATH_DIRS) -> None:
+        self._extra_path_dirs: tuple[str, ...] = tuple(extra_path_dirs)
 
     def read_text(self, path: str) -> str | None:
         return read_sysfs(path)
@@ -138,6 +173,7 @@ class LocalSystemProbe:
                 text=True,
                 timeout=timeout,
                 check=False,
+                env=build_probe_env(extra_path_dirs=self._extra_path_dirs),
             )
             return CommandResult(
                 stdout=proc.stdout.strip(),

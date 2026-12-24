@@ -140,6 +140,13 @@ fi
 # Prefer unified stdlib-only `brakerrak_ort` package:
 #   1. `uv run --no-sync` when uv + pyproject.toml + usable .venv are present
 #   2. Stock stdlib `python3 -m brakerrak_ort` fallback for bare Day-0 Stage 0 runs before `uv`
+# Append /usr/local/{sbin,bin} if stripped by sudo secure_path (e.g. Debian forky/sid)
+# without overriding caller PATH precedence.
+for _std_local_dir in /usr/local/sbin /usr/local/bin; do
+    if [[ -d "$_std_local_dir" && ":${PATH:-}:" != *":${_std_local_dir}:"* ]]; then
+        export PATH="${PATH:+${PATH}:}${_std_local_dir}"
+    fi
+done
 if [[ -d "${BRAKERRAK_ROOT}/brakerrak_ort" ]]; then
     if command -v uv >/dev/null 2>&1 \
        && [[ -f "${BRAKERRAK_ROOT}/pyproject.toml" && -x "${BRAKERRAK_ROOT}/.venv/bin/python" ]]; then

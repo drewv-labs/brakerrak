@@ -4186,3 +4186,57 @@ def test_titan_single_drive_os_nvme_day1_ort() -> None:
     assert ded_payload["hardware_inventory"]["nvme_primary"]["backs_os_rootfs"] is False
     ded_checks = _assertions_by_id(ded_payload)
     assert ded_checks["ORT-D1_NVME_4KN"]["status"] == "FAIL"
+
+
+def test_local_system_probe_resolves_local_bin_under_stripped_sudo_secure_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ensure LocalSystemProbe finds /usr/local/bin tools when sudo omits it from secure_path."""
+    from brakerrak_ort.probes import STANDARD_PATH_DIRS, LocalSystemProbe, build_probe_env
+
+    # 1. Verify build_probe_env appends missing FHS directories without clobbering precedence
+    stripped_sudo_path = "/usr/sbin:/usr/bin:/sbin:/bin"
+    env_merged = build_probe_env({"PATH": stripped_sudo_path, "LANG": "C"})
+    merged_dirs = env_merged["PATH"].split(os.pathsep)
+    assert merged_dirs[:4] == ["/usr/sbin", "/usr/bin", "/sbin", "/bin"]
+    assert "/usr/local/bin" in merged_dirs
+    assert "/usr/local/sbin" in merged_dirs
+    assert len(merged_dirs) == len(set(merged_dirs))
+    assert env_merged["LANG"] == "C"
+
+    # Empty or missing PATH still gets full STANDARD_PATH_DIRS
+    assert build_probe_env({})["PATH"].split(os.pathsep) == list(STANDARD_PATH_DIRS)
+
+    # 2. Live subprocess seam: mock hailortcli outside stripped sudo PATH,
+    #    discoverable via appended fallback directories.
+    local_bin = tmp_path / "local_bin"
+    local_bin.mkdir()
+    hailo_cli = local_bin / "hailortcli"
+    hailo_cli.write_text(
+        "#!/bin/sh\necho 'Device Architecture: HAILO8'\nexit 0\n",
+        encoding="utf-8",
+    )
+    hailo_cli.chmod(0o755)
+
+    monkeypatch.setenv("PATH", stripped_sudo_path)
+
+    # Probe with simulated /usr/local/bin fallback finds hailortcli despite stripped PATH
+    probe = LocalSystemProbe(extra_path_dirs=(str(local_bin), *STANDARD_PATH_DIRS))
+    res = probe.run_cmd(["hailortcli", "fw-control", "identify"])
+    assert res.ok is True, f"Expected ok=True, got rc={res.returncode}, err={res.error}"
+    assert "Device Architecture: HAILO8" in res.stdout
+
+    # 3. Caller PATH precedence must be preserved over appended fallback dirs
+    override_bin = tmp_path / "override_bin"
+    override_bin.mkdir()
+    override_cli = override_bin / "hailortcli"
+    override_cli.write_text(
+        "#!/bin/sh\necho 'Device Architecture: HAILO8L-OVERRIDE'\nexit 0\n",
+        encoding="utf-8",
+    )
+    override_cli.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{override_bin}{os.pathsep}{stripped_sudo_path}")
+    override_res = probe.run_cmd(["hailortcli", "fw-control", "identify"])
+    assert override_res.ok is True
+    assert "HAILO8L-OVERRIDE" in override_res.stdout
