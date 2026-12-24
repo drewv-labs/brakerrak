@@ -1,6 +1,6 @@
 <div align="center">
 
-# BabbageBox-Titan:Blackhole
+# BabbageBox-Titan:Blackhole Edition Build Manifest
 
 *Hyper-Tuned Milk-V Titan (UltraRISC UR-DP1000) + Tenstorrent Blackhole `p150a` Pure RISC-V ML Engineering Workstation Build*
 
@@ -117,7 +117,7 @@ All seven layers below are compiled and applied idempotently (`[OK]` / `[SKIP]`)
 ### D. Cold-Boot, Golden Image & Day-1 ORT Verification
 * **Cold Reboot:** **`61 s`** boot-to-SSH, **`0` failed systemd units**, `7/7` core units active (`babbagebox-titan-hugepages`, `dev-hugepages\x2d1G.mount`, `babbagebox-titan-blackhole-tune`, `rvdk-thp-tune`, `rvdk-titan-net-tune`, `docker`, `ssh`), `57 GiB` RAM available after pinning `4 × 1 GiB` HugePages.
 * **Post-Reboot Day-1 ORT:** **`8/8 [PASS]`** (`ORT-01` 8 harts, `ORT-02` `65,570,152 kB`, `ORT-03` NVMe `16.0 GT/s ×4`, `ORT-03B` Tenstorrent `[1e52:b140]` `16.0 GT/s ×16`, `ORT-04` `eth0 UP`, `ORT-05` `41.75 °C` ASIC / `29.55 °C` NVMe, `ORT-06` `0` bus errors, `ORT-D1_TENSTORRENT_RUNTIME` `tt-smi=ok`).
-* **Sanitized Golden Appliance Image:** `drewvlabs-babbagebox-titan-blackhole-ubuntu-24.04-riscv64.img.zst` — **`1,137 MiB` (`1.11 GiB`)** `zstd -19` (`7,707 MiB` / `7.53 GiB` audited raw GPT UEFI image, `14.76%` ratio, `+1536 MiB` ext4 headroom, `[BRAKERRAK:AUDIT:OK]`, `SHA-256: 9db87b6ce156bbfe149b9ae12efcc01648840043006b0fc552b26c480e6fc0f1`), default user `braker` (UID 1000, passworded `sudo`, `docker`), hostname `babbagebox-titan`, automatic first-boot SSH host-key generation & GPT/ext4 expansion.
+* **Sanitized Golden Appliance Image:** `drewvlabs-babbagebox-titan-blackhole-ubuntu-24.04-riscv64.img.zst` — **`1,195 MiB` (`1.17 GiB`)** `zstd -19` (`7,792 MiB` / `7.61 GiB` audited raw GPT UEFI image, `15.34%` ratio, `+1536 MiB` ext4 headroom, `[BRAKERRAK:AUDIT:OK]`, `SHA-256: 7a6281ff57e5253d15172205b37ab133f5465b1039b7307ddbe06be27800877a`), pre-converged with `rvdk mods/blackhole` (`/opt/rvdk/blackhole-venv` → `/usr/local/bin/tt-smi`) and `/opt/babbagebox/ml-venv`, default user `braker` (UID 1000, passworded `sudo`, `docker`), hostname `babbagebox-titan`, automatic first-boot SSH host-key generation & GPT/ext4 expansion.
 
 ---
 
@@ -127,7 +127,7 @@ All seven layers below are compiled and applied idempotently (`[OK]` / `[SKIP]`)
 
 ### Quickstart Bootstrap (Or Flash Pre-Built Golden Image)
 ```bash
-# Option A: Flash the 1.11 GiB sanitized golden image directly to a 512e M.2 NVMe (or USB-A)
+# Option A: Flash the 1.17 GiB sanitized golden image directly to a 512e M.2 NVMe (or USB-A)
 brakerrak flash titan-blackhole nvme <disk> --from-staging --ssh-key auto
 brakerrak flash titan-blackhole usb  <disk> --from-staging --ssh-key auto
 
