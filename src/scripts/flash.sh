@@ -6,7 +6,7 @@
 #
 # Thin appliance wrapper around `rvdk flash` (zero duplicated flashing logic):
 #   • Points RVDK_BOARDS_DIR at brakerrak/src/images/*/*/media.json
-#   • Points RVDK_MIRROR_URL at BrakerRak GitHub Releases (images-v1)
+#   • Points RVDK_MIRROR_URL at BrakerRak GitHub Releases (brakerrak-v1)
 #   • Isolates download cache in RVDK_CACHE_DIR (/var/cache/brakerrak or user cache)
 #   • Supports --from-staging [<dir>] (default ~/brakerrak-releases) for local
 #     pre-release testing with automatic sidecar .sha256 verification
@@ -43,7 +43,7 @@ brak_resolve_user
 
 ENGINE_ROOT="${BRAKERRAK_ENGINE_DIR:-${_REPO_ROOT:-/usr/local/share/brakerrak/engine}}"
 IMAGES_DIR="${BRAKERRAK_IMAGES_DIR:-${ENGINE_ROOT}/src/images}"
-MIRROR_URL="${BRAKERRAK_IMAGE_MIRROR_URL:-https://github.com/drewv-labs/brakerrak/releases/download/images-v1}"
+MIRROR_URL="${BRAKERRAK_IMAGE_MIRROR_URL:-https://github.com/drewv-labs/brakerrak/releases/download/brakerrak-v1}"
 DEFAULT_STAGING_DIR="${BRAKERRAK_STAGING_DIR:-${REAL_HOME}/brakerrak-releases}"
 
 _resolve_cache_dir() {

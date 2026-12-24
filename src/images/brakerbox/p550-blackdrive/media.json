@@ -9,13 +9,13 @@
   "arch": "riscv64",
   "default_os": "ubuntu-24.04",
   "default_user": "braker",
-  "release_tag": "images-v1",
+  "release_tag": "brakerrak-v1",
   "media": {
     "usb": {
       "mode": "uboot_ext4",
       "description": "U-Boot ext4 recovery USB stick for P550 onboard eMMC flashing (es_fs write usb 0 -> mmc 0; PG18.7 io_uring + Ganesha 4.3 + PigeonCoop)",
       "image": "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img.zst",
-      "sha256": "",
+      "sha256": "12cdab778ecca874bafca3f7230b6e5ff4d0ea6193a6aa70f2e55f41693fbf2f",
       "uboot_payload": "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img",
       "fs_label": "P550_BRAKER",
       "min_size_gib": 8,

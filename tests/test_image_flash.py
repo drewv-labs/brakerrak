@@ -489,14 +489,36 @@ def test_rv2_blackdrive_media_manifest_schema() -> None:
 
 
 def test_flash_list_detects_local_staged_image(tmp_path: Path) -> None:
-    """`brakerrak flash list` reports unreleased vs staged-local status dynamically."""
+    """`brakerrak flash list` reports pinned, unreleased, and staged-local states."""
     env = os.environ.copy()
     env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
     env["BRAKERRAK_STAGING_DIR"] = str(tmp_path)
 
-    proc_unreleased = subprocess.run(
+    proc_pinned = subprocess.run(
         ["bash", str(FORGE_SH), "flash", "list"],
         env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "brakerbox/titan-bidrive" in proc_pinned.stdout
+    assert "babbagebox/titan-blackhole" in proc_pinned.stdout
+    assert "pinned" in proc_pinned.stdout
+
+    # Verify unreleased -> staged-local transition using an isolated unpinned manifest copy
+    unpinned_images = tmp_path / "images"
+    dst_dir = unpinned_images / "brakerbox" / "titan-bidrive"
+    dst_dir.mkdir(parents=True)
+    doc = json.loads(TITAN_MEDIA_JSON.read_text(encoding="utf-8"))
+    for spec in doc["media"].values():
+        spec["sha256"] = ""
+    (dst_dir / "media.json").write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+
+    env_unpinned = env.copy()
+    env_unpinned["BRAKERRAK_IMAGES_DIR"] = str(unpinned_images)
+    proc_unreleased = subprocess.run(
+        ["bash", str(FORGE_SH), "flash", "list"],
+        env=env_unpinned,
         capture_output=True,
         text=True,
         check=True,
@@ -509,7 +531,7 @@ def test_flash_list_detects_local_staged_image(tmp_path: Path) -> None:
 
     proc_staged = subprocess.run(
         ["bash", str(FORGE_SH), "flash", "list"],
-        env=env,
+        env=env_unpinned,
         capture_output=True,
         text=True,
         check=True,
@@ -569,7 +591,7 @@ def test_flash_wrapper_delegates_to_rvdk_with_staging_sha256(
 
     recorded = json.loads(log_file.read_text(encoding="utf-8"))
     assert recorded["RVDK_BOARDS_DIR"] == str(REPO_ROOT / "src" / "images")
-    assert "drewv-labs/brakerrak/releases/download/images-v1" in recorded["RVDK_MIRROR_URL"]
+    assert "drewv-labs/brakerrak/releases/download/brakerrak-v1" in recorded["RVDK_MIRROR_URL"]
     assert recorded["RVDK_CACHE_DIR"] == str(tmp_path / "cache")
     assert recorded["argv"] == [
         "flash",

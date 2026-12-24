@@ -9,13 +9,13 @@
   "arch": "riscv64",
   "default_os": "debian-13",
   "default_user": "braker",
-  "release_tag": "images-v1",
+  "release_tag": "brakerrak-v1",
   "media": {
     "sd": {
       "mode": "raw",
       "description": "BrakerBox-RV2:BlackDrive microSD OS image (Debian 13 Trixie, race-car trimmed, PG18.7 io_uring + Ganesha 6.5 + PigeonCoop, Hailo inactive)",
       "image": "drewvlabs-brakerbox-rv2-blackdrive-debian-13-riscv64.img.zst",
-      "sha256": "",
+      "sha256": "156f74c6973b2e0298ff3c5a38176d703f7c43ed846b5005f9344be303c85818",
       "root_part": "auto",
       "root_label": "rvdk_sd_root",
       "require_512b_sector": false,

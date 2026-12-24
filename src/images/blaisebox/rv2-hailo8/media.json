@@ -9,13 +9,13 @@
   "arch": "riscv64",
   "default_os": "debian-13",
   "default_user": "braker",
-  "release_tag": "images-v1",
+  "release_tag": "brakerrak-v1",
   "media": {
     "sd": {
       "mode": "raw",
       "description": "BlaiseBox-RV2:Hailo8 race-car microSD image (Debian 13 Trixie, fixed rv64gc Hailo-8 4.24.0 Gen2 x2 D0/MRRS=4096, dual-cluster L2 IRQ isolation, non-OS NVMe masked)",
       "image": "drewvlabs-blaisebox-rv2-hailo8-debian-13-riscv64.img.zst",
-      "sha256": "",
+      "sha256": "a15a9fa247007df6d2020340f8671d81b70e5aa49fe8c84156f10265edb92a50",
       "root_part": "auto",
       "root_label": "rvdk_sd_root",
       "require_512b_sector": false,
