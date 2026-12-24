@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/p550-blackdrive",
+  "tag": "p550-blackdrive",
+  "name": "BrakerBox-P550:BlackDrive (SiFive HiFive Premier P550 EIC7700X, eMMC OS + PCIe NVMe Payload)",
+  "role": "brakerbox",
+  "variant": "blackdrive",
+  "soc": "eswin/eic7700x",
+  "arch": "riscv64",
+  "default_os": "ubuntu-24.04",
+  "default_user": "braker",
+  "release_tag": "images-v1",
+  "media": {
+    "usb": {
+      "mode": "uboot_ext4",
+      "description": "U-Boot ext4 recovery USB stick for P550 onboard eMMC flashing (es_fs write usb 0 -> mmc 0; PG18.7 io_uring + Ganesha 4.3 + PigeonCoop)",
+      "image": "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img.zst",
+      "sha256": "",
+      "uboot_payload": "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img",
+      "fs_label": "P550_BRAKER",
+      "min_size_gib": 8,
+      "max_safe_gib": 256,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-P550:BlackDrive (SiFive HiFive Premier P550) Bring-Up:",
+        "   1. Install a dedicated PCIe NVMe SSD (e.g. 1TB WD_BLACK SN850X)",
+        "      in the PCIe Gen3 x4 slot (unplug USB JBOD enclosures during flash).",
+        "   2. Connect serial console (115200 8N1 on /dev/ttyUSB2), halt U-Boot",
+        "      autoboot, and flash the onboard HS400 eMMC (mmc 0):",
+        "        => usb reset",
+        "        => ls usb 0",
+        "        => es_fs write usb 0 drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img mmc 0",
+        "        => reset",
+        "   3. First boot automatically regenerates unique SSH host keys and",
+        "      expands the eMMC root ext4 partition to fill mmcblk0p3.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - SSH: ssh braker@<p550-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the PCIe NVMe (4Kn Dual-LVM + fresh PG 18.7 io_uring",
+        "      cluster + warning-free Ganesha 4.3 + unique PigeonCoop secrets):",
+        "      sudo brakerrak init-payload",
+        "   6. Validate Day-1 readiness:",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": [
+    "fusb",
+    "hdmi"
+  ]
+}

@@ -80,6 +80,10 @@ Platform-exclusive editions built on alternate BSPs or vendor OS stacks that unl
 
 - **[BlaiseBox-VF2:Hailo8](blaisebox/vf2/hailo8/build.md):** Hyper-tuned StarFive VisionFive 2 v1.3B (JH7110, 4× 2-Wide In-Order SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + Hailo-8 M.2 NPU (26 TOPS INT8, PCIe Gen2 ×1) edge AI inference node with 3-way PLIC IRQ isolation, `MRRS=4096 B` / `D0` persistence, and `2.18×–5.39×` mixed-pipeline throughput scaling ([Tuning Engineering Log](blaisebox/vf2/hailo8/tuning-process.md)).
 
+### BabbageBox:
+
+- **[BabbageBox-Titan:Blackhole](babbagebox/titan/blackhole/build.md):** Flagship RISC-V ML engineering workstation built on Milk-V Titan V1.2 (UltraRISC UR-DP1000, 8× 4-Wide OoO UR-CP100 @ 2.0 GHz, 64GB DDR4 ECC, 1TB WD_BLACK SN850X) + Tenstorrent Blackhole `p150a` (`1e52:b140`, PCIe Gen4 ×16, `120` Tensix, `32 GB` GDDR6) with `4 × 1 GiB` coherent DMA HugePages, native `riscv64` `tt-smi` / PyTorch 2.15 / ONNX Runtime 1.31 (`GOMP_SPINCOUNT=0`, opt-in `jemalloc`), `4 GiB` `/dev/shm` QEMU `x86_64` `.hef` Docker compilation, and 4-Zone Zero-Convoy contention isolation ([Tuning Engineering Log](babbagebox/titan/blackhole/tuning-process.md)).
+
 
 ---
 

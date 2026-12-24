@@ -234,6 +234,30 @@ def test_flat_edition_store_naming_and_resolution() -> None:
         f'printf "12:%s\\n" "$(brak_resolve_edition_script '
         f'{eng} brakerbox starfive-jh7110 blackdrive)"\n'
         f'printf "13:%s\\n" "$(brak_resolve_edition_script {eng} devbox vf2 blackdrive)"\n'
+        f'printf "14:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox milkv/titan blackdrive)"\n'
+        f'printf "15:%s\\n" "$(brak_resolve_edition_script {eng} brakerbox dp1000 singledrive)"\n'
+        f'printf "16:%s\\n" "$(brak_resolve_edition_script {eng} devbox titan blackdrive)"\n'
+        f'printf "17:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox starfive/vf2 hailo8l)"\n'
+        f'printf "18:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox starfive-jh7110 hailo-8l)"\n'
+        f'printf "19:%s\\n" "$(brak_resolve_edition_script {eng} devbox vf2 hailo8l)"\n'
+        f'printf "20:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox sifive/p550 blackdrive)"\n'
+        f'printf "21:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox eswin-eic7700x singledrive)"\n'
+        f'printf "22:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 blackdrive)"\n'
+        f'printf "23:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox orangepi/rv2 hailo8)"\n'
+        f'printf "24:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox spacemit-k1 hailo-8)"\n'
+        f'printf "25:%s\\n" "$(brak_resolve_edition_script {eng} devbox rv2 hailo8)"\n'
+        f'printf "26:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} babbagebox milkv/titan blackhole)"\n'
+        f'printf "27:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} babbagebox dp1000 p150a)"\n'
+        f'printf "28:%s\\n" "$(brak_resolve_edition_script {eng} devbox titan blackhole)"\n'
     )
     assert res.returncode == 0, res.stderr
     out = dict(line.split(":", 1) for line in res.stdout.splitlines() if ":" in line)
@@ -250,6 +274,21 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     assert out["11"].endswith("/src/deeptune/brakerbox-vf2-blackdrive.sh")
     assert out["12"].endswith("/src/deeptune/brakerbox-vf2-blackdrive.sh")
     assert out["13"].endswith("/src/deeptune/brakerbox-vf2-blackdrive.sh")
+    assert out["14"].endswith("/src/deeptune/brakerbox-titan-blackdrive.sh")
+    assert out["15"].endswith("/src/deeptune/brakerbox-titan-blackdrive.sh")
+    assert out["16"].endswith("/src/deeptune/brakerbox-titan-blackdrive.sh")
+    assert out["17"].endswith("/src/deeptune/blaisebox-vf2-hailo8l.sh")
+    assert out["18"].endswith("/src/deeptune/blaisebox-vf2-hailo8l.sh")
+    assert out["19"].endswith("/src/deeptune/blaisebox-vf2-hailo8l.sh")
+    assert out["20"].endswith("/src/deeptune/brakerbox-p550-blackdrive.sh")
+    assert out["21"].endswith("/src/deeptune/brakerbox-p550-blackdrive.sh")
+    assert out["22"].endswith("/src/deeptune/brakerbox-p550-blackdrive.sh")
+    assert out["23"].endswith("/src/deeptune/blaisebox-rv2-hailo8.sh")
+    assert out["24"].endswith("/src/deeptune/blaisebox-rv2-hailo8.sh")
+    assert out["25"].endswith("/src/deeptune/blaisebox-rv2-hailo8.sh")
+    assert out["26"].endswith("/src/deeptune/babbagebox-titan-blackhole.sh")
+    assert out["27"].endswith("/src/deeptune/babbagebox-titan-blackhole.sh")
+    assert out["28"].endswith("/src/deeptune/babbagebox-titan-blackhole.sh")
 
 
 def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
@@ -262,17 +301,27 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     )
     assert list_res.returncode == 0, list_res.stderr
     assert "brakerbox-titan-bidrive" in list_res.stdout
+    assert "brakerbox-titan-blackdrive" in list_res.stdout
     assert "brakerbox-titan-blackvault" in list_res.stdout
+    assert "brakerbox-p550-blackdrive" in list_res.stdout
     assert "brakerbox-rv2-blackdrive" in list_res.stdout
     assert "brakerbox-vf2-blackdrive" in list_res.stdout
     assert "blaisebox-vf2-hailo8" in list_res.stdout
+    assert "blaisebox-vf2-hailo8l" in list_res.stdout
+    assert "blaisebox-rv2-hailo8" in list_res.stdout
+    assert "babbagebox-titan-blackhole" in list_res.stdout
 
     for script_name in (
         "brakerbox-titan-bidrive.sh",
+        "brakerbox-titan-blackdrive.sh",
         "brakerbox-titan-blackvault.sh",
+        "brakerbox-p550-blackdrive.sh",
         "brakerbox-rv2-blackdrive.sh",
         "brakerbox-vf2-blackdrive.sh",
         "blaisebox-vf2-hailo8.sh",
+        "blaisebox-vf2-hailo8l.sh",
+        "blaisebox-rv2-hailo8.sh",
+        "babbagebox-titan-blackhole.sh",
     ):
         chk = subprocess.run(
             ["bash", str(DEEPTUNE_STORE / script_name), "check"],
@@ -305,14 +354,51 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert chk_h10.returncode != 0
     assert "hailo10h" in chk_h10.stderr.lower()
 
-    # Regression guard: Linux 6.12 blk-sysfs resets read_ahead_kb when add_random is written
-    vf2_src = (DEEPTUNE_STORE / "blaisebox-vf2-hailo8.sh").read_text(encoding="utf-8")
-    udev_line = next(
-        line for line in vf2_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+    # Verify Hailo-8L vs Hailo-10H vs full Hailo-8 discrimination in blaisebox-vf2-hailo8l.sh
+    chk_8l_h10 = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-vf2-hailo8l.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+        },
     )
-    assert udev_line.index('ATTR{queue/add_random}="0"') < udev_line.index(
-        'ATTR{queue/read_ahead_kb}="512"'
-    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+    assert chk_8l_h10.returncode != 0
+    assert "hailo10h" in chk_8l_h10.stderr.lower()
+
+    (pci_dir / "device").write_text("0x2864\n", encoding="utf-8")
+    chk_8l_full8 = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-vf2-hailo8l.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+            "BRAKERRAK_HAILO_ARCH": "HAILO8",
+        },
+    )
+    assert chk_8l_full8.returncode != 0
+    assert "hailo8" in chk_8l_full8.stderr.lower()
+
+    (pci_dir / "device").write_text("0x45c4\n", encoding="utf-8")
+
+    # Regression guard: Linux 6.12 blk-sysfs resets read_ahead_kb when add_random is written
+    for vf2_hailo_script in ("blaisebox-vf2-hailo8.sh", "blaisebox-vf2-hailo8l.sh"):
+        vf2_src = (DEEPTUNE_STORE / vf2_hailo_script).read_text(encoding="utf-8")
+        udev_line = next(
+            line for line in vf2_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+        )
+        assert udev_line.index('ATTR{queue/add_random}="0"') < udev_line.index(
+            'ATTR{queue/read_ahead_kb}="512"'
+        ), (
+            f"read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules "
+            f"({vf2_hailo_script})"
+        )
 
     # Verify RV2:BlackDrive board-mismatch rejection, udev ordering & systemd ordering guard
     rv2_src = (DEEPTUNE_STORE / "brakerbox-rv2-blackdrive.sh").read_text(encoding="utf-8")
@@ -370,6 +456,180 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
             f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
         ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
     assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in vf2_bd_src
+
+    # Verify Titan:BlackDrive preconditions, udev ordering, APST guard, lz4 & Ganesha Minor_Versions
+    titan_bd_src = (DEEPTUNE_STORE / "brakerbox-titan-blackdrive.sh").read_text(encoding="utf-8")
+    titan_udev = next(
+        line
+        for line in titan_bd_src.splitlines()
+        if 'ATTR{queue/read_ahead_kb}="256"' in line
+    )
+    assert titan_udev.index('ATTR{queue/add_random}="0"') < titan_udev.index(
+        'ATTR{queue/read_ahead_kb}="256"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in titan_bd_src
+    assert "wal_compression = lz4" in titan_bd_src
+    assert "Minor_Versions = 0, 1, 2;" in titan_bd_src
+
+    chk_titan_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-titan-blackdrive.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_titan_mismatch.returncode != 0
+    assert "board mismatch" in chk_titan_mismatch.stderr.lower()
+
+    # Verify P550:BlackDrive preconditions, udev ordering, single-L3 rq_affinity=1,
+    # Ganesha RPC_Ioq_ThrdMax=16, lz4, APST stdin guard & no systemd multi-user cycle
+    p550_bd_src = (DEEPTUNE_STORE / "brakerbox-p550-blackdrive.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "128"):
+        p550_udev = next(
+            line
+            for line in p550_bd_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert p550_udev.index('ATTR{queue/add_random}="0"') < p550_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_bd_src
+    assert "RPC_Ioq_ThrdMax = 16;" in p550_bd_src
+    assert "wal_compression = lz4" in p550_bd_src
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in p550_bd_src
+    assert "After=network-online.target local-fs.target\n" in p550_bd_src
+    assert "nm-online -q -t 15" in p550_bd_src
+
+    chk_p550_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-p550-blackdrive.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_mismatch.stderr.lower()
+
+    # Verify RV2:Hailo8 Hailo-10H discrimination, board mismatch, Linux 6.12 udev ordering,
+    # systemd ordering after spacemit-k1-irq-affinity, GRO=off & non-OS NVMe unbind guard
+    rv2_dt_dir = tmp_path / "rv2_dt"
+    rv2_dt_dir.mkdir()
+    (rv2_dt_dir / "model").write_text("ky x1 orangepi-rv2 board\x00", encoding="utf-8")
+    chk_rv2_h10 = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-rv2-hailo8.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(rv2_dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+        },
+    )
+    assert chk_rv2_h10.returncode != 0
+    assert "hailo10h" in chk_rv2_h10.stderr.lower()
+
+    chk_rv2_h8_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-rv2-hailo8.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+        },
+    )
+    assert chk_rv2_h8_mismatch.returncode != 0
+    assert "board mismatch" in chk_rv2_h8_mismatch.stderr.lower()
+
+    rv2_h8_src = (DEEPTUNE_STORE / "blaisebox-rv2-hailo8.sh").read_text(encoding="utf-8")
+    rv2_h8_udev = next(
+        line for line in rv2_h8_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+    )
+    assert rv2_h8_udev.index('ATTR{queue/add_random}="0"') < rv2_h8_udev.index(
+        'ATTR{queue/read_ahead_kb}="512"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+    assert expected_after in rv2_h8_src
+    assert 'ethtool -K "$NIC" gro off' in rv2_h8_src
+    assert "0x010802" in rv2_h8_src and "/driver/unbind" in rv2_h8_src
+
+    # Verify Titan:Blackhole preconditions, Wormhole/Grayskull discrimination, 1GiB HugePages,
+    # Linux 6.12 udev ordering (ra=512 LAST), APST stdin guard, GOMP_SPINCOUNT=0 & no OMP_PROC_BIND
+    titan_dt_dir = tmp_path / "titan_dt"
+    titan_dt_dir.mkdir()
+    (titan_dt_dir / "model").write_text("Milk-V Titan (UltraRISC UR-DP1000)\x00", encoding="utf-8")
+    tt_sys = tmp_path / "tt_sys"
+    tt_pci = tt_sys / "bus" / "pci" / "devices" / "0000:01:00.0"
+    tt_pci.mkdir(parents=True)
+    (tt_pci / "vendor").write_text("0x1e52\n", encoding="utf-8")
+    (tt_pci / "device").write_text("0x401e\n", encoding="utf-8")
+    chk_bh_wh = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "babbagebox-titan-blackhole.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(titan_dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tt_sys),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_bh_wh.returncode != 0
+    assert "wormhole" in chk_bh_wh.stderr.lower()
+
+    (tt_pci / "device").write_text("0xfaca\n", encoding="utf-8")
+    chk_bh_gs = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "babbagebox-titan-blackhole.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(titan_dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tt_sys),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_bh_gs.returncode != 0
+    assert "grayskull" in chk_bh_gs.stderr.lower()
+
+    chk_bh_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "babbagebox-titan-blackhole.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tt_sys),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_bh_mismatch.returncode != 0
+    assert "board mismatch" in chk_bh_mismatch.stderr.lower()
+
+    bh_src = (DEEPTUNE_STORE / "babbagebox-titan-blackhole.sh").read_text(encoding="utf-8")
+    bh_udev = next(
+        line for line in bh_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+    )
+    assert bh_udev.index('ATTR{queue/add_random}="0"') < bh_udev.index(
+        'ATTR{queue/read_ahead_kb}="512"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in bh_src
+    assert "hugepages-1048576kB" in bh_src
+    assert "export GOMP_SPINCOUNT=0" in bh_src
+    assert "export OMP_PROC_BIND=" not in bh_src
+    assert '"default-shm-size": "4G"' in bh_src
+    assert "precedence ::ffff:0:0/96  100" in bh_src
 
     # Verify BRAKERRAK_EDITION is persisted in node.env key allowlist
     lib_src = LIB_COMMON_SH.read_text(encoding="utf-8")

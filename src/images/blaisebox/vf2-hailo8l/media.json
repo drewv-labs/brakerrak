@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "board": "blaisebox/vf2-hailo8l",
+  "tag": "vf2-hailo8l",
+  "name": "BlaiseBox-VF2:Hailo8L (StarFive VisionFive 2 JH7110 + Hailo-8L M.2 NPU)",
+  "role": "blaisebox",
+  "variant": "hailo8l",
+  "soc": "starfive/jh7110",
+  "arch": "riscv64",
+  "default_os": "debian-13",
+  "default_user": "braker",
+  "release_tag": "images-v1",
+  "media": {
+    "sd": {
+      "mode": "raw",
+      "description": "BlaiseBox-VF2:Hailo8L race-car microSD image (Debian 13 trixie, Hailo-8L 4.24.0 D0/MRRS=4096, 3-way PLIC IRQ isolation)",
+      "image": "drewvlabs-blaisebox-vf2-hailo8l-debian-13-riscv64.img.zst",
+      "sha256": "",
+      "root_part": "auto",
+      "require_512b_sector": false,
+      "gpt_fixup": true,
+      "min_size_gib": 8,
+      "max_safe_gib": 512,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BlaiseBox-VF2:Hailo8L (StarFive VisionFive 2 JH7110) Bring-Up:",
+        "   1. Insert the flashed microSD card into VisionFive 2 v1.3B with a",
+        "      Hailo-8L (1e60:2864 / HAILO8L) M.2 B+M Key NPU seated on PCIe1.",
+        "   2. Connect Ethernet to eth0 (1GbE) and power on (full cold boot).",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands partition 4 (ext4) to 100% of the SD card.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - With '--ssh-key auto': ssh braker@<vf2-ip> (key-only SSH).",
+        "      - Without '--ssh-key':   ssh braker@<vf2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Validate Hailo-8L firmware & Day-1 readiness:",
+        "      hailortcli fw-control identify",
+        "      sudo brakerrak deeptune --role blaisebox --tune hailo8l --status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "   Note: VisionFive 2 with an active M.2 Hailo-8L may stall on warm",
+        "         software reboot; use a full power cycle when rebooting.",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

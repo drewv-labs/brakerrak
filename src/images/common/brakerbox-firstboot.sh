@@ -142,6 +142,48 @@ BANNER
 EOF
         chmod 0755 /etc/update-motd.d/99-blaisebox-ready
     fi
+elif [[ "$_FB_ROLE" == "babbagebox" ]]; then
+    rm -f "$MOTD_PENDING"
+    if [[ -d /etc/update-motd.d ]]; then
+        cat > /etc/update-motd.d/99-babbagebox-ready <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BabbageBox-Titan:Blackhole ML Workstation — First-Boot Ready
+   1. Change the default password if still active:
+        passwd
+   2. Verify Tenstorrent Blackhole telemetry & 4x1GiB DMA HugePages:
+        tt-smi -s
+   3. Validate Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role babbagebox --tune blackhole status
+        sudo brakerrak ort --stage day1-post-forge --role babbagebox --tune ai:blackhole
+======================================================================
+
+BANNER
+EOF
+        chmod 0755 /etc/update-motd.d/99-babbagebox-ready
+    fi
+elif grep -q '/srv/nfs_vault' /etc/ganesha/ganesha-blackdrive.conf.tmpl /etc/ganesha/ganesha-blackdrive.conf 2>/dev/null \
+    && [[ ! -f /var/lib/postgresql/18/main/PG_VERSION ]] && [[ -d /etc/update-motd.d ]]; then
+    cat > "$MOTD_PENDING" <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BrakerBox-Titan:BlackDrive — First-Boot Payload Setup Pending
+   1. Change the default password if still active:
+        passwd
+   2. Initialize local single-NVMe payload (fresh PG 18.7 cluster +
+      NFS-Ganesha 4.3 export + unique PigeonCoop DB/MQTT secrets):
+        sudo brakerrak init-payload
+   3. Verify Day-1 Operational Readiness:
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+    chmod 0755 "$MOTD_PENDING"
 elif ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
     cat > "$MOTD_PENDING" <<'EOF'
 #!/usr/bin/env bash

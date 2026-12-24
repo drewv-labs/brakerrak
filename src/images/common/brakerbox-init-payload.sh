@@ -51,6 +51,9 @@ Description:
 
 Options:
       --nvme-dev <device>     Dedicated payload NVMe block device (e.g. /dev/nvme0n1)
+      --single-drive          Initialize single-NVMe BlackDrive layout on rootfs
+                              (/var/lib/postgresql/18/main + /srv/nfs_vault; auto-detected
+                              on Titan:BlackDrive when no spare non-OS NVMe is installed)
       --subnet <CIDR>         Authorized LAN IPv4 CIDR (default: auto-detected from default NIC)
       --hostname <name>       Optional RFC-1123 hostname update
       --mesh-name <name>      PigeonCoop mesh_name (default: braker-mesh)
@@ -63,6 +66,7 @@ EOF
 }
 
 NVME_DEV=""
+SINGLE_DRIVE="false"
 LAB_SUBNET=""
 NEW_HOSTNAME=""
 MESH_NAME="braker-mesh"
@@ -111,6 +115,10 @@ while [[ $# -gt 0 ]]; do
         --mesh-name=*)
             MESH_NAME="${1#*=}"
             [[ -n "$MESH_NAME" ]] || log_fatal "Option '--mesh-name=' requires a value."
+            shift
+            ;;
+        --single-drive)
+            SINGLE_DRIVE="true"
             shift
             ;;
         --force-wipe)
@@ -197,7 +205,7 @@ _resolve_rvdk() {
 
 OS_DISK="$(_detect_os_disk)"
 
-if [[ -z "$NVME_DEV" ]]; then
+if [[ "$SINGLE_DRIVE" != "true" && -z "$NVME_DEV" ]]; then
     CANDIDATES=()
     for dev in /dev/nvme*n1; do
         [[ -b "$dev" ]] || continue
@@ -205,7 +213,11 @@ if [[ -z "$NVME_DEV" ]]; then
         CANDIDATES+=("$dev")
     done
     if (( ${#CANDIDATES[@]} == 0 )); then
-        log_fatal "No spare non-OS NVMe drive detected (OS disk: ${OS_DISK:-unknown}). Install a second NVMe or pass --nvme-dev <device>."
+        if grep -q '/srv/nfs_vault' /etc/ganesha/ganesha-blackdrive.conf.tmpl /etc/ganesha/ganesha-blackdrive.conf 2>/dev/null; then
+            SINGLE_DRIVE="true"
+        else
+            log_fatal "No spare non-OS NVMe drive detected (OS disk: ${OS_DISK:-unknown}). Install a dedicated payload NVMe or pass --nvme-dev <device>."
+        fi
     elif (( ${#CANDIDATES[@]} == 1 )); then
         NVME_DEV="${CANDIDATES[0]}"
     else
@@ -213,23 +225,28 @@ if [[ -z "$NVME_DEV" ]]; then
     fi
 fi
 
-if [[ ! -b "$NVME_DEV" ]]; then
-    log_fatal "Target payload device not found or not a block device: ${NVME_DEV}"
-fi
+if [[ "$SINGLE_DRIVE" == "true" ]]; then
+    [[ -z "$NVME_DEV" ]] || log_fatal "Cannot combine --single-drive with --nvme-dev."
+    NVME_DEV="${OS_DISK:-/dev/nvme0n1}"
+else
+    if [[ ! -b "$NVME_DEV" ]]; then
+        log_fatal "Target payload device not found or not a block device: ${NVME_DEV}"
+    fi
 
-if [[ -n "$OS_DISK" && "$NVME_DEV" == "$OS_DISK" ]]; then
-    log_fatal "Safety Interlock: refusing to format active OS boot drive (${NVME_DEV})."
-fi
+    if [[ -n "$OS_DISK" && "$NVME_DEV" == "$OS_DISK" ]]; then
+        log_fatal "Safety Interlock: refusing to format active OS boot drive (${NVME_DEV})."
+    fi
 
-# Hard-block any device backing active root/boot/swap mounts (unless already mounted at /mnt/nvme_pgdata or /mnt/nfs_vault)
-while IFS= read -r mnt_line; do
-    [[ -n "$mnt_line" ]] || continue
-    case "$mnt_line" in
-        /|/boot|/boot/efi|"[SWAP]")
-            log_fatal "Safety Interlock: ${NVME_DEV} backs critical system mount '${mnt_line}'. Aborting!"
-            ;;
-    esac
-done < <(lsblk -nrpo MOUNTPOINTS "$NVME_DEV" 2>/dev/null || lsblk -nrpo MOUNTPOINT "$NVME_DEV" 2>/dev/null || true)
+    # Hard-block any device backing active root/boot/swap mounts (unless already mounted at /mnt/nvme_pgdata or /mnt/nfs_vault)
+    while IFS= read -r mnt_line; do
+        [[ -n "$mnt_line" ]] || continue
+        case "$mnt_line" in
+            /|/boot|/boot/efi|"[SWAP]")
+                log_fatal "Safety Interlock: ${NVME_DEV} backs critical system mount '${mnt_line}'. Aborting!"
+                ;;
+        esac
+    done < <(lsblk -nrpo MOUNTPOINTS "$NVME_DEV" 2>/dev/null || lsblk -nrpo MOUNTPOINT "$NVME_DEV" 2>/dev/null || true)
+fi
 
 if [[ -z "$LAB_SUBNET" ]]; then
     LAB_SUBNET="$(_detect_lan_cidr || true)"
@@ -245,7 +262,7 @@ then
 fi
 
 RVDK_CMD="$(_resolve_rvdk)"
-if [[ -z "$RVDK_CMD" ]]; then
+if [[ "$SINGLE_DRIVE" != "true" && -z "$RVDK_CMD" ]]; then
     log_fatal "RVDK CLI not found; install RVDK first before running init-payload."
 fi
 
@@ -253,7 +270,11 @@ ACTIVE_HOSTNAME="${NEW_HOSTNAME:-$(hostname -s 2>/dev/null || echo brakerbox-tit
 
 log_brak "BrakerBox Payload Initialization Plan:"
 log_brak "  OS Boot Disk : ${OS_DISK:-unknown} (protected)"
-log_brak "  Payload NVMe : ${NVME_DEV} -> 4Kn Dual-LVM (vg_braker: 45% XFS /mnt/nvme_pgdata + 30% Btrfs /mnt/nfs_vault)"
+if [[ "$SINGLE_DRIVE" == "true" ]]; then
+    log_brak "  Storage Mode : Single-NVMe BlackDrive (/var/lib/postgresql/18/main + /srv/nfs_vault)"
+else
+    log_brak "  Payload NVMe : ${NVME_DEV} -> 4Kn Dual-LVM (vg_braker: 45% XFS /mnt/nvme_pgdata + 30% Btrfs /mnt/nfs_vault)"
+fi
 log_brak "  LAN CIDR     : ${LAB_SUBNET}"
 log_brak "  Hostname     : ${ACTIVE_HOSTNAME}"
 log_brak "  PigeonCoop   : mesh=${MESH_NAME}, node_id=${ACTIVE_HOSTNAME}, rotate_secrets=${ROTATE_SECRETS}"
@@ -265,9 +286,13 @@ fi
 
 if [[ "$SKIP_CONFIRM" != "true" ]]; then
     if [[ ! -t 0 ]]; then
-        log_fatal "Non-interactive shell detected. Pass --yes to confirm payload initialization on ${NVME_DEV}."
+        log_fatal "Non-interactive shell detected. Pass --yes to confirm payload initialization."
     fi
-    printf "\nType 'YES' to initialize %s as BrakerBox 4Kn Dual-LVM payload storage: " "$NVME_DEV"
+    if [[ "$SINGLE_DRIVE" == "true" ]]; then
+        printf "\nType 'YES' to initialize local single-NVMe BlackDrive PG18 + NFS-Ganesha + PigeonCoop services: "
+    else
+        printf "\nType 'YES' to initialize %s as BrakerBox 4Kn Dual-LVM payload storage: " "$NVME_DEV"
+    fi
     read -r _reply
     [[ "$_reply" == "YES" ]] || log_fatal "Aborted by operator."
 fi
@@ -321,8 +346,12 @@ PY
     log_ok "Updated ${NODE_ENV_FILE}"
 fi
 
-# 3. Provision 4Kn Dual-LVM via RVDK (idempotent if already mounted)
-if mountpoint -q /mnt/nvme_pgdata 2>/dev/null && mountpoint -q /mnt/nfs_vault 2>/dev/null && [[ "$FORCE_WIPE" != "true" ]]; then
+# 3. Provision 4Kn Dual-LVM via RVDK (dual-drive) or validate single-NVMe paths
+if [[ "$SINGLE_DRIVE" == "true" ]]; then
+    install -d -m 0750 -o postgres -g postgres /var/lib/postgresql /var/lib/postgresql/18
+    install -d -m 0775 /srv/nfs_vault
+    log_ok "Prepared single-NVMe BlackDrive payload directories (/var/lib/postgresql/18/main + /srv/nfs_vault)"
+elif mountpoint -q /mnt/nvme_pgdata 2>/dev/null && mountpoint -q /mnt/nfs_vault 2>/dev/null && [[ "$FORCE_WIPE" != "true" ]]; then
     log_skip "Dual-LVM payload mounts (/mnt/nvme_pgdata + /mnt/nfs_vault) already active."
 else
     NVME_ARGS=(
@@ -347,13 +376,17 @@ else
 fi
 
 # 4. Initialize fresh PostgreSQL 18 cluster (unique system_identifier)
-PG_DATA_DIR="/mnt/nvme_pgdata/postgresql/18/main"
+if [[ "$SINGLE_DRIVE" == "true" ]]; then
+    PG_DATA_DIR="/var/lib/postgresql/18/main"
+else
+    PG_DATA_DIR="/mnt/nvme_pgdata/postgresql/18/main"
+fi
 if [[ -f "${PG_DATA_DIR}/PG_VERSION" ]]; then
     log_skip "PostgreSQL 18 cluster already initialized at ${PG_DATA_DIR}."
 else
-    install -d -m 0750 -o postgres -g postgres /mnt/nvme_pgdata/postgresql /mnt/nvme_pgdata/postgresql/18
+    install -d -m 0750 -o postgres -g postgres "$(dirname "$PG_DATA_DIR")"
     if command -v pg_dropcluster >/dev/null 2>&1 && [[ -d /etc/postgresql/18/main ]]; then
-        # Preserve BiDrive drop-in tuning files across fresh cluster creation
+        # Preserve BlackDrive/BiDrive drop-in tuning files across fresh cluster creation
         _pg_conf_bak="$(mktemp -d /tmp/brak-pgconf.XXXXXX)"
         if [[ -d /etc/postgresql/18/main/conf.d ]]; then
             cp -a /etc/postgresql/18/main/conf.d/. "${_pg_conf_bak}/" 2>/dev/null || true
@@ -384,17 +417,32 @@ systemctl enable --now postgresql@18-main postgresql.service
 log_ok "Started postgresql@18-main & postgresql.service"
 
 # 5. Configure NFS-Ganesha LAN export & start
-GANESHA_CONF="/etc/ganesha/ganesha.conf"
-if [[ -f "${GANESHA_CONF}.tmpl" && ! -f "$GANESHA_CONF" ]]; then
-    sed "s|__BRAKERRAK_LAN_CIDR__|${LAB_SUBNET}|g" "${GANESHA_CONF}.tmpl" > "$GANESHA_CONF"
-    chmod 0644 "$GANESHA_CONF"
-elif [[ -f "$GANESHA_CONF" ]]; then
-    sed -i -E "s|(Clients[[:space:]]*=[[:space:]]*)[^;]+;|\1${LAB_SUBNET};|" "$GANESHA_CONF"
+if [[ "$SINGLE_DRIVE" == "true" && ( -f /etc/ganesha/ganesha-blackdrive.conf.tmpl || -f /etc/ganesha/ganesha-blackdrive.conf ) ]]; then
+    GANESHA_CONF="/etc/ganesha/ganesha-blackdrive.conf"
+    GANESHA_EXPORT_DIR="/srv/nfs_vault"
+elif [[ -f /etc/ganesha/ganesha-blackdrive.conf.tmpl || -f /etc/ganesha/ganesha-blackdrive.conf ]]; then
+    GANESHA_CONF="/etc/ganesha/ganesha-blackdrive.conf"
+    GANESHA_EXPORT_DIR="/mnt/nfs_vault"
+else
+    GANESHA_CONF="/etc/ganesha/ganesha.conf"
+    GANESHA_EXPORT_DIR="/mnt/nfs_vault"
 fi
+GANESHA_CLIENTS="$LAB_SUBNET"
+if [[ "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
+    GANESHA_CLIENTS="${LAB_SUBNET}, 127.0.0.1"
+fi
+for _gc in "$GANESHA_CONF" /etc/ganesha/ganesha.conf; do
+    if [[ -f "${_gc}.tmpl" ]]; then
+        sed "s|__BRAKERRAK_LAN_CIDR__|${GANESHA_CLIENTS}|g" "${_gc}.tmpl" > "$_gc"
+        chmod 0644 "$_gc"
+    elif [[ -f "$_gc" && "$_gc" == "$GANESHA_CONF" ]]; then
+        sed -i -E "s|(Clients[[:space:]]*=[[:space:]]*)[^;]+;|\1${GANESHA_CLIENTS};|" "$_gc"
+    fi
+done
 if systemctl list-unit-files nfs-ganesha.service >/dev/null 2>&1; then
-    install -d -m 0775 /mnt/nfs_vault
+    install -d -m 0775 "$GANESHA_EXPORT_DIR"
     systemctl enable --now nfs-ganesha.service
-    log_ok "Started nfs-ganesha.service (Clients=${LAB_SUBNET})"
+    log_ok "Started nfs-ganesha.service (${GANESHA_CONF}, Clients=${GANESHA_CLIENTS})"
 fi
 
 # 6. Provision fresh cryptographic PigeonCoop credentials & schema
@@ -530,6 +578,12 @@ EOF
     fi
 
     if systemctl list-unit-files pigeoncoop.service >/dev/null 2>&1; then
+        # Prevent TCP :1883 collision with standalone mosquitto when embedded PigeonCoop broker binds :1883
+        if [[ -f "$COOP_CONF" ]] && grep -qE '^\s*listen\s*=\s*"[^"]*:1883"' "$COOP_CONF" 2>/dev/null; then
+            if systemctl is-active --quiet mosquitto.service 2>/dev/null || systemctl is-enabled --quiet mosquitto.service 2>/dev/null; then
+                systemctl disable --now mosquitto.service 2>/dev/null || true
+            fi
+        fi
         systemctl enable --now pigeoncoop.service
         systemctl restart pigeoncoop.service 2>/dev/null || true
         log_ok "Started pigeoncoop.service"

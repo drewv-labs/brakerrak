@@ -83,11 +83,26 @@ _normalize_build_slug() {
         titan-bidrive|brakerbox-titan-bidrive|titan:bidrive|brakerbox-titan:bidrive|bidrive-titan|brakerbox/titan-bidrive)
             printf 'brakerbox/titan-bidrive\n'
             ;;
+        titan-blackdrive|brakerbox-titan-blackdrive|titan:blackdrive|brakerbox-titan:blackdrive|blackdrive-titan|brakerbox/titan-blackdrive)
+            printf 'brakerbox/titan-blackdrive\n'
+            ;;
+        p550-blackdrive|brakerbox-p550-blackdrive|p550:blackdrive|brakerbox-p550:blackdrive|blackdrive-p550|brakerbox/p550-blackdrive)
+            printf 'brakerbox/p550-blackdrive\n'
+            ;;
         rv2-blackdrive|brakerbox-rv2-blackdrive|rv2:blackdrive|brakerbox-rv2:blackdrive|blackdrive-rv2|brakerbox/rv2-blackdrive)
             printf 'brakerbox/rv2-blackdrive\n'
             ;;
         vf2-hailo8|blaisebox-vf2-hailo8|vf2:hailo8|blaisebox-vf2:hailo8|hailo8-vf2|blaisebox/vf2-hailo8)
             printf 'blaisebox/vf2-hailo8\n'
+            ;;
+        vf2-hailo8l|blaisebox-vf2-hailo8l|vf2:hailo8l|blaisebox-vf2:hailo8l|hailo8l-vf2|blaisebox/vf2-hailo8l)
+            printf 'blaisebox/vf2-hailo8l\n'
+            ;;
+        rv2-hailo8|blaisebox-rv2-hailo8|rv2:hailo8|blaisebox-rv2:hailo8|hailo8-rv2|blaisebox/rv2-hailo8)
+            printf 'blaisebox/rv2-hailo8\n'
+            ;;
+        titan-blackhole|babbagebox-titan-blackhole|titan:blackhole|babbagebox-titan:blackhole|blackhole-titan|titan-p150a|babbagebox/titan-blackhole)
+            printf 'babbagebox/titan-blackhole\n'
             ;;
         *)
             printf '%s\n' "$raw"

@@ -2013,6 +2013,17 @@ fi
 
 TARGET_HOSTNAME="${CLI_HOSTNAME:-${TARGET_HOSTNAME:-${NODE_ROLE}-${TARGET_TAG}}}"
 TARGET_ARCH="${TARGET_ARCH:-riscv64}"
+if [[ -z "${CLI_MEDIA:-}" && -z "${STORAGE_MEDIA:-}" ]]; then
+    if [[ "${NODE_ROLE:-}" == "blaisebox" && "${ENABLE_POSTGRES:-false}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" ]]; then
+        case "${BRAKERRAK_EDITION:-}" in
+            hailo8|hailo8l)
+                if [[ "$(findmnt -no SOURCE / 2>/dev/null || true)" == /dev/mmcblk* ]]; then
+                    STORAGE_MEDIA="sd"
+                fi
+                ;;
+        esac
+    fi
+fi
 STORAGE_MEDIA="${CLI_MEDIA:-${STORAGE_MEDIA:-nvme}}"
 ADMIN_USER="${CLI_USER:-${ADMIN_USER:-$REAL_USER}}"
 LAB_SUBNET="${CLI_SUBNET:-${LAB_SUBNET-10.0.0.0/24}}"

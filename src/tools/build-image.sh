@@ -443,7 +443,7 @@ os.chmod(shadow_p, 0o640)
 
 supp_groups = {
     "adm", "dialout", "cdrom", "floppy", "sudo", "audio",
-    "dip", "video", "plugdev", "render", "netdev",
+    "dip", "video", "plugdev", "render", "netdev", "docker",
 }
 new_group: list[str] = []
 for line in group_p.read_text(encoding="utf-8").splitlines():
@@ -680,26 +680,37 @@ p.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
     fi
 
-    if [[ -f "${root_dir}/etc/ganesha/ganesha.conf" ]]; then
-        python3 - "${root_dir}/etc/ganesha/ganesha.conf" <<'PY'
+    local _gconf=""
+    for _gconf in "${root_dir}"/etc/ganesha/ganesha*.conf; do
+        [[ -f "$_gconf" ]] || continue
+        python3 - "$_gconf" <<'PY'
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1])
 raw = p.read_text(encoding="utf-8")
-tmpl = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\1__BRAKERRAK_LAN_CIDR__;", raw)
-safe = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\1127.0.0.1;", raw)
+tmpl = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\g<1>__BRAKERRAK_LAN_CIDR__;", raw)
+safe = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\g<1>127.0.0.1;", raw)
 p.with_suffix(".conf.tmpl").write_text(tmpl, encoding="utf-8")
 p.write_text(safe, encoding="utf-8")
 PY
-    fi
+    done
 
     # 5. Scrub PigeonCoop live secrets, leave tuned template
     if [[ -d "${root_dir}/etc/pigeoncoop" ]]; then
         rm -f "${root_dir}/etc/pigeoncoop/pigeoncoop.toml" "${root_dir}/etc/pigeoncoop/.bench_secrets"
         local _coop_tags='["coop", "databroker", "riscv64", "bidrive"]'
         local _coop_max_conns="32"
+        local _coop_min_conns="4"
         if [[ "$IMAGE_NAME" == *rv2* ]]; then
             _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "spacemit-k1"]'
             _coop_max_conns="24"
+        elif [[ "$IMAGE_NAME" == *titan*blackdrive* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "ultrarisc-dp1000"]'
+            _coop_max_conns="32"
+            _coop_min_conns="8"
+        elif [[ "$IMAGE_NAME" == *p550*blackdrive* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "eswin-eic7700x"]'
+            _coop_max_conns="24"
+            _coop_min_conns="6"
         elif [[ "$IMAGE_NAME" == *blackdrive* ]]; then
             _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64"]'
         fi
@@ -723,7 +734,7 @@ edge_password = "__MQTT_EDGE_PASSWORD__"
 [database]
 url       = "postgres://ctd_ingestor:__INGEST_PASSWORD__@127.0.0.1:5432/pigeons_ctd"
 max_conns = ${_coop_max_conns}
-min_conns = 4
+min_conns = ${_coop_min_conns}
 
 [ingest]
 queue_size     = 131072
@@ -769,7 +780,23 @@ PY
         "${root_dir}/etc/systemd/system/multi-user.target.wants/postgresql@18-main.service" \
         "${root_dir}/etc/systemd/system/postgresql.service.wants/postgresql@18-main.service" \
         "${root_dir}/etc/systemd/system/multi-user.target.wants/nfs-ganesha.service" \
-        "${root_dir}/etc/systemd/system/multi-user.target.wants/pigeoncoop.service"
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/pigeoncoop.service" \
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/mosquitto.service"
+
+    # 7b. Scrub live local PostgreSQL cluster state & NFS vault payload data (single-NVMe BlackDrive)
+    # Forces `sudo brakerrak init-payload` to mint a fresh cluster with unique system_identifier & role hashes
+    local _pg_main=""
+    for _pg_main in "${root_dir}"/var/lib/postgresql/*/main; do
+        [[ -d "$_pg_main" ]] || continue
+        rm -rf "${_pg_main:?}"/* "${_pg_main:?}"/.[!.]* "${_pg_main:?}"/..?* 2>/dev/null || true
+    done
+    if [[ -d "${root_dir}/srv/nfs_vault" ]]; then
+        rm -rf "${root_dir}/srv/nfs_vault"/* "${root_dir}/srv/nfs_vault"/.[!.]* "${root_dir}/srv/nfs_vault"/..?* 2>/dev/null || true
+        if [[ $EUID -eq 0 ]]; then
+            chown 0:0 "${root_dir}/srv/nfs_vault" 2>/dev/null || true
+        fi
+        chmod 0775 "${root_dir}/srv/nfs_vault" 2>/dev/null || true
+    fi
 
     # 8. Install & enable brakerbox-firstboot.service (re-runs once on first boot)
     if [[ -f "$FIRSTBOOT_SH" && -f "$FIRSTBOOT_SVC" ]]; then
@@ -962,10 +989,20 @@ if pg_hba.is_file():
         if rfc_re.match(ln):
             errors.append(f"LAN CIDR left in pg_hba.conf: {ln.strip()}")
 
-ganesha = root / "etc" / "ganesha" / "ganesha.conf"
-if ganesha.is_file():
-    if re.search(r"Clients\s*=\s*(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)", ganesha.read_text(encoding="utf-8")):
-        errors.append("LAN CIDR left in /etc/ganesha/ganesha.conf")
+ganesha_dir = root / "etc" / "ganesha"
+if ganesha_dir.is_dir():
+    for ganesha in sorted(ganesha_dir.glob("ganesha*.conf")):
+        if not ganesha.is_file():
+            continue
+        if re.search(r"Clients\s*=\s*[^;]*(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.)", ganesha.read_text(encoding="utf-8")):
+            errors.append(f"LAN CIDR left in /etc/ganesha/{ganesha.name}")
+
+pg_var_dir = root / "var" / "lib" / "postgresql"
+if pg_var_dir.is_dir():
+    for pg_ver in sorted(pg_var_dir.glob("*/main/PG_VERSION")):
+        if pg_ver.is_file():
+            rel_pg = pg_ver.relative_to(root).as_posix()
+            errors.append(f"Live PostgreSQL cluster data left in golden image: /{rel_pg}")
 
 resolv = root / "etc" / "resolv.conf"
 if resolv.is_file() and not resolv.is_symlink():
@@ -978,7 +1015,7 @@ if not (root / "usr" / "local" / "sbin" / "brakerbox-firstboot.sh").is_file():
     errors.append("Missing /usr/local/sbin/brakerbox-firstboot.sh")
 if not (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / "brakerbox-firstboot.service").is_symlink():
     errors.append("brakerbox-firstboot.service not enabled in multi-user.target.wants")
-for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.service"):
+for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.service", "mosquitto.service"):
     if (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / svc).exists():
         errors.append(f"Payload service should be disabled in golden image: {svc}")
 
@@ -1301,6 +1338,18 @@ if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
 
     SRC_PTTYPE="$(_detect_pttype "$CAP_DISK")"
     USED_MIB="$(df -Pm "$SRC_TREE" | awk 'NR==2 {print $3}')"
+    if [[ "$LIVE_ROOT" == "true" ]]; then
+        # Live PostgreSQL cluster data (e.g. 8-12 GiB pg_wal on single-NVMe BlackDrive) is excluded during rsync
+        _pg_excl_mib=0
+        for _pg_dir in /var/lib/postgresql/*/main; do
+            [[ -d "$_pg_dir" ]] || continue
+            _d_mib="$(du -sm "$_pg_dir" 2>/dev/null | awk '{print $1}' || echo 0)"
+            _pg_excl_mib=$(( _pg_excl_mib + ${_d_mib:-0} ))
+        done
+        if (( _pg_excl_mib > 0 && USED_MIB > _pg_excl_mib + 512 )); then
+            USED_MIB=$(( USED_MIB - _pg_excl_mib ))
+        fi
+    fi
     ROOT_UUID="$(blkid -s UUID -o value "$SRC_ROOT_PART")"
     ROOT_LABEL="$(blkid -s LABEL -o value "$SRC_ROOT_PART" || true)"
     ROOT_PARTNUM="$(_block_partnum "$SRC_ROOT_PART")"
@@ -1354,22 +1403,30 @@ if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
     log_brak "Syncing rootfs files from ${SRC_ROOT_PART} -> ${DST_ROOT_PART}..."
     if [[ "$LIVE_ROOT" == "true" ]]; then
         sync
-        rsync -aHAXx --numeric-ids \
-            --exclude='/lost+found' \
-            --exclude='/dev/*' \
-            --exclude='/proc/*' \
-            --exclude='/sys/*' \
-            --exclude='/run/*' \
-            --exclude='/tmp/*' \
-            --exclude='/var/tmp/*' \
-            --exclude='/mnt/*' \
-            --exclude='/media/*' \
-            --exclude='/boot/*' \
-            --exclude='/var/log/journal/*' \
-            --exclude="${WORK_IMG}" \
-            --exclude="${OUT_DIR}/*" \
-            / "${DST_MNT}/"
-        mkdir -p "${DST_MNT}"/{dev,proc,sys,run,tmp,var/tmp,mnt,media,boot}
+        LIVE_EXCLUDES=(
+            --exclude='/lost+found'
+            --exclude='/dev/*'
+            --exclude='/proc/*'
+            --exclude='/sys/*'
+            --exclude='/run/*'
+            --exclude='/tmp/*'
+            --exclude='/var/tmp/*'
+            --exclude='/mnt/*'
+            --exclude='/media/*'
+            --exclude='/boot/efi/*'
+            --exclude='/var/log/journal/*'
+            --exclude='/var/lib/postgresql/*/main/*'
+            --exclude='/srv/nfs_vault/*'
+            --exclude="${WORK_IMG}"
+            --exclude="${OUT_DIR}/*"
+        )
+        # Only exclude /boot/* when /boot is a separate mounted partition; on UEFI/GPT
+        # layouts (e.g. Milk-V Titan), /boot lives on / and only /boot/efi is mounted.
+        if mountpoint -q /boot 2>/dev/null; then
+            LIVE_EXCLUDES+=(--exclude='/boot/*')
+        fi
+        rsync -aHAXx --numeric-ids "${LIVE_EXCLUDES[@]}" / "${DST_MNT}/"
+        mkdir -p "${DST_MNT}"/{dev,proc,sys,run,tmp,var/tmp,mnt,media,boot,boot/efi}
         chmod 1777 "${DST_MNT}/tmp" "${DST_MNT}/var/tmp"
     else
         rsync -aHAX --numeric-ids --exclude='/lost+found' "${SRC_MNT}/" "${DST_MNT}/"
@@ -1520,6 +1577,28 @@ if [[ "$IMAGE_NAME" == *rv2-blackdrive* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash rv2-blackdrive sd <disk> --from-staging --ssh-key auto\n"
     printf "\nOnce validated, pin in src/images/brakerbox/rv2-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *p550-blackdrive* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash p550-blackdrive usb <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/p550-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *titan-blackhole* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash titan-blackhole nvme <disk> --from-staging --ssh-key auto\n"
+    printf "  brakerrak flash titan-blackhole usb  <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/babbagebox/titan-blackhole/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *titan-blackdrive* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash titan-blackdrive nvme <disk> --from-staging --ssh-key auto\n"
+    printf "  brakerrak flash titan-blackdrive usb  <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/titan-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *vf2-hailo8l* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash vf2-hailo8l sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/blaisebox/vf2-hailo8l/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *vf2-hailo8* ]]; then
     printf "\nLocal test-flash command:\n"

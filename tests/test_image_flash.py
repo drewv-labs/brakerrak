@@ -17,8 +17,23 @@ FLASH_SH = REPO_ROOT / "src" / "scripts" / "flash.sh"
 BUILD_IMAGE_SH = REPO_ROOT / "src" / "tools" / "build-image.sh"
 INIT_PAYLOAD_SH = REPO_ROOT / "src" / "images" / "common" / "brakerbox-init-payload.sh"
 TITAN_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "titan-bidrive" / "media.json"
+TITAN_BLACKDRIVE_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "titan-blackdrive" / "media.json"
+)
+P550_BLACKDRIVE_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "p550-blackdrive" / "media.json"
+)
 VF2_HAILO8_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "blaisebox" / "vf2-hailo8" / "media.json"
+)
+VF2_HAILO8L_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "blaisebox" / "vf2-hailo8l" / "media.json"
+)
+RV2_HAILO8_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "blaisebox" / "rv2-hailo8" / "media.json"
+)
+TITAN_BLACKHOLE_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "babbagebox" / "titan-blackhole" / "media.json"
 )
 RV2_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "rv2-blackdrive" / "media.json"
 
@@ -265,6 +280,190 @@ def test_vf2_hailo8_media_manifest_schema_and_flash_alias(tmp_path: Path) -> Non
     assert "Resolved staged image" in proc.stdout
     recorded = json.loads(log_file.read_text(encoding="utf-8"))
     assert recorded["argv"][:4] == ["flash", "blaisebox/vf2-hailo8", "sd", "/dev/disk9"]
+
+
+def test_vf2_hailo8l_media_manifest_schema_and_flash_alias(tmp_path: Path) -> None:
+    """Validate BlaiseBox-VF2:Hailo8L manifest schema and `brakerrak flash` alias resolution."""
+    data = json.loads(VF2_HAILO8L_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "blaisebox/vf2-hailo8l"
+    assert data["tag"] == "vf2-hailo8l"
+    assert data["role"] == "blaisebox"
+    assert data["variant"] == "hailo8l"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"sd"}
+
+    spec = data["media"]["sd"]
+    assert spec["mode"] == "raw"
+    assert spec["gpt_fixup"] is True
+    assert spec["image"] == "drewvlabs-blaisebox-vf2-hailo8l-debian-13-riscv64.img.zst"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "hailortcli" in notes
+    assert "hailo8l" in notes
+
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / spec["image"]
+    payload = b"blaisebox-vf2-hailo8l-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            "vf2-hailo8l",
+            "sd",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "blaisebox/vf2-hailo8l", "sd", "/dev/disk9"]
+
+
+def test_rv2_hailo8_media_manifest_schema_and_flash_alias(tmp_path: Path) -> None:
+    """Validate BlaiseBox-RV2:Hailo8 manifest schema and `brakerrak flash` alias resolution."""
+    data = json.loads(RV2_HAILO8_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "blaisebox/rv2-hailo8"
+    assert data["tag"] == "rv2-hailo8"
+    assert data["role"] == "blaisebox"
+    assert data["variant"] == "hailo8"
+    assert data["soc"] == "spacemit/k1"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"sd"}
+
+    spec = data["media"]["sd"]
+    assert spec["mode"] == "raw"
+    assert spec["gpt_fixup"] is False
+    assert spec["require_512b_sector"] is False
+    assert spec["root_label"] == "rvdk_sd_root"
+    assert spec["image"] == "drewvlabs-blaisebox-rv2-hailo8-debian-13-riscv64.img.zst"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "hailortcli" in notes
+
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / spec["image"]
+    payload = b"blaisebox-rv2-hailo8-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = {
+        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+        "RVDK_BIN": str(fake_rvdk),
+        "BRAKERRAK_ENGINE_DIR": str(REPO_ROOT),
+    }
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            "rv2-hailo8",
+            "sd",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "blaisebox/rv2-hailo8", "sd", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_titan_blackhole_media_manifest_schema_and_flash_alias(tmp_path: Path) -> None:
+    """Validate BabbageBox-Titan:Blackhole manifest schema and `brakerrak flash` alias."""
+    data = json.loads(TITAN_BLACKHOLE_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "babbagebox/titan-blackhole"
+    assert data["tag"] == "titan-blackhole"
+    assert data["role"] == "babbagebox"
+    assert data["variant"] == "blackhole"
+    assert data["soc"] == "ultrarisc/dp1000"
+    assert data["default_os"] == "ubuntu-24.04"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"nvme", "usb"}
+
+    for medium in ("nvme", "usb"):
+        spec = data["media"][medium]
+        assert spec["mode"] == "raw"
+        assert spec["require_512b_sector"] is True
+        assert spec["gpt_fixup"] is True
+        assert spec["image"] == "drewvlabs-babbagebox-titan-blackhole-ubuntu-24.04-riscv64.img.zst"
+        notes = "\n".join(spec["post_flash_notes"])
+        assert "braker" in notes
+        assert "raktime!" in notes
+        assert "tt-smi" in notes
+
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / data["media"]["nvme"]["image"]
+    payload = b"babbagebox-titan-blackhole-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = {
+        "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
+        "RVDK_BIN": str(fake_rvdk),
+        "BRAKERRAK_ENGINE_DIR": str(REPO_ROOT),
+    }
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            "titan-blackhole",
+            "nvme",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "babbagebox/titan-blackhole", "nvme", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
 
 
 def test_rv2_blackdrive_media_manifest_schema() -> None:
@@ -621,3 +820,265 @@ def test_flash_wrapper_resolves_rv2_blackdrive_staging(tmp_path: Path, alias: st
     recorded = json.loads(log_file.read_text(encoding="utf-8"))
     assert recorded["argv"][:4] == ["flash", "brakerbox/rv2-blackdrive", "sd", "/dev/disk9"]
     assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_titan_blackdrive_media_manifest_schema() -> None:
+    """Validate Titan:BlackDrive single-NVMe manifest schema matches RVDK flasher expectations."""
+    data = json.loads(TITAN_BLACKDRIVE_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/titan-blackdrive"
+    assert data["tag"] == "titan-blackdrive"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "blackdrive"
+    assert data["default_os"] == "ubuntu-24.04"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"nvme", "usb"}
+
+    for medium in ("nvme", "usb"):
+        spec = data["media"][medium]
+        assert spec["mode"] == "raw"
+        assert spec["require_512b_sector"] is True
+        assert spec["gpt_fixup"] is True
+        assert spec["image"] == "drewvlabs-brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img.zst"
+        notes = "\n".join(spec["post_flash_notes"])
+        assert "braker" in notes
+        assert "raktime!" in notes
+        assert "init-payload" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "titan-blackdrive",
+        "brakerbox-titan-blackdrive",
+        "titan:blackdrive",
+        "brakerbox/titan-blackdrive",
+    ],
+)
+def test_flash_wrapper_resolves_titan_blackdrive_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves Titan:BlackDrive aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img.zst"
+    payload = b"brakerbox-titan-blackdrive-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "nvme",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/titan-blackdrive", "nvme", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_titan_blackdrive_scrubs_ganesha_and_pgdata(tmp_path: Path) -> None:
+    """Titan:BlackDrive sysprep preserves tuning and scrubs ganesha-blackdrive & live PGDATA."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    (root / "etc/ganesha/ganesha-blackdrive.conf").write_text(
+        'EXPORT {\n  Path = "/srv/nfs_vault";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n",
+        encoding="utf-8",
+    )
+    pg_main = root / "var/lib/postgresql/18/main"
+    pg_main.mkdir(parents=True, exist_ok=True)
+    (pg_main / "PG_VERSION").write_text("18\n", encoding="utf-8")
+    nfs_vault = root / "srv/nfs_vault"
+    nfs_vault.mkdir(parents=True, exist_ok=True)
+    (nfs_vault / "bench_temp.bin").write_bytes(b"temp")
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-titan-blackdrive-ubuntu-24.04-riscv64.img",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+
+    # BlackDrive drop-ins preserved (NOT renamed to bidrive)
+    assert (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-titan-blackdrive.conf").is_file()
+    assert (root / "etc/sysctl.d/96-brakerbox-titan-blackdrive.conf").is_file()
+
+    # ganesha-blackdrive.conf scrubbed + template created
+    gbd_txt = (root / "etc/ganesha/ganesha-blackdrive.conf").read_text(encoding="utf-8")
+    assert "10.99.88." not in gbd_txt
+    assert "Clients = 127.0.0.1;" in gbd_txt
+    gbd_tmpl = (root / "etc/ganesha/ganesha-blackdrive.conf.tmpl").read_text(encoding="utf-8")
+    assert "Clients = __BRAKERRAK_LAN_CIDR__;" in gbd_tmpl
+
+    # Live PGDATA and /srv/nfs_vault residue wiped
+    assert not (pg_main / "PG_VERSION").exists()
+    assert not (nfs_vault / "bench_temp.bin").exists()
+
+    # PigeonCoop template reflects Titan:BlackDrive metadata
+    tmpl_txt = (root / "etc/pigeoncoop/pigeoncoop.toml.tmpl").read_text(encoding="utf-8")
+    assert "ultrarisc-dp1000" in tmpl_txt
+    assert "min_conns = 8" in tmpl_txt
+
+    # Re-introducing PG_VERSION or LAN CIDR in ganesha-blackdrive.conf must fail audit closed
+    (pg_main / "PG_VERSION").write_text("18\n", encoding="utf-8")
+    (root / "etc/ganesha/ganesha-blackdrive.conf").write_text(
+        "CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n", encoding="utf-8"
+    )
+    failed = subprocess.run(
+        ["bash", str(BUILD_IMAGE_SH), "--audit-only", str(root)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode != 0
+    assert "ganesha-blackdrive.conf" in failed.stderr
+    assert "PG_VERSION" in failed.stderr
+
+
+def test_p550_blackdrive_media_manifest_schema() -> None:
+    """Validate P550:BlackDrive manifest schema matches RVDK uboot_ext4 recovery USB contract."""
+    data = json.loads(P550_BLACKDRIVE_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/p550-blackdrive"
+    assert data["tag"] == "p550-blackdrive"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "blackdrive"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "ubuntu-24.04"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["image"] == "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "es_fs write usb 0" in notes
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-blackdrive",
+        "brakerbox-p550-blackdrive",
+        "p550:blackdrive",
+        "brakerbox/p550-blackdrive",
+    ],
+)
+def test_flash_wrapper_resolves_p550_blackdrive_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves P550:BlackDrive aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img.zst"
+    payload = b"brakerbox-p550-blackdrive-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/p550-blackdrive", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_p550_blackdrive_preserves_dual_lvm_and_scrubs_mosquitto(
+    tmp_path: Path,
+) -> None:
+    """P550:BlackDrive sysprep writes eswin-eic7700x PigeonCoop template and disables mosquitto."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    (root / "etc/ganesha/ganesha-blackdrive.conf").write_text(
+        'EXPORT {\n  Path = "/mnt/nfs_vault";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n",
+        encoding="utf-8",
+    )
+    wants = root / "etc/systemd/system/multi-user.target.wants"
+    (wants / "mosquitto.service").symlink_to("/lib/systemd/system/mosquitto.service")
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-p550-blackdrive-ubuntu-24.04-riscv64.img",
+            "--hostname",
+            "brakerbox-p550",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    assert not (wants / "mosquitto.service").exists()
+
+    gbd_tmpl = (root / "etc/ganesha/ganesha-blackdrive.conf.tmpl").read_text(encoding="utf-8")
+    assert 'Path = "/mnt/nfs_vault";' in gbd_tmpl
+    assert "Clients = __BRAKERRAK_LAN_CIDR__;" in gbd_tmpl
+
+    tmpl_txt = (root / "etc/pigeoncoop/pigeoncoop.toml.tmpl").read_text(encoding="utf-8")
+    assert "eswin-eic7700x" in tmpl_txt
+    assert "max_conns = 24" in tmpl_txt
+    assert "min_conns = 6" in tmpl_txt
+

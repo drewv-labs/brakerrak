@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "board": "blaisebox/rv2-hailo8",
+  "tag": "rv2-hailo8",
+  "name": "BlaiseBox-RV2:Hailo8 (Orange Pi RV2 SpacemiT K1 / Ky X1 + Hailo-8 M.2 NPU)",
+  "role": "blaisebox",
+  "variant": "hailo8",
+  "soc": "spacemit/k1",
+  "arch": "riscv64",
+  "default_os": "debian-13",
+  "default_user": "braker",
+  "release_tag": "images-v1",
+  "media": {
+    "sd": {
+      "mode": "raw",
+      "description": "BlaiseBox-RV2:Hailo8 race-car microSD image (Debian 13 Trixie, fixed rv64gc Hailo-8 4.24.0 Gen2 x2 D0/MRRS=4096, dual-cluster L2 IRQ isolation, non-OS NVMe masked)",
+      "image": "drewvlabs-blaisebox-rv2-hailo8-debian-13-riscv64.img.zst",
+      "sha256": "",
+      "root_part": "auto",
+      "root_label": "rvdk_sd_root",
+      "require_512b_sector": false,
+      "gpt_fixup": false,
+      "min_size_gib": 8,
+      "max_safe_gib": 512,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BlaiseBox-RV2:Hailo8 (Orange Pi RV2 SpacemiT K1 / Ky X1) Bring-Up:",
+        "   1. Insert the flashed microSD card into Orange Pi RV2 with a",
+        "      Hailo-8 (1e60:2864) M.2 M-Key NPU seated on PCIe2 (Gen2 x2).",
+        "      Any secondary M.2 NVMe payload is automatically unbound/masked",
+        "      at boot without touching its data.",
+        "   2. Connect 1GbE (end0) or debug UART (115200 8N1 on ttyS0) and power on.",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands partition 1 (ext4) to 100% of the SD card.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - With '--ssh-key auto': ssh braker@<rv2-ip> (key-only SSH).",
+        "      - Without '--ssh-key':   ssh braker@<rv2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Validate Hailo-8 firmware & Day-1 readiness:",
+        "      hailortcli fw-control identify",
+        "      sudo brakerrak deeptune --role blaisebox --tune hailo8 --status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}
