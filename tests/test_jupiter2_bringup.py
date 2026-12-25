@@ -66,7 +66,7 @@ def _make_jupiter2_probe(
             'RVDK_SOC="spacemit/k3"\n'
             'RVDK_SOC_SLUG="spacemit-k3"\n'
             'RVDK_BOARD="milkv/jupiter2"\n'
-            'RVDK_BOARD_TAG="jptr2"\n'
+            'RVDK_BOARD_TAG="jupiter2"\n'
             'RVDK_OS_ID="ubuntu"\n'
             'RVDK_OS_VERSION_ID="26.04"\n'
             'RVDK_PRIMARY_NIC="end0"\n'
@@ -151,7 +151,6 @@ class TestJupiter2SocProfiles:
         [
             "jupiter2",
             "jupiter-2",
-            "jptr2",
             "milkv-jupiter2",
             "milkv-jupiter-2",
             "milkv/jupiter2",
@@ -191,7 +190,7 @@ class TestJupiter2OrtCollection:
                 "RVDK_SOC": "spacemit/k3",
                 "RVDK_SOC_SLUG": "spacemit-k3",
                 "RVDK_BOARD": "milkv/jupiter2",
-                "RVDK_BOARD_TAG": "jptr2",
+                "RVDK_BOARD_TAG": "jupiter2",
                 "RVDK_PRIMARY_NIC": "end0",
             },
         )
@@ -220,7 +219,7 @@ class TestJupiter2OrtCollection:
                 "RVDK_SOC": "spacemit/k3",
                 "RVDK_SOC_SLUG": "spacemit-k3",
                 "RVDK_BOARD": "milkv/jupiter2",
-                "RVDK_BOARD_TAG": "jptr2",
+                "RVDK_BOARD_TAG": "jupiter2",
                 "RVDK_PRIMARY_NIC": "end0",
             },
         )
@@ -250,11 +249,11 @@ class TestJupiter2ShellResolver:
     @pytest.mark.parametrize(
         ("arg", "expected_board", "expected_tag"),
         [
-            ("jupiter2", "spacemit-k3", "jptr2"),
-            ("jupiter-2", "spacemit-k3", "jptr2"),
-            ("milkv/jupiter2", "spacemit-k3", "jptr2"),
-            ("milk-v/jupiter-2", "spacemit-k3", "jptr2"),
-            ("k3-pico-itx", "spacemit-k3", "jptr2"),
+            ("jupiter2", "spacemit-k3", "jupiter2"),
+            ("jupiter-2", "spacemit-k3", "jupiter2"),
+            ("milkv/jupiter2", "spacemit-k3", "jupiter2"),
+            ("milk-v/jupiter-2", "spacemit-k3", "jupiter2"),
+            ("k3-pico-itx", "spacemit-k3", "jupiter2"),
         ],
     )
     def test_brak_resolve_silicon_aliases(
@@ -292,4 +291,4 @@ class TestJupiter2ShellResolver:
             check=False,
         )
         assert proc.returncode == 0, proc.stderr
-        assert proc.stdout.strip() == "spacemit-k3|jptr2"
+        assert proc.stdout.strip() == "spacemit-k3|jupiter2"

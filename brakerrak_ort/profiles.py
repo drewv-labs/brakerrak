@@ -448,7 +448,6 @@ SOC_ALIASES: dict[str, str] = {
     "milk-v/jupiter-2": "spacemit-k3",
     "jupiter2": "spacemit-k3",
     "jupiter-2": "spacemit-k3",
-    "jptr2": "spacemit-k3",
     # ultrarisc-dp1000
     "ultrarisc-dp1000": "ultrarisc-dp1000",
     "ultrarisc/dp1000": "ultrarisc-dp1000",

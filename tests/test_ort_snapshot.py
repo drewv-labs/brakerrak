@@ -1613,7 +1613,6 @@ def test_all_cli_aliases_dt_substrings_resolve_profile_and_min_widths() -> None:
             "milkv-jupiter2",
             "milkv/jupiter2",
             "jupiter2",
-            "jptr2",
         ),
         "ultrarisc-dp1000": (
             "ultrarisc-dp1000",
@@ -3701,6 +3700,37 @@ def test_ai_native_npu_inspection_and_ort_assertions_across_socs() -> None:
     assert _assertions_by_id(p550_d1_ok)["ORT-03_NATIVE_NPU"]["status"] == "PASS"
     assert _assertions_by_id(p550_d1_ok)["ORT-D1_NATIVE_NPU_RUNTIME"]["status"] == "PASS"
     assert p550_d1_ok["operational_readiness_test"]["overall_status"] == "PASS"
+
+    # 1b. RockOS 6.6 on P550 exposes /dev/npu0 + eic7700_npu kmod + eswin_npu platform driver
+    p_p550_rock = _make_probe(
+        dt_model="SiFive HiFive Premier P550",
+        harts=4,
+        total_ram_kb=26_600_000,
+        nvme_present=False,
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    p_p550_rock.existing_paths.update(
+        {
+            "/dev/npu0",
+            "/sys/module/eic7700_npu",
+            "/sys/bus/platform/drivers/eswin_npu",
+        }
+    )
+    p550_rock_ok, _, _, _ = collect_snapshot(
+        p_p550_rock,
+        soc="eswin-eic7700x",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "devbox", "RVDK_TUNE_PROFILE": "ai:native"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    rock_npu_a = _assertions_by_id(p550_rock_ok)["ORT-D1_NATIVE_NPU_RUNTIME"]
+    assert rock_npu_a["status"] == "PASS"
+    assert "kmod=eic7700_npu" in str(rock_npu_a["actual"])
+    assert "/dev/npu0" in str(rock_npu_a["actual"])
 
     # 2. SpacemiT K1/K3: RVV 1.0 ('v' extension in /proc/cpuinfo ISA) unlocks Day-1 runtime_ok
     p_k1 = _make_probe(

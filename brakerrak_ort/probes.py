@@ -811,11 +811,13 @@ def inspect_native_npu(
         set(probe.glob_paths("/sys/class/npu*"))
         | set(probe.glob_paths("/sys/class/misc/*npu*"))
         | set(probe.glob_paths("/sys/devices/platform/*npu*"))
+        | set(probe.glob_paths("/sys/devices/platform/soc/*npu*"))
+        | set(probe.glob_paths("/sys/bus/platform/drivers/eswin_npu"))
         | set(probe.glob_paths("/proc/device-tree/*npu*"))
     )
 
     detected_kmod: str | None = None
-    for candidate_kmod in ("eswin_npu", "npu", "rknpu", "galcore"):
+    for candidate_kmod in ("eic7700_npu", "eswin_npu", "npu", "rknpu", "galcore"):
         if _is_kmod_loaded(probe, candidate_kmod):
             detected_kmod = candidate_kmod
             break
