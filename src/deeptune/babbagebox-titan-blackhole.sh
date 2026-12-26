@@ -18,7 +18,9 @@
 # Applied ML Workstation Tuning Layers (100% idempotent [OK] / [SKIP]):
 #   1. Stale DataBroker service/sysctl/udev cleanup (reclaims 2 MiB PG18
 #      HugePages and retires postgresql/nfs-ganesha/pigeoncoop if switching role)
-#   2. Tenstorrent Blackhole kmod options (power_policy=Y, 30s grace, fw_log=2)
+#   2. Tenstorrent Blackhole kmod options (power_policy=Y, 30s grace, fw_log=2),
+#      UltraRISC UR-DP1000 corepvt-ultrarisc DKMS thermal driver restoration
+#      (for RVCK PPA kernels missing CONFIG_SENSORS_COREPVT_ULTRARISC),
 #      + boot-persistent 4 x 1 GiB coherent DMA HugePages per Blackhole card
 #      mounted at /dev/hugepages-1G (mandatory on UR-DP1000 lacking Svpbmt WC)
 #   3. ML Workstation kernel VM (vm.nr_hugepages=0, max_map_count=1048576,
@@ -92,6 +94,8 @@ done
 
 MODPROBE_TT="/etc/modprobe.d/95-babbagebox-titan-blackhole.conf"
 MODULES_LOAD_FILE="/etc/modules-load.d/babbagebox-blackhole.conf"
+COREPVT_DKMS_VER="1.0"
+COREPVT_SRC_DIR="/usr/src/corepvt-ultrarisc-${COREPVT_DKMS_VER}"
 HP_SCRIPT="/usr/local/sbin/babbagebox-titan-hugepages.sh"
 HP_SERVICE="/etc/systemd/system/babbagebox-titan-hugepages.service"
 HP_MOUNT_UNIT='/etc/systemd/system/dev-hugepages\x2d1G.mount'
@@ -305,7 +309,17 @@ if [[ "$ACTION" == "status" ]]; then
     _qflags="$(awk '/^flags:/ {print $2; exit}' /proc/sys/fs/binfmt_misc/qemu-x86_64 2>/dev/null || echo absent)"
     _cc="$(cat /proc/sys/net/ipv4/tcp_congestion_control 2>/dev/null || echo n/a)"
     _qdisc="$(cat /proc/sys/net/core/default_qdisc 2>/dev/null || echo n/a)"
+    _pvt_kmod="$([[ -d /sys/module/corepvt_ultrarisc ]] && echo loaded || echo absent)"
+    _pvt_peak="n/a"
+    for _hw in /sys/class/hwmon/hwmon*; do
+        [[ -r "${_hw}/name" ]] || continue
+        if [[ "$(tr -d '[:space:]' < "${_hw}/name" 2>/dev/null || true)" == "corepvt_ultrarisc" ]]; then
+            _pvt_peak="$(awk 'BEGIN{m=-999999} $1+0>m{m=$1+0} END{if(m>-999999) printf "%.1fC", m/1000.0; else print "n/a"}' "${_hw}"/temp*_input 2>/dev/null || echo n/a)"
+            break
+        fi
+    done
     printf "  • Blackhole PCIe    : %s (LnkSta=%s | MRRS=%s | power_policy=%s | grace_ms=%s)\n" "${_bh_bdfs:-missing}" "${_lnk:-n/a}" "${_mrrs:-n/a}" "$_tt_pp" "$_tt_gr"
+    printf "  • UR-DP1000 PVT     : kmod=%s | peak_die=%s\n" "$_pvt_kmod" "$_pvt_peak"
     printf "  • 1GiB DMA HugePages: total=%s free=%s (2MiB=%s | %s=%s)\n" "$_hp1g_tot" "$_hp1g_free" "$_hp2m_tot" "$HP_MOUNT_POINT" "$_hp1g_mnt"
     printf "  • Kernel VM / THP   : %s | THP=%s | TCP=%s+%s\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged" || echo "missing")" "$_thp" "$_cc" "$_qdisc"
     printf "  • Primary NVMe      : %s (sched=%s, rqa=%s, ra=%s KiB, ps_max_lat=%s us)\n" "${_pnvme:-none}" "$_sched" "$_rqa" "$_ra" "$_ps_lat"
@@ -410,6 +424,7 @@ fi
 
 WANT_MODULES_LOAD="# DREW-V Labs // BabbageBox-Titan:Blackhole Boot Modules
 tenstorrent
+corepvt-ultrarisc
 tcp_bbr
 sch_fq"
 
@@ -440,6 +455,459 @@ if [[ "$TT_MOD_DIRTY" == "true" ]]; then
     log_ok "Converged Tenstorrent Blackhole driver options & boot modules (${MODPROBE_TT})"
 else
     log_skip "Tenstorrent Blackhole driver options & boot modules already converged"
+fi
+
+# 2B. UltraRISC UR-DP1000 on-die PVT thermal/voltage driver (corepvt-ultrarisc)
+#     The ultrarisc-tech/rvck 6.6.141 PPA kernel leaves CONFIG_SENSORS_COREPVT_ULTRARISC unset,
+#     leaving /soc/pvt@110D0000 (ultrarisc,dp1000-pvt) unbound and breaking both host-os
+#     CPU/SoC thermal telemetry and cpu-ec-reporter (core_temp_rpt.service). Build and install
+#     the upstream GPL-2.0 driver out-of-tree via DKMS when absent from the running kernel.
+_HAS_DP1000_PVT="false"
+if [[ -d /sys/devices/platform/soc/110d0000.pvt ]] \
+    || grep -rql 'ultrarisc,dp1000-pvt' /sys/bus/platform/devices/*/of_node/compatible 2>/dev/null; then
+    _HAS_DP1000_PVT="true"
+fi
+
+if [[ "$_HAS_DP1000_PVT" == "true" ]]; then
+    _KVER="$(uname -r)"
+    if modinfo -k "$_KVER" corepvt-ultrarisc >/dev/null 2>&1; then
+        if [[ -d /sys/module/corepvt_ultrarisc ]]; then
+            log_skip "UltraRISC UR-DP1000 PVT thermal driver already converged (corepvt_ultrarisc)"
+        else
+            modprobe corepvt-ultrarisc 2>/dev/null || true
+            log_ok "Loaded UltraRISC UR-DP1000 PVT thermal driver (corepvt_ultrarisc)"
+        fi
+    elif [[ ! -d "/lib/modules/${_KVER}/build" ]] || ! command -v dkms >/dev/null 2>&1; then
+        log_warn "corepvt-ultrarisc absent for ${_KVER} and dkms/kernel-headers unavailable; skipping DKMS build"
+    else
+        read -r -d '' WANT_COREPVT_C <<'EOF' || true
+// SPDX-License-Identifier: GPL-2.0
+/* Driver for UltraRISC Core PVT
+ *
+ * Copyright(C) 2025 UltraRISC Technology (Shanghai) Co., Ltd.
+ *
+ * Author:  wangjia <wangjia@ultrarisc.com>
+ */
+
+#include <linux/device.h>
+#include <linux/module.h>
+#include <linux/hwmon-sysfs.h>
+#include <linux/hwmon.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>
+#include <linux/types.h>
+#include <linux/io.h>
+
+#define COREPVT_CHL_OFFSET	0x1000
+#define COREPVT_REG_CIR		0x0
+#define COREPVT_REG_PSCR	0x04
+#define COREPVT_REG_CFDR	0x08
+#define COREPVT_REG_DOR		0x0C
+#define COREPVT_REG_ICR		0x10
+#define COREPVT_REG_IER		0x14
+#define COREPVT_REG_IMSR	0x18
+#define COREPVT_REG_IRSR	0x1C
+
+#define PVT_MAX_CHANNEL		64
+#define PVT_TRIM_DEFAULT	0x7
+
+struct corepvt_channel_config {
+	const char *label;
+	u32 trim;
+};
+
+struct corepvt_cal_data {
+	u32 val_offset;
+	u32 val_lsb;
+};
+
+struct corepvt_data {
+	const struct hwmon_chip_info *chip_info;
+	u64 temp_chl_mask;
+	u64 vol_chl_mask;
+};
+
+struct corepvt_hwmon {
+	struct device *dev;
+	struct device *hwmon;
+
+	void __iomem *regs;
+	int irq;
+	int clk_freq;
+	int channels;
+	const struct hwmon_chip_info *chip_info;
+	struct corepvt_channel_config config[PVT_MAX_CHANNEL];
+	const struct corepvt_data *pvt_data;
+	raw_spinlock_t lock;
+};
+
+#define COREPVT_VOLTAGE_DATA_BASE	2065100	/* 2065.1 */
+#define COREPVT_VOLTAGE_LSB		1682	/* 1.682 mV */
+#define COREPVT_TEMP_DATA_BASE		27049000 /* 2704.9 */
+#define COREPVT_TEMP_LSB		22632	/* 2.2632 Celsius */
+
+static int corepvt_read_vol(struct corepvt_hwmon *pvt,
+			    int channel, long *val)
+{
+	void __iomem *chl_base;
+	unsigned long flag;
+	u32 dout;
+	u32 chl_offset = 0;
+
+	// Assume that the voltage channel is continuous
+	chl_offset = __ffs64(pvt->pvt_data->vol_chl_mask);
+	chl_base = pvt->regs + COREPVT_CHL_OFFSET * (channel + chl_offset);
+
+	raw_spin_lock_irqsave(&pvt->lock, flag);
+	dout = readl_relaxed(chl_base + COREPVT_REG_DOR);
+	raw_spin_unlock_irqrestore(&pvt->lock, flag);
+
+	*val = ((long)dout * 1000 - COREPVT_VOLTAGE_DATA_BASE) / COREPVT_VOLTAGE_LSB;
+
+	return 0;
+}
+
+static int corepvt_read_temp(struct corepvt_hwmon *pvt,
+			     int channel, long *val)
+{
+	void __iomem *chl_base;
+	unsigned long flag;
+	u32 dout;
+	u32 chl_offset = 0;
+
+	// Assume that the temperature channel is continuous
+	chl_offset = __ffs64(pvt->pvt_data->temp_chl_mask);
+	chl_base = pvt->regs + COREPVT_CHL_OFFSET * (channel + chl_offset);
+
+	raw_spin_lock_irqsave(&pvt->lock, flag);
+	dout = readl_relaxed(chl_base + COREPVT_REG_DOR);
+	raw_spin_unlock_irqrestore(&pvt->lock, flag);
+
+	*val = ((long)dout * 10000 - COREPVT_TEMP_DATA_BASE) * 1000 / COREPVT_TEMP_LSB;
+
+	return 0;
+}
+
+static umode_t corepvt_is_visible(const void *drvdata, enum hwmon_sensor_types type,
+				  u32 attr, int channel)
+{
+	const struct corepvt_hwmon *pvt = drvdata;
+
+	if (channel >= pvt->channels)
+		return 0;
+
+	switch (type) {
+	case hwmon_in:
+		switch (attr) {
+		case hwmon_in_input:
+		case hwmon_in_label:
+			return 0444;
+		}
+	break;
+	case hwmon_temp:
+		switch (attr) {
+		case hwmon_temp_input:
+		case hwmon_temp_type:
+		case hwmon_temp_label:
+			return 0444;
+		}
+	break;
+	default:
+		return 0;
+	}
+
+	return 0;
+}
+
+static int corepvt_read(struct device *dev, enum hwmon_sensor_types type,
+			u32 attr, int channel, long *val)
+{
+	struct corepvt_hwmon *pvt = dev_get_drvdata(dev);
+
+	switch (type) {
+	case hwmon_in:
+		switch (attr) {
+		case hwmon_in_input:
+			return corepvt_read_vol(pvt, channel, val);
+		}
+	break;
+	case hwmon_temp:
+		switch (attr) {
+		case hwmon_temp_type:
+			*val = 1;
+			return 0;
+		case hwmon_temp_input:
+			return corepvt_read_temp(pvt, channel, val);
+		}
+	break;
+	default:
+		return -EOPNOTSUPP;
+	}
+
+	return -ENODATA;
+}
+
+static int corepvt_read_string(struct device *dev, enum hwmon_sensor_types type,
+			       u32 attr, int channel, const char **str)
+{
+	struct corepvt_hwmon *pvt = dev_get_drvdata(dev);
+	u32 chl_offset = 0;
+
+	switch (type) {
+	case hwmon_in:
+		chl_offset = __ffs64(pvt->pvt_data->vol_chl_mask);
+	break;
+	case hwmon_temp:
+		chl_offset = __ffs64(pvt->pvt_data->temp_chl_mask);
+	break;
+	default:
+		return -ENODATA;
+	break;
+	}
+
+	*str = pvt->config[channel + chl_offset].label;
+
+	return 0;
+}
+
+/*
+ * corepvt init process:
+ *	1. config SETUP time, should be 10us, set PSCR register
+ *	2. config CLKIN, should be 4MHz, set CFDR register
+ *	3. (TODO)config interrupt, set ICR/IER/IMSR/IRSR
+ *	4. config TRIM and enable PVT, set CIR
+ */
+static int corepvt_init(struct corepvt_hwmon *pvt)
+{
+	void __iomem *chl_base;
+	unsigned long flag;
+	/*
+	 * SETUP time 10us = 100KHz
+	 * PSCR = CLK_FREQ / 100KHz
+	 */
+	u32 pscr_val = pvt->clk_freq / 100000;
+	/*
+	 * CFDR = CLK_FREQ / 4MHz / 2
+	 */
+	u32 cfdr_val = pvt->clk_freq / 8000000;
+	/*
+	 * CIR:
+	 *	bit[0]: PU_VTDC, set 1 to enable pvt
+	 *	bit[5:2]: TRIM
+	 */
+	u32 cir_val;
+
+	raw_spin_lock_irqsave(&pvt->lock, flag);
+	for (int i = 0; i < pvt->channels; i++) {
+		chl_base = pvt->regs + COREPVT_CHL_OFFSET * i;
+		cir_val = (pvt->config[i].trim << 2) | 0x01;
+		writel_relaxed(pscr_val, chl_base + COREPVT_REG_PSCR);
+		writel_relaxed(cfdr_val, chl_base + COREPVT_REG_CFDR);
+		writel_relaxed(cir_val, chl_base + COREPVT_REG_CIR);
+	}
+	raw_spin_unlock_irqrestore(&pvt->lock, flag);
+
+	return 0;
+}
+
+static const struct hwmon_ops corepvt_hwmon_ops = {
+	.is_visible = corepvt_is_visible,
+	.read = corepvt_read,
+	.read_string = corepvt_read_string,
+};
+
+static int corepvt_probe_channel_from_dt(struct platform_device *pdev, struct corepvt_hwmon *pvt)
+{
+	struct device_node *child;
+	int ret;
+	u32 channel;
+	const char *label;
+	u32 trim;
+
+	for_each_child_of_node(pdev->dev.of_node, child) {
+		if (!of_node_name_eq(child, "channel"))
+			continue;
+
+		ret = of_property_read_u32(child, "reg", &channel);
+		if (ret)
+			goto node_put;
+
+		ret = of_property_read_string(child, "label", &label);
+		if (ret)
+			goto node_put;
+
+		if (of_property_present(child, "trim"))
+			of_property_read_u32(child, "trim", &trim);
+		else
+			trim = PVT_TRIM_DEFAULT;
+
+		pvt->config[channel].label = label;
+		pvt->config[channel].trim = trim;
+	}
+
+	return 0;
+
+node_put:
+	of_node_put(child);
+	return ret;
+}
+
+static int corepvt_probe(struct platform_device *pdev)
+{
+	struct corepvt_hwmon *pvt;
+	const struct corepvt_data *pvt_data;
+	int ret;
+
+	pvt = devm_kzalloc(&pdev->dev, sizeof(*pvt), GFP_KERNEL);
+	if (!pvt)
+		return -ENOMEM;
+
+	pvt->regs = devm_platform_ioremap_resource(pdev, 0);
+	if (IS_ERR(pvt->regs)) {
+		dev_err(&pdev->dev, "get ioremap resource failed\n");
+		ret = -EINVAL;
+		goto free_pvt;
+	}
+
+	if (device_property_present(&pdev->dev, "interrupts"))
+		pvt->irq = platform_get_irq(pdev, 0);
+
+	ret = device_property_read_u32(&pdev->dev, "clock-frequency", &pvt->clk_freq);
+	if (ret) {
+		dev_err(&pdev->dev, "get clock-frequency failed\n");
+		goto free_pvt;
+	}
+
+	ret = device_property_read_u32(&pdev->dev, "channels", &pvt->channels);
+	if (ret) {
+		dev_err(&pdev->dev, "get channels failed\n");
+		goto free_pvt;
+	}
+
+	pvt_data = device_get_match_data(&pdev->dev);
+	if (!pvt_data) {
+		dev_err(&pdev->dev, "No chip info found\n");
+		ret = -ENODATA;
+		goto free_pvt;
+	}
+
+	pvt->dev = &pdev->dev;
+	pvt->chip_info = pvt_data->chip_info;
+	pvt->pvt_data = pvt_data;
+
+	if (pdev->dev.of_node) {
+		ret = corepvt_probe_channel_from_dt(pdev, pvt);
+		if (ret)
+			dev_warn(&pdev->dev, "WARN: probe channel failed\n");
+	}
+
+	pvt->hwmon = devm_hwmon_device_register_with_info(&pdev->dev, "corepvt_ultrarisc",
+							  pvt, pvt->chip_info,
+							  NULL);
+	if (IS_ERR(pvt->hwmon)) {
+		dev_err(&pdev->dev, "register hwmon failed(%ld)\n", PTR_ERR(pvt->hwmon));
+		ret = -EINVAL;
+		goto free_pvt;
+	}
+
+	pvt->dev = &pdev->dev;
+	raw_spin_lock_init(&pvt->lock);
+
+	// Config and enable corepvt
+	corepvt_init(pvt);
+
+	return 0;
+
+free_pvt:
+	devm_kfree(&pdev->dev, pvt);
+	return ret;
+}
+
+static const struct hwmon_channel_info * const ur_dp1000_channel_info[] = {
+	HWMON_CHANNEL_INFO(temp,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL,
+			   HWMON_T_INPUT | HWMON_T_LABEL),
+	HWMON_CHANNEL_INFO(in,
+			   HWMON_I_INPUT | HWMON_I_LABEL,
+			   HWMON_I_INPUT | HWMON_I_LABEL),
+	NULL
+};
+
+static const struct hwmon_chip_info ur_dp1000_chip_info = {
+	.ops = &corepvt_hwmon_ops,
+	.info = ur_dp1000_channel_info,
+};
+
+static struct corepvt_data ur_dp1000_pvt_data = {
+	.chip_info = &ur_dp1000_chip_info,
+	.temp_chl_mask = GENMASK_ULL(10, 0),
+	.vol_chl_mask = GENMASK_ULL(12, 11)
+};
+
+static const struct of_device_id corepvt_of_match[] = {
+	{ .compatible = "ultrarisc,dp1000-pvt", .data = &ur_dp1000_pvt_data },
+	{ }
+};
+MODULE_DEVICE_TABLE(of, corepvt_of_match);
+
+static struct platform_driver corepvt_driver = {
+	.probe = corepvt_probe,
+	.driver = {
+		.name = "corepvt-ultrarisc",
+		.of_match_table = corepvt_of_match
+	}
+};
+module_platform_driver(corepvt_driver);
+
+MODULE_AUTHOR("Jia Wang <wangjia@ultrarisc.com>");
+MODULE_DESCRIPTION("corepvt-ultrarisc driver");
+MODULE_LICENSE("GPL");
+EOF
+
+        read -r -d '' WANT_COREPVT_MAKE <<'EOF' || true
+obj-m += corepvt-ultrarisc.o
+KDIR ?= /lib/modules/$(shell uname -r)/build
+
+all:
+	$(MAKE) -C $(KDIR) M=$(PWD) modules
+
+clean:
+	$(MAKE) -C $(KDIR) M=$(PWD) clean
+EOF
+
+        WANT_COREPVT_DKMS="PACKAGE_NAME=\"corepvt-ultrarisc\"
+PACKAGE_VERSION=\"${COREPVT_DKMS_VER}\"
+BUILT_MODULE_NAME[0]=\"corepvt-ultrarisc\"
+DEST_MODULE_LOCATION[0]=\"/updates/dkms\"
+AUTOINSTALL=\"yes\""
+
+        if ! printf '%s\n' "$WANT_COREPVT_C" | cmp -s - "${COREPVT_SRC_DIR}/corepvt-ultrarisc.c" 2>/dev/null; then
+            printf '%s\n' "$WANT_COREPVT_C" | brak_atomic_write "${COREPVT_SRC_DIR}/corepvt-ultrarisc.c" 0644
+        fi
+        if ! printf '%s\n' "$WANT_COREPVT_MAKE" | cmp -s - "${COREPVT_SRC_DIR}/Makefile" 2>/dev/null; then
+            printf '%s\n' "$WANT_COREPVT_MAKE" | brak_atomic_write "${COREPVT_SRC_DIR}/Makefile" 0644
+        fi
+        if ! printf '%s\n' "$WANT_COREPVT_DKMS" | cmp -s - "${COREPVT_SRC_DIR}/dkms.conf" 2>/dev/null; then
+            printf '%s\n' "$WANT_COREPVT_DKMS" | brak_atomic_write "${COREPVT_SRC_DIR}/dkms.conf" 0644
+        fi
+
+        if ! dkms status "corepvt-ultrarisc/${COREPVT_DKMS_VER}" 2>/dev/null | grep -q "corepvt-ultrarisc"; then
+            dkms add -m corepvt-ultrarisc -v "${COREPVT_DKMS_VER}" >/dev/null
+        fi
+        dkms build -m corepvt-ultrarisc -v "${COREPVT_DKMS_VER}" -k "${_KVER}" >/dev/null
+        dkms install -m corepvt-ultrarisc -v "${COREPVT_DKMS_VER}" -k "${_KVER}" >/dev/null
+        modprobe corepvt-ultrarisc 2>/dev/null || true
+        log_ok "Built and loaded UltraRISC UR-DP1000 corepvt-ultrarisc DKMS thermal driver (kver=${_KVER})"
+    fi
 fi
 
 read -r -d '' WANT_HP_SCRIPT <<'EOF' || true

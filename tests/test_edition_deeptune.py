@@ -630,6 +630,10 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert "export OMP_PROC_BIND=" not in bh_src
     assert '"default-shm-size": "4G"' in bh_src
     assert "precedence ::ffff:0:0/96  100" in bh_src
+    assert "corepvt-ultrarisc" in bh_src
+    assert "ultrarisc,dp1000-pvt" in bh_src
+    assert 'BUILT_MODULE_NAME[0]=\\"corepvt-ultrarisc\\"' in bh_src
+    assert "UR-DP1000 PVT" in bh_src
 
     # Verify BRAKERRAK_EDITION is persisted in node.env key allowlist
     lib_src = LIB_COMMON_SH.read_text(encoding="utf-8")
