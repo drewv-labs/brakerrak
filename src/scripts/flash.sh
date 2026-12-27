@@ -101,6 +101,12 @@ _normalize_build_slug() {
         rv2-hailo8|blaisebox-rv2-hailo8|rv2:hailo8|blaisebox-rv2:hailo8|hailo8-rv2|blaisebox/rv2-hailo8)
             printf 'blaisebox/rv2-hailo8\n'
             ;;
+        p550-eswin20t|blaisebox-p550-eswin20t|p550:eswin20t|blaisebox-p550:eswin20t|eswin20t-p550|p550-native|blaisebox/p550-eswin20t)
+            printf 'blaisebox/p550-eswin20t\n'
+            ;;
+        jupiter2-a100|blaisebox-jupiter2-a100|jupiter2:a100|blaisebox-jupiter2:a100|a100-jupiter2|jupiter2-native|blaisebox/jupiter2-a100)
+            printf 'blaisebox/jupiter2-a100\n'
+            ;;
         titan-blackhole|babbagebox-titan-blackhole|titan:blackhole|babbagebox-titan:blackhole|blackhole-titan|titan-p150a|babbagebox/titan-blackhole)
             printf 'babbagebox/titan-blackhole\n'
             ;;

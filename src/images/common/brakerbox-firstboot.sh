@@ -115,15 +115,54 @@ _expand_rootfs
 
 # 4. Drop role-appropriate first-boot MOTD notice
 _FB_ROLE="brakerbox"
+_FB_EDITION=""
 if [[ -r /etc/brakerrak/node.env ]]; then
     _raw_role="$(awk -F= '/^NODE_ROLE=/ {gsub(/["'\''[:space:]]/, "", $2); print tolower($2); exit}' /etc/brakerrak/node.env 2>/dev/null || true)"
     [[ -n "$_raw_role" ]] && _FB_ROLE="$_raw_role"
+    _FB_EDITION="$(awk -F= '/^BRAKERRAK_EDITION=/ {gsub(/["'\''[:space:]]/, "", $2); print tolower($2); exit}' /etc/brakerrak/node.env 2>/dev/null || true)"
 fi
 
 if [[ "$_FB_ROLE" == "blaisebox" ]]; then
     rm -f "$MOTD_PENDING"
     if [[ -d /etc/update-motd.d ]]; then
-        cat > /etc/update-motd.d/99-blaisebox-ready <<'EOF'
+        if [[ "$_FB_EDITION" == "eswin20t" ]]; then
+            cat > /etc/update-motd.d/99-blaisebox-ready <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BlaiseBox-P550:Eswin20T Edge AI Appliance — First-Boot Ready
+   1. Change the default password if still active:
+        passwd
+   2. Verify ESWIN 20T NPU & 4x AI DSP hardware telemetry:
+        /opt/eswin/bin/es_hw_watcher -i 1 -c 2
+   3. Validate Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role blaisebox --tune eswin20t status
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+        elif [[ "$_FB_EDITION" == "a100" ]]; then
+            cat > /etc/update-motd.d/99-blaisebox-ready <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BlaiseBox-Jupiter2:A100 Edge AI Appliance — First-Boot Ready
+   1. Change the default password if still active:
+        passwd
+   2. Verify SpacemiT K3 8x A100 & 3 MiB TCM SRAM health:
+        spacemit-tcm-smi
+   3. Validate Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role blaisebox --tune a100 status
+        sudo brakerrak ort --stage day1-post-forge --role blaisebox --tune ai:native
+======================================================================
+
+BANNER
+EOF
+        else
+            cat > /etc/update-motd.d/99-blaisebox-ready <<'EOF'
 #!/usr/bin/env bash
 cat <<'BANNER'
 
@@ -140,6 +179,7 @@ cat <<'BANNER'
 
 BANNER
 EOF
+        fi
         chmod 0755 /etc/update-motd.d/99-blaisebox-ready
     fi
 elif [[ "$_FB_ROLE" == "babbagebox" ]]; then

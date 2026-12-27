@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "board": "blaisebox/jupiter2-a100",
+  "tag": "jupiter2-a100",
+  "name": "BlaiseBox-Jupiter2:A100 (Milk-V Jupiter 2 SpacemiT K3 8x X100 + 8x A100 + 3 MiB TCM)",
+  "role": "blaisebox",
+  "variant": "a100",
+  "soc": "spacemit/k3",
+  "arch": "riscv64",
+  "default_os": "ubuntu-26.04",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "nvme": {
+      "mode": "raw",
+      "description": "Raw 4Kn UEFI GPT golden image for Milk-V Jupiter 2 (4096B LBA guard + 4Kn GPT fixup; Ubuntu 26.04 Race-Car SpacemiT A100 + 3 MiB TCM + spine-runtime 0.7.6 + spacemit-ort 2.1.0-a4 + spacemit-llama.cpp 0.2.8)",
+      "image": "drewvlabs-blaisebox-jupiter2-a100-ubuntu-26.04-riscv64.img.zst",
+      "sha256": "17981c895a290e5012279924bcd74a9a5ca8d2fda1dc4e7029ede932936d2d01",
+      "root_part": "auto",
+      "require_4kn_sector": true,
+      "gpt_fixup": true,
+      "min_size_gib": 16,
+      "max_safe_gib": 2048,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BlaiseBox-Jupiter2:A100 (Milk-V Jupiter 2 / SpacemiT K3) Bring-Up:",
+        "   1. Flash onto a 4Kn (4096B LBA) M.2 NVMe SSD or onboard 4Kn UFS.",
+        "      Ensure onboard SPI NOR has current K3 EDK2 UEFI firmware.",
+        "   2. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands the 4Kn GPT root ext4 partition.",
+        "   3. Default account: braker (UID 1000, passworded sudo).",
+        "      - SSH: ssh braker@<jupiter2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   4. Validate SpacemiT K3 8x A100 + 3 MiB TCM & Day-1 readiness:",
+        "      spacemit-tcm-smi",
+        "      sudo brakerrak deeptune --role blaisebox --tune a100 status",
+        "      sudo brakerrak ort --stage day1-post-forge --role blaisebox --tune ai:native",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

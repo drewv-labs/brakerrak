@@ -760,6 +760,28 @@ EOF
         chmod 0644 "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl"
     fi
 
+    # 5b. Scrub live CarrierPigeons Pigeoneer lab broker credentials/unit & MAC-locked cloud-init netplan
+    rm -f \
+        "${root_dir}/etc/pigeons/pigeoneer.toml" \
+        "${root_dir}/etc/pigeons/pigeoneer.env" \
+        "${root_dir}/etc/systemd/system/pigeoneer.service"
+    if [[ -f "${root_dir}/etc/netplan/50-cloud-init.yaml" ]] && grep -q 'macaddress:' "${root_dir}/etc/netplan/50-cloud-init.yaml" 2>/dev/null; then
+        cat > "${root_dir}/etc/netplan/50-cloud-init.yaml" <<'NP'
+# Normalized by BrakerRak Golden Image Sysprep (hardware MAC lock removed)
+network:
+  version: 2
+  renderer: networkd
+  ethernets:
+    wired-dhcp:
+      match:
+        name: "end* eth* en*"
+      dhcp4: true
+      dhcp6: true
+      optional: true
+NP
+        chmod 0600 "${root_dir}/etc/netplan/50-cloud-init.yaml"
+    fi
+
     # 6. Strip secondary payload NVMe entries from /etc/fstab so clean single-drive boots succeed
     if [[ -f "${root_dir}/etc/fstab" ]]; then
         python3 - "${root_dir}/etc/fstab" <<'PY'
@@ -774,13 +796,14 @@ p.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
     fi
 
-    # 7. Disable payload services until operator runs `sudo brakerrak init-payload`
+    # 7. Disable payload & lab-bound telemetry services until operator configures node
     rm -f \
         "${root_dir}/etc/systemd/system/multi-user.target.wants/postgresql.service" \
         "${root_dir}/etc/systemd/system/multi-user.target.wants/postgresql@18-main.service" \
         "${root_dir}/etc/systemd/system/postgresql.service.wants/postgresql@18-main.service" \
         "${root_dir}/etc/systemd/system/multi-user.target.wants/nfs-ganesha.service" \
         "${root_dir}/etc/systemd/system/multi-user.target.wants/pigeoncoop.service" \
+        "${root_dir}/etc/systemd/system/multi-user.target.wants/pigeoneer.service" \
         "${root_dir}/etc/systemd/system/multi-user.target.wants/mosquitto.service"
 
     # 7b. Scrub live local PostgreSQL cluster state & NFS vault payload data (single-NVMe BlackDrive)
@@ -966,13 +989,22 @@ if nenv_p.is_file():
     if 'LAB_SUBNET=""' not in nenv_txt:
         errors.append('/etc/brakerrak/node.env LAB_SUBNET must be empty ("")')
 
-# 6. No live PigeonCoop secrets or secondary NVMe fstab entries
+# 6. No live PigeonCoop/Pigeoneer secrets, MAC-locked netplan, or secondary NVMe fstab entries
 if (root / "etc" / "pigeoncoop" / "pigeoncoop.toml").exists():
     errors.append("Live /etc/pigeoncoop/pigeoncoop.toml must be removed (use .tmpl)")
 if (root / "etc" / "pigeoncoop" / ".bench_secrets").exists():
     errors.append("Live /etc/pigeoncoop/.bench_secrets must be removed")
+if (root / "etc" / "pigeons" / "pigeoneer.toml").exists():
+    errors.append("Live /etc/pigeons/pigeoneer.toml must be removed from golden image")
+if (root / "etc" / "pigeons" / "pigeoneer.env").exists():
+    errors.append("Live /etc/pigeons/pigeoneer.env must be removed from golden image")
 if (root / "root" / ".config" / "pigeons").exists():
     errors.append("/root/.config/pigeons must be removed")
+netplan_dir = root / "etc" / "netplan"
+if netplan_dir.is_dir():
+    for npf in sorted(netplan_dir.glob("*.yaml")):
+        if npf.is_file() and re.search(r"^\s*macaddress\s*:", npf.read_text(encoding="utf-8", errors="ignore"), re.MULTILINE):
+            errors.append(f"Hardware MAC lock left in /etc/netplan/{npf.name}")
 
 fstab_p = root / "etc" / "fstab"
 if fstab_p.is_file():
@@ -1015,7 +1047,7 @@ if not (root / "usr" / "local" / "sbin" / "brakerbox-firstboot.sh").is_file():
     errors.append("Missing /usr/local/sbin/brakerbox-firstboot.sh")
 if not (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / "brakerbox-firstboot.service").is_symlink():
     errors.append("brakerbox-firstboot.service not enabled in multi-user.target.wants")
-for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.service", "mosquitto.service"):
+for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.service", "pigeoneer.service", "mosquitto.service"):
     if (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / svc).exists():
         errors.append(f"Payload service should be disabled in golden image: {svc}")
 
@@ -1100,6 +1132,33 @@ _block_start_sector() {
     fi
     [[ "$start" =~ ^[0-9]+$ ]] || log_fatal "Could not determine start sector for ${part_dev}."
     printf '%s\n' "$start"
+}
+
+_block_logical_sector_size() {
+    local disk_dev="$1"
+    local base="" lsec=""
+    base="$(basename "$disk_dev")"
+    if [[ -r "/sys/block/${base}/queue/logical_block_size" ]]; then
+        lsec="$(tr -dc '0-9' < "/sys/block/${base}/queue/logical_block_size" 2>/dev/null || true)"
+    fi
+    if [[ "$lsec" == "4096" ]]; then
+        printf '4096\n'
+    else
+        printf '512\n'
+    fi
+}
+
+_img_detect_sector_size() {
+    local img_path="$1"
+    python3 - "$img_path" <<'PY'
+import sys
+with open(sys.argv[1], "rb") as fh:
+    hdr = fh.read(8192)
+if len(hdr) >= 4104 and hdr[4096:4104] == b"EFI PART" and hdr[512:520] != b"EFI PART":
+    print(4096)
+else:
+    print(512)
+PY
 }
 
 _wait_for_block_node() {
@@ -1214,7 +1273,10 @@ if [[ -n "$AUDIT_ONLY" ]]; then
         exit 0
     elif [[ -f "$AUDIT_ONLY" ]]; then
         _require_linux_root_tools
-        _loop="$(losetup --find --show -rP "$AUDIT_ONLY")"
+        _audit_sec="$(_img_detect_sector_size "$AUDIT_ONLY")"
+        _audit_loop_args=(--find --show -rP)
+        [[ "$_audit_sec" == "4096" ]] && _audit_loop_args+=(-b 4096)
+        _loop="$(losetup "${_audit_loop_args[@]}" "$AUDIT_ONLY")"
         _IMG_LOOPS+=("$_loop")
         if command -v udevadm >/dev/null 2>&1; then
             udevadm settle 2>/dev/null || true
@@ -1310,6 +1372,7 @@ install -d -m 0755 "$OUT_DIR"
 FINAL_RAW="${OUT_DIR}/${IMAGE_NAME}"
 FINAL_ZST="${FINAL_RAW}.zst"
 WORK_IMG=""
+IMG_LOG_SEC="512"
 
 if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
     command -v rsync >/dev/null 2>&1 || log_fatal "Missing 'rsync' (required for compact sparse capture)."
@@ -1336,6 +1399,7 @@ if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
         SRC_TREE="$SRC_MNT"
     fi
 
+    IMG_LOG_SEC="$(_block_logical_sector_size "$CAP_DISK")"
     SRC_PTTYPE="$(_detect_pttype "$CAP_DISK")"
     USED_MIB="$(df -Pm "$SRC_TREE" | awk 'NR==2 {print $3}')"
     if [[ "$LIVE_ROOT" == "true" ]]; then
@@ -1363,30 +1427,43 @@ if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
         command -v sfdisk >/dev/null 2>&1 || log_fatal "Missing 'sfdisk' (required for DOS/MBR capture)."
     fi
 
-    # Inspect start sector of root partition so all prior boot/EFI/SPL sectors fit verbatim
+    # Inspect start sector of root partition (/sys/class/block/*/start is always 512B kernel units)
     ROOT_START_SEC="$(_block_start_sector "$SRC_ROOT_PART")"
+    ROOT_START_LBA=$(( (ROOT_START_SEC * 512) / IMG_LOG_SEC ))
     PREFIX_MIB=$(( (ROOT_START_SEC * 512 / 1048576) + 16 ))
     TARGET_IMG_MIB=$(( PREFIX_MIB + USED_MIB + HEADROOM_MIB + 2048 ))
 
     _setup_work_img "$TARGET_IMG_MIB"
 
-    log_brak "Compact sparse capture (${SRC_PTTYPE}): ${USED_MIB} MiB used on ${SRC_ROOT_PART} -> ${TARGET_IMG_MIB} MiB working image..."
+    log_brak "Compact sparse capture (${SRC_PTTYPE}, ${IMG_LOG_SEC}B LBA): ${USED_MIB} MiB used on ${SRC_ROOT_PART} -> ${TARGET_IMG_MIB} MiB working image..."
     truncate -s "${TARGET_IMG_MIB}M" "$WORK_IMG"
 
     # Copy partition table + all pre-root sectors (EFI ESP, CIDATA, U-Boot SPL/OpenSBI) verbatim
     dd if="$CAP_DISK" of="$WORK_IMG" bs=512 count="$ROOT_START_SEC" conv=notrunc status=none
     if [[ "$SRC_PTTYPE" == "gpt" ]]; then
-        # Relocate backup GPT header to compact image tail AND replace oversized root partition in one sgdisk call
-        SGDISK_CAP_ARGS=(-e -d "$ROOT_PARTNUM" -n "${ROOT_PARTNUM}:${ROOT_START_SEC}:0" -t "${ROOT_PARTNUM}:8300")
+        # Relocate backup GPT header to compact image tail AND replace oversized root partition in one sgdisk call.
+        # On 4Kn disks (4096B LBA), sgdisk MUST operate on a `-b 4096` loop device (raw file assumes 512B).
+        SGDISK_CAP_ARGS=(-e -d "$ROOT_PARTNUM" -n "${ROOT_PARTNUM}:${ROOT_START_LBA}:0" -t "${ROOT_PARTNUM}:8300")
         [[ -n "$ROOT_PARTUUID" ]] && SGDISK_CAP_ARGS+=(-u "${ROOT_PARTNUM}:${ROOT_PARTUUID}")
         [[ -n "$ROOT_PARTNAME" ]] && SGDISK_CAP_ARGS+=(-c "${ROOT_PARTNUM}:${ROOT_PARTNAME}")
-        sgdisk "${SGDISK_CAP_ARGS[@]}" "$WORK_IMG" >/dev/null 2>&1
-        sgdisk -v "$WORK_IMG" >/dev/null
+        if [[ "$IMG_LOG_SEC" == "4096" ]]; then
+            _CAP_GPT_LOOP="$(losetup --find --show -b 4096 "$WORK_IMG")"
+            _IMG_LOOPS+=("$_CAP_GPT_LOOP")
+            sgdisk "${SGDISK_CAP_ARGS[@]}" "$_CAP_GPT_LOOP" >/dev/null 2>&1
+            sgdisk -v "$_CAP_GPT_LOOP" >/dev/null
+            losetup -d "$_CAP_GPT_LOOP"
+            _IMG_LOOPS=()
+        else
+            sgdisk "${SGDISK_CAP_ARGS[@]}" "$WORK_IMG" >/dev/null 2>&1
+            sgdisk -v "$WORK_IMG" >/dev/null
+        fi
     else
-        _rewrite_dos_part "$WORK_IMG" "$ROOT_PARTNUM" "$ROOT_START_SEC" 0
+        _rewrite_dos_part "$WORK_IMG" "$ROOT_PARTNUM" "$ROOT_START_LBA" 0
     fi
 
-    DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
+    _DST_LOOP_ARGS=(--find --show -P)
+    [[ "$IMG_LOG_SEC" == "4096" ]] && _DST_LOOP_ARGS+=(-b 4096)
+    DST_LOOP="$(losetup "${_DST_LOOP_ARGS[@]}" "$WORK_IMG")"
     _IMG_LOOPS+=("$DST_LOOP")
     DST_ROOT_PART="${DST_LOOP}p${ROOT_PARTNUM}"
     _wait_for_block_node "$DST_ROOT_PART"
@@ -1442,11 +1519,14 @@ if [[ -n "$SOURCE_DEV" || "$LIVE_ROOT" == "true" ]]; then
     losetup -d "$DST_LOOP"
     _IMG_LOOPS=()
 else
+    IMG_LOG_SEC="$(_img_detect_sector_size "$SOURCE_IMG")"
     SRC_IMG_MIB=$(( ($(wc -c < "$SOURCE_IMG" | tr -dc '0-9') / 1048576) + 512 ))
     _setup_work_img "$SRC_IMG_MIB"
-    log_brak "Cloning ${SOURCE_IMG} -> ${WORK_IMG} (source untouched)..."
+    log_brak "Cloning ${SOURCE_IMG} (${IMG_LOG_SEC}B LBA) -> ${WORK_IMG} (source untouched)..."
     cp --sparse=auto "$SOURCE_IMG" "$WORK_IMG"
-    DST_LOOP="$(losetup --find --show -P "$WORK_IMG")"
+    _SRC_LOOP_ARGS=(--find --show -P)
+    [[ "$IMG_LOG_SEC" == "4096" ]] && _SRC_LOOP_ARGS+=(-b 4096)
+    DST_LOOP="$(losetup "${_SRC_LOOP_ARGS[@]}" "$WORK_IMG")"
     _IMG_LOOPS+=("$DST_LOOP")
     DST_ROOT_PART="$(_find_ext4_root_part "$DST_LOOP")"
     [[ -n "$DST_ROOT_PART" && -b "$DST_ROOT_PART" ]] || log_fatal "No ext4 root partition found in ${WORK_IMG}"
@@ -1462,7 +1542,9 @@ else
 fi
 
 # Shrink ext4 + GPT partition to minimal footprint + headroom + zerofree
-SHRINK_LOOP="$(losetup --find --show -P "$WORK_IMG")"
+_SHRINK_LOOP_ARGS=(--find --show -P)
+[[ "$IMG_LOG_SEC" == "4096" ]] && _SHRINK_LOOP_ARGS+=(-b 4096)
+SHRINK_LOOP="$(losetup "${_SHRINK_LOOP_ARGS[@]}" "$WORK_IMG")"
 _IMG_LOOPS+=("$SHRINK_LOOP")
 if command -v udevadm >/dev/null 2>&1; then
     udevadm settle 2>/dev/null || true
@@ -1471,6 +1553,7 @@ SHRINK_PART="$(_find_ext4_root_part "$SHRINK_LOOP")"
 [[ -n "$SHRINK_PART" && -b "$SHRINK_PART" ]] || log_fatal "No ext4 root partition found on ${SHRINK_LOOP}"
 SHRINK_PARTNUM="$(_block_partnum "$SHRINK_PART")"
 SHRINK_START_SEC="$(_block_start_sector "$SHRINK_PART")"
+SHRINK_START_LBA=$(( (SHRINK_START_SEC * 512) / IMG_LOG_SEC ))
 
 log_brak "Compacting ext4 filesystem on ${SHRINK_PART}..."
 _safe_e2fsck "$SHRINK_PART"
@@ -1515,21 +1598,36 @@ fi
 losetup -d "$SHRINK_LOOP"
 _IMG_LOOPS=()
 
-NEW_PART_SECTORS=$(( (TARGET_EXT4_MIB + 8) * 2048 ))
-NEW_END_SEC=$(( SHRINK_START_SEC + NEW_PART_SECTORS - 1 ))
-NEW_TOTAL_BYTES=$(( (NEW_END_SEC + 64) * 512 ))
+NEW_PART_LBAS=$(( (TARGET_EXT4_MIB + 8) * 1048576 / IMG_LOG_SEC ))
+NEW_END_LBA=$(( SHRINK_START_LBA + NEW_PART_LBAS - 1 ))
+NEW_TOTAL_BYTES=$(( (NEW_END_LBA + 64) * IMG_LOG_SEC ))
 
 if [[ "$IMG_PTTYPE" == "gpt" ]]; then
-    SGDISK_SHRINK_ARGS=(-d "$SHRINK_PARTNUM" -n "${SHRINK_PARTNUM}:${SHRINK_START_SEC}:${NEW_END_SEC}")
+    SGDISK_SHRINK_ARGS=(-d "$SHRINK_PARTNUM" -n "${SHRINK_PARTNUM}:${SHRINK_START_LBA}:${NEW_END_LBA}")
     [[ -n "$PART_TYPE" ]] && SGDISK_SHRINK_ARGS+=(-t "${SHRINK_PARTNUM}:${PART_TYPE}")
     [[ -n "$PART_GUID" ]] && SGDISK_SHRINK_ARGS+=(-u "${SHRINK_PARTNUM}:${PART_GUID}")
     [[ -n "$PART_NAME" ]] && SGDISK_SHRINK_ARGS+=(-c "${SHRINK_PARTNUM}:${PART_NAME}")
-    sgdisk "${SGDISK_SHRINK_ARGS[@]}" "$WORK_IMG" >/dev/null
-    truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
-    sgdisk -e "$WORK_IMG" >/dev/null 2>&1
-    sgdisk -v "$WORK_IMG" >/dev/null
+    if [[ "$IMG_LOG_SEC" == "4096" ]]; then
+        _FIX_LOOP="$(losetup --find --show -b 4096 "$WORK_IMG")"
+        _IMG_LOOPS+=("$_FIX_LOOP")
+        sgdisk "${SGDISK_SHRINK_ARGS[@]}" "$_FIX_LOOP" >/dev/null
+        losetup -d "$_FIX_LOOP"
+        _IMG_LOOPS=()
+        truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
+        _FIX_LOOP="$(losetup --find --show -b 4096 "$WORK_IMG")"
+        _IMG_LOOPS+=("$_FIX_LOOP")
+        sgdisk -e "$_FIX_LOOP" >/dev/null 2>&1
+        sgdisk -v "$_FIX_LOOP" >/dev/null
+        losetup -d "$_FIX_LOOP"
+        _IMG_LOOPS=()
+    else
+        sgdisk "${SGDISK_SHRINK_ARGS[@]}" "$WORK_IMG" >/dev/null
+        truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
+        sgdisk -e "$WORK_IMG" >/dev/null 2>&1
+        sgdisk -v "$WORK_IMG" >/dev/null
+    fi
 else
-    _rewrite_dos_part "$WORK_IMG" "$SHRINK_PARTNUM" "$SHRINK_START_SEC" "$NEW_PART_SECTORS"
+    _rewrite_dos_part "$WORK_IMG" "$SHRINK_PARTNUM" "$SHRINK_START_LBA" "$NEW_PART_LBAS"
     truncate -s "$NEW_TOTAL_BYTES" "$WORK_IMG"
     sfdisk -d "$WORK_IMG" >/dev/null
 fi
@@ -1577,6 +1675,16 @@ if [[ "$IMAGE_NAME" == *rv2-blackdrive* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash rv2-blackdrive sd <disk> --from-staging --ssh-key auto\n"
     printf "\nOnce validated, pin in src/images/brakerbox/rv2-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *p550-eswin20t* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash p550-eswin20t usb <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/blaisebox/p550-eswin20t/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *jupiter2-a100* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash jupiter2-a100 nvme <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/blaisebox/jupiter2-a100/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *p550-blackdrive* ]]; then
     printf "\nLocal test-flash command:\n"

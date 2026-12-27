@@ -39,6 +39,7 @@ Edge AI editions are named directly after their active inference accelerator:
 | :--- | :--- | :--- |
 | **Hailo8L / Hailo8 / Hailo10H** | Discrete M.2 / PCIe Hailo NPU modules (Hailo-8L 13 TOPS, Hailo-8 26 TOPS, Hailo-10H 20 TOPS with 8GB LPDDR4X) | Per-module HailoX editions providing PCIe, DMA/IRQ, thermal, and runtime tunes tailored to each specific Hailo silicon generation. |
 | **A100** | Milk-V Jupiter 2 integrated 8-core A100 AI processor (30 TOPS INT8) | Self-contained native RISC-V edge inference node tuned around Jupiter 2's onboard NPU with zero discrete PCIe accelerator overhead. |
+| **Eswin20T** | SiFive HiFive Premier P550 integrated ESWIN EIC7700X 20 TOPS NPU + 4× AI DSP (RockOS) | Self-contained 4-hart OoO edge AI appliance locking 1.50 GHz NPU + 1.04 GHz DSPs, active `pwm1=80%` cooling, 4-hart PLIC isolation, `BBR` 1GbE, HS400 eMMC `none/rqa=1`, and non-OS NVMe masking. |
 | **KyX1** | SpacemiT K1/M1 integrated Ky X1 vector/AI engine (2 TOPS INT8) | Ultra-compact SBC edge inference edition for low-power vision and sensor-pipeline workloads (e.g. OrangePi RV2). |
 
 ### Heavy AI Editions (`BabbageBox`)
@@ -77,6 +78,8 @@ Platform-exclusive editions built on alternate BSPs or vendor OS stacks that unl
 - **[BrakerBox-VF2:BlackDrive](brakerbox/vf2/blackdrive/build.md):** Canonical 4-hart 2-Wide In-Order StarFive VisionFive 2 v1.3B (JH7110, 4× SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + native `4Kn` Dual-LVM `1TB WD_BLACK SN770` (`PCIe Gen2 ×1`) edge data broker featuring PostgreSQL 18.7 `io_uring` (`eic=16`, `io_combine_limit=256kB`, `Sv39` HugePages), SN770 `APST=0` / `io_timeout=3000ms` PLDA MSI-X hardening, 3-way PLIC IRQ isolation (`-48.2%` LAN RTT, `+80.4%` `c=1` SQL RO), warning-free NFS-Ganesha V15.13 (`MemoryHigh=2560M`, `+68.3%` `stat`), and `8,001 rows/s` zero-drop `PigeonCoop` ingestion ([Tuning Engineering Log](brakerbox/vf2/blackdrive/tuning-process.md)).
 
 ### BlaiseBox:
+
+- **[BlaiseBox-P550:Eswin20T](blaisebox/p550/eswin20t/build.md):** Hyper-tuned SiFive HiFive Premier P550 (`ESWIN EIC7700X`, 4× 3-Wide OoO P550 @ `1.80 GHz`, `32 GiB` LPDDR5, `128 GB` HS400 eMMC, RockOS `6.6.88-win2030`) integrated `20 TOPS` NPU (`1.50 GHz`) + 4× AI DSP (`1.04 GHz`) edge AI inference appliance featuring active `pwm1=80%` cooling (`0` thermal throttling across 60 s `31.4 W` soaks), 4-hart PLIC IRQ isolation, `st_gmac` `BBR + pfifo_fast` 1GbE (`+144 Mbps` bidir over `cubic`), HS400 eMMC `none/rqa=1` (`-70.8%` mixed write p99), non-OS PCIe NVMe masking, `972 MiB` Race-Car rootfs, and a pure-RISC-V `BabbageBox-Titan` training/quantization/compilation toolchain ([Tuning Engineering Log](blaisebox/p550/eswin20t/tuning-process.md)).
 
 - **[BlaiseBox-VF2:Hailo8](blaisebox/vf2/hailo8/build.md):** Hyper-tuned StarFive VisionFive 2 v1.3B (JH7110, 4× 2-Wide In-Order SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + Hailo-8 M.2 NPU (26 TOPS INT8, PCIe Gen2 ×1) edge AI inference node with 3-way PLIC IRQ isolation, `MRRS=4096 B` / `D0` persistence, and `2.18×–5.39×` mixed-pipeline throughput scaling ([Tuning Engineering Log](blaisebox/vf2/hailo8/tuning-process.md)).
 

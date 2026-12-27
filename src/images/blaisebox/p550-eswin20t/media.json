@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "board": "blaisebox/p550-eswin20t",
+  "tag": "p550-eswin20t",
+  "name": "BlaiseBox-P550:Eswin20T (SiFive HiFive Premier P550 EIC7700X Integrated 20T NPU + 4x AI DSP)",
+  "role": "blaisebox",
+  "variant": "eswin20t",
+  "soc": "eswin/eic7700x",
+  "arch": "riscv64",
+  "default_os": "rockos-trixie",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "usb": {
+      "mode": "uboot_ext4",
+      "description": "U-Boot ext4 recovery USB stick for P550 onboard HS400 eMMC flashing (es_fs write usb 0 -> mmc 0; RockOS 6.6.88-win2030 Race-Car ESWIN 20T NPU + 4x AI DSP, non-OS NVMe masked)",
+      "image": "drewvlabs-blaisebox-p550-eswin20t-rockos-trixie-riscv64.img.zst",
+      "sha256": "d45ba580ac4329cd73ea38ac48aab8f280745a5157e0181e4bee1778dfd95c74",
+      "uboot_payload": "drewvlabs-blaisebox-p550-eswin20t-rockos-trixie-riscv64.img",
+      "fs_label": "P550_BLAISE",
+      "min_size_gib": 16,
+      "max_safe_gib": 256,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BlaiseBox-P550:Eswin20T (SiFive HiFive Premier P550) Bring-Up:",
+        "   1. Any PCIe NVMe drive seated in the PCIe Gen3 x4 slot is",
+        "      automatically ignored and unbound at boot without touching its",
+        "      data (unplug USB JBOD enclosures during U-Boot eMMC flashing).",
+        "   2. Connect serial console (115200 8N1 on /dev/ttyUSB2), halt U-Boot",
+        "      autoboot, and flash the onboard HS400 eMMC (mmc 0):",
+        "        => usb reset",
+        "        => ls usb 0",
+        "        => es_fs write usb 0 drewvlabs-blaisebox-p550-eswin20t-rockos-trixie-riscv64.img mmc 0",
+        "        => reset",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands the eMMC root ext4 partition (mmcblk0p3).",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - SSH: ssh braker@<p550-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Validate ESWIN 20T NPU, 4x AI DSP & Day-1 readiness:",
+        "      sudo /opt/eswin/bin/es_hw_watcher -i 1 -c 2",
+        "      sudo brakerrak deeptune --role blaisebox --tune eswin20t status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": [
+    "fusb",
+    "hdmi"
+  ]
+}

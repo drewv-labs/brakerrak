@@ -109,6 +109,7 @@ EDITION_SPECS: dict[str, EditionSpec] = {
     "a100": EditionSpec(slug="a100", owner_role="blaisebox", rvdk_tune="ai:native"),
     "kyx1": EditionSpec(slug="kyx1", owner_role="blaisebox", rvdk_tune="ai:native"),
     "rockai": EditionSpec(slug="rockai", owner_role="blaisebox", rvdk_tune="ai:native"),
+    "eswin20t": EditionSpec(slug="eswin20t", owner_role="blaisebox", rvdk_tune="ai:native"),
 }
 
 EDITION_ALIASES: dict[str, str] = {
@@ -139,6 +140,9 @@ EDITION_ALIASES: dict[str, str] = {
     "kyx1": "kyx1",
     "ky-x1": "kyx1",
     "rockai": "rockai",
+    "eswin20t": "eswin20t",
+    "eswin-20t": "eswin20t",
+    "eic7700-npu": "eswin20t",
 }
 
 
@@ -188,6 +192,7 @@ TUNE_ALIASES: dict[str, str] = {
     "ai:nvidia": "ai:gpu",
     "ai:dgpu": "ai:gpu",
     "ai:native": "ai:native",
+    "native": "ai:native",
     "ai:onboard": "ai:native",
     "ai:soc": "ai:native",
     "ai:npu": "ai:native",

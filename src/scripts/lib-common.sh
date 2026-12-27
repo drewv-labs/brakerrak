@@ -788,7 +788,7 @@ brak_normalize_tune() {
         ai:blackhole|ai:tenstorrent|ai:tt|ai:p150|ai:p150a)  printf 'ai:blackhole\n' ;;
         ai:hailo|ai:hailo8|ai:hailo10|ai:hailo10h)           printf 'ai:hailo\n' ;;
         ai:gpu|ai:amd|ai:nvidia|ai:dgpu)                     printf 'ai:gpu\n' ;;
-        ai:native|ai:onboard|ai:soc|ai:npu)                  printf 'ai:native\n' ;;
+        ai:native|native|ai:onboard|ai:soc|ai:npu)           printf 'ai:native\n' ;;
         *)                                                   printf '\n' ;;
     esac
 }
@@ -1480,6 +1480,7 @@ brak_normalize_edition_tune() {
         a100)                                printf 'a100\n' ;;
         kyx1|ky-x1)                          printf 'kyx1\n' ;;
         rockai)                              printf 'rockai\n' ;;
+        eswin20t|eswin-20t|eic7700-npu)      printf 'eswin20t\n' ;;
         *)                                   printf '\n' ;;
     esac
 }
@@ -1495,7 +1496,7 @@ brak_edition_to_rvdk_tune() {
             printf 'ai:blackhole\n' ;;
         hailohive|hailo8l|hailo8|hailo10h)
             printf 'ai:hailo\n' ;;
-        a100|kyx1|rockai)
+        a100|kyx1|rockai|eswin20t)
             printf 'ai:native\n' ;;
         *)
             printf '\n' ;;
@@ -1511,7 +1512,7 @@ brak_edition_owner_role() {
             printf 'brakerbox\n' ;;
         blackhole|hailohive)
             printf 'babbagebox\n' ;;
-        hailo8l|hailo8|hailo10h|a100|kyx1|rockai)
+        hailo8l|hailo8|hailo10h|a100|kyx1|rockai|eswin20t)
             printf 'blaisebox\n' ;;
         *)
             printf '\n' ;;
@@ -1588,6 +1589,17 @@ brak_board_short_tag() {
         *)
             printf '%s\n' "${raw##*/}"
             ;;
+    esac
+}
+
+# Map board/SoC slug (e.g. eswin-eic7700x, p550, spacemit-k3, jupiter2) -> default native-NPU edition slug when invoked via `--tune native|ai:native`.
+brak_native_edition_for_board() {
+    local short_target
+    short_target="$(brak_board_short_tag "${1:-}")"
+    case "$short_target" in
+        p550|megrez|starpro64) printf 'eswin20t\n' ;;
+        jupiter2|aiboxk3)      printf 'a100\n' ;;
+        *)                     printf '\n' ;;
     esac
 }
 

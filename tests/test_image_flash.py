@@ -23,6 +23,12 @@ TITAN_BLACKDRIVE_MEDIA_JSON = (
 P550_BLACKDRIVE_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "brakerbox" / "p550-blackdrive" / "media.json"
 )
+P550_ESWIN20T_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "blaisebox" / "p550-eswin20t" / "media.json"
+)
+JUPITER2_A100_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "blaisebox" / "jupiter2-a100" / "media.json"
+)
 VF2_HAILO8_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "blaisebox" / "vf2-hailo8" / "media.json"
 )
@@ -1103,4 +1109,211 @@ def test_build_image_sysprep_p550_blackdrive_preserves_dual_lvm_and_scrubs_mosqu
     assert "eswin-eic7700x" in tmpl_txt
     assert "max_conns = 24" in tmpl_txt
     assert "min_conns = 6" in tmpl_txt
+
+
+def test_p550_eswin20t_media_manifest_schema() -> None:
+    """Validate BlaiseBox-P550:Eswin20T manifest matches RVDK uboot_ext4 recovery USB contract."""
+    data = json.loads(P550_ESWIN20T_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "blaisebox/p550-eswin20t"
+    assert data["tag"] == "p550-eswin20t"
+    assert data["role"] == "blaisebox"
+    assert data["variant"] == "eswin20t"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "rockos-trixie"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["image"] == "drewvlabs-blaisebox-p550-eswin20t-rockos-trixie-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-blaisebox-p550-eswin20t-rockos-trixie-riscv64.img"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "es_fs write usb 0" in notes
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "es_hw_watcher" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-eswin20t",
+        "blaisebox-p550-eswin20t",
+        "p550:eswin20t",
+        "p550-native",
+        "blaisebox/p550-eswin20t",
+    ],
+)
+def test_flash_wrapper_resolves_p550_eswin20t_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BlaiseBox-P550:Eswin20T aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-blaisebox-p550-eswin20t-rockos-trixie-riscv64.img.zst"
+    payload = b"blaisebox-p550-eswin20t-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "blaisebox/p550-eswin20t", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_jupiter2_a100_media_manifest_schema() -> None:
+    """Validate BlaiseBox-Jupiter2:A100 manifest matches RVDK 4Kn UEFI NVMe contract."""
+    data = json.loads(JUPITER2_A100_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "blaisebox/jupiter2-a100"
+    assert data["tag"] == "jupiter2-a100"
+    assert data["role"] == "blaisebox"
+    assert data["variant"] == "a100"
+    assert data["soc"] == "spacemit/k3"
+    assert data["default_os"] == "ubuntu-26.04"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"nvme"}
+
+    spec = data["media"]["nvme"]
+    assert spec["mode"] == "raw"
+    assert spec["require_4kn_sector"] is True
+    assert spec["gpt_fixup"] is True
+    assert spec["image"] == "drewvlabs-blaisebox-jupiter2-a100-ubuntu-26.04-riscv64.img.zst"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "spacemit-tcm-smi" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "jupiter2-a100",
+        "blaisebox-jupiter2-a100",
+        "jupiter2:a100",
+        "jupiter2-native",
+        "blaisebox/jupiter2-a100",
+    ],
+)
+def test_flash_wrapper_resolves_jupiter2_a100_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BlaiseBox-Jupiter2:A100 aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-blaisebox-jupiter2-a100-ubuntu-26.04-riscv64.img.zst"
+    payload = b"blaisebox-jupiter2-a100-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "nvme",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "blaisebox/jupiter2-a100", "nvme", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_sysprep_scrubs_pigeoneer_and_mac_locked_netplan(tmp_path: Path) -> None:
+    """Sysprep removes lab-bound pigeoneer state and strips hardware MAC locks from netplan."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    (root / "etc/pigeons").mkdir(parents=True, exist_ok=True)
+    (root / "etc/netplan").mkdir(parents=True, exist_ok=True)
+    (root / "etc/pigeons/pigeoneer.toml").write_text(
+        'broker = "tcp://10.99.88.97:1883"\n', encoding="utf-8"
+    )
+    (root / "etc/pigeons/pigeoneer.env").write_text(
+        "PIGEON_NODE=devbox-sample\n", encoding="utf-8"
+    )
+    (root / "etc/systemd/system/pigeoneer.service").write_text(
+        "[Unit]\nDescription=Pigeoneer (devbox-sample)\n", encoding="utf-8"
+    )
+    (root / "etc/systemd/system/multi-user.target.wants/pigeoneer.service").symlink_to(
+        "/etc/systemd/system/pigeoneer.service"
+    )
+    (root / "etc/netplan/50-cloud-init.yaml").write_text(
+        "network:\n"
+        "  version: 2\n"
+        "  ethernets:\n"
+        "    end0:\n"
+        "      match:\n"
+        '        macaddress: "aa:bb:cc:dd:ee:ff"\n'
+        "      dhcp4: true\n",
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-blaisebox-jupiter2-a100-ubuntu-26.04-riscv64.img",
+            "--hostname",
+            "blaisebox-jupiter2",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.|aa:bb:cc:dd:ee:ff",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    assert not (root / "etc/pigeons/pigeoneer.toml").exists()
+    assert not (root / "etc/pigeons/pigeoneer.env").exists()
+    assert not (root / "etc/systemd/system/pigeoneer.service").exists()
+    assert not (root / "etc/systemd/system/multi-user.target.wants/pigeoneer.service").exists()
+    np_txt = (root / "etc/netplan/50-cloud-init.yaml").read_text(encoding="utf-8")
+    assert "macaddress" not in np_txt
+    assert "dhcp4: true" in np_txt
+
 

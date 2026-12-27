@@ -155,6 +155,8 @@ def test_default_role_tune_when_omitted(role: str, expected_tune: str) -> None:
         ("blaisebox", "a100", "spacemit-k3", True),
         ("blaisebox", "kyx1", "spacemit-k1", True),
         ("blaisebox", "rockai", "eswin-eic7700x", True),
+        ("blaisebox", "eswin20t", "eswin-eic7700x", True),
+        ("blaisebox", "eswin-20t", "eswin-eic7700x", True),
         ("devbox", "bidrive", "ultrarisc-dp1000", True),
         ("devbox", "blackdrive", "starfive-jh7110", True),
         ("devbox", "slonik", "starfive-jh7110", True),
@@ -258,6 +260,13 @@ def test_flat_edition_store_naming_and_resolution() -> None:
         f'printf "27:%s\\n" "$(brak_resolve_edition_script '
         f'{eng} babbagebox dp1000 p150a)"\n'
         f'printf "28:%s\\n" "$(brak_resolve_edition_script {eng} devbox titan blackhole)"\n'
+        f'printf "29:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox sifive/p550 eswin20t)"\n'
+        f'printf "30:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} blaisebox eswin-eic7700x eswin-20t)"\n'
+        f'printf "31:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 eswin20t)"\n'
+        f'printf "32:%s\\n" "$(brak_native_edition_for_board sifive/p550)"\n'
+        f'printf "33:%s\\n" "$(brak_normalize_tune native)"\n'
     )
     assert res.returncode == 0, res.stderr
     out = dict(line.split(":", 1) for line in res.stdout.splitlines() if ":" in line)
@@ -289,6 +298,11 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     assert out["26"].endswith("/src/deeptune/babbagebox-titan-blackhole.sh")
     assert out["27"].endswith("/src/deeptune/babbagebox-titan-blackhole.sh")
     assert out["28"].endswith("/src/deeptune/babbagebox-titan-blackhole.sh")
+    assert out["29"].endswith("/src/deeptune/blaisebox-p550-eswin20t.sh")
+    assert out["30"].endswith("/src/deeptune/blaisebox-p550-eswin20t.sh")
+    assert out["31"].endswith("/src/deeptune/blaisebox-p550-eswin20t.sh")
+    assert out["32"] == "eswin20t"
+    assert out["33"] == "ai:native"
 
 
 def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
@@ -309,6 +323,7 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert "blaisebox-vf2-hailo8" in list_res.stdout
     assert "blaisebox-vf2-hailo8l" in list_res.stdout
     assert "blaisebox-rv2-hailo8" in list_res.stdout
+    assert "blaisebox-p550-eswin20t" in list_res.stdout
     assert "babbagebox-titan-blackhole" in list_res.stdout
 
     for script_name in (
@@ -321,6 +336,7 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
         "blaisebox-vf2-hailo8.sh",
         "blaisebox-vf2-hailo8l.sh",
         "blaisebox-rv2-hailo8.sh",
+        "blaisebox-p550-eswin20t.sh",
         "babbagebox-titan-blackhole.sh",
     ):
         chk = subprocess.run(
@@ -634,6 +650,81 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert "ultrarisc,dp1000-pvt" in bh_src
     assert 'BUILT_MODULE_NAME[0]=\\"corepvt-ultrarisc\\"' in bh_src
     assert "UR-DP1000 PVT" in bh_src
+
+    # Verify P550:Eswin20T preconditions, udev add_random-before-read_ahead_kb,
+    # systemd ordering after RVDK EIC7700X services, non-OS NVMe unbind, fan pwm1=80 & BBR+RPS=8
+    chk_p550_e20_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-p550-eswin20t.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_e20_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_e20_mismatch.stderr.lower()
+
+    p550_e20_src = (DEEPTUNE_STORE / "blaisebox-p550-eswin20t.sh").read_text(encoding="utf-8")
+    p550_e20_udev = next(
+        line for line in p550_e20_src.splitlines() if 'ATTR{queue/read_ahead_kb}="128"' in line
+    )
+    assert p550_e20_udev.index('ATTR{queue/add_random}="0"') < p550_e20_udev.index(
+        'ATTR{queue/read_ahead_kb}="128"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_e20_src
+    assert "eic7700x-cpufreq-performance.service" in p550_e20_src
+    assert "eic7700x-irq-affinity.service" in p550_e20_src
+    assert "rvdk-p550-fusb-off.service" in p550_e20_src
+    assert "0x010802" in p550_e20_src and "/driver/unbind" in p550_e20_src
+    assert "npu_debug_control=0 npu_dump_data_enable=0 loop_buf_enable=0" in p550_e20_src
+    assert "printf '80' > \"${h}/pwm1\"" in p550_e20_src
+    assert "net.ipv4.tcp_congestion_control = bbr" in p550_e20_src
+    assert "ethtool -C \"$nic\" rx-usecs 100 tx-usecs 128 tx-frames 16" in p550_e20_src
+
+    # Verify Jupiter2:A100 preconditions, native board mapping, Linux 6.18+ udev ordering,
+    # multi-UID TCM guard (fs.protected_regular=0), THP dual-optimum, and RVDK service ordering
+    res_nat_j2 = _run_bash(
+        f"source {shlex.quote(str(LIB_COMMON_SH))}\n"
+        "brak_native_edition_for_board jupiter2\n"
+        "brak_native_edition_for_board spacemit-k3\n"
+    )
+    assert res_nat_j2.returncode == 0, res_nat_j2.stderr
+    assert res_nat_j2.stdout.splitlines() == ["a100", "a100"]
+
+    chk_j2_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "blaisebox-jupiter2-a100.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_j2_mismatch.returncode != 0
+    assert "board mismatch" in chk_j2_mismatch.stderr.lower()
+
+    j2_src = (DEEPTUNE_STORE / "blaisebox-jupiter2-a100.sh").read_text(encoding="utf-8")
+    j2_udev = next(
+        line for line in j2_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+    )
+    assert j2_udev.index('ATTR{queue/add_random}="0"') < j2_udev.index(
+        'ATTR{queue/read_ahead_kb}="512"'
+    ), "read_ahead_kb must come AFTER add_random in Linux 6.18+ udev rules"
+    assert "fs.protected_regular = 0" in j2_src
+    assert "transparent_hugepage=always" in j2_src
+    assert "blaisebox-nothp-exec" in j2_src
+    assert "blaisebox-tcm-reaper" in j2_src
+    assert "spacemit-k3-irq-affinity.service" in j2_src
+    assert "rvdk-jupiter2-net-tune.service" in j2_src
+    assert "rvdk-thp-tune.service" in j2_src
+    assert 'ethtool -C "$NIC" rx-usecs 16' in j2_src
+    assert "net.ipv4.tcp_congestion_control = bbr" in j2_src
+    assert "nproc --all" in j2_src
 
     # Verify BRAKERRAK_EDITION is persisted in node.env key allowlist
     lib_src = LIB_COMMON_SH.read_text(encoding="utf-8")

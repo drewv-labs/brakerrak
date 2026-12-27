@@ -70,10 +70,10 @@ Subcommands:
 Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, amd64, arm64)
   --role <role>                       brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox
-  --tune <profile|edition>            Generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
+  --tune <profile|edition>            Generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | native
                                       Editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha |
                                       blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 |
-                                      rockdrive | rockvault | rockai (dispatches src/deeptune/{role}-{target}-{edition}.sh)
+                                      rockdrive | rockvault | rockai | eswin20t (dispatches src/deeptune/{role}-{target}-{edition}.sh)
   --no-deeptune | --skip-deeptune     Skip automatic RVDK DeepTune during forge (--deeptune accepted for idempotency)
   --media <nvme|sd>                   Override target storage medium (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>                   Host-assisted SD staging root (writes <dir>/config/node.env & ESP32-P4 artifacts)
@@ -287,7 +287,7 @@ Generic RVDK Tunes:
 BrakerRak Edition DeepTunes (`src/deeptune/{role}-{target}-{edition}.sh`):
   Data      : blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | rockdrive | rockvault
   BabbageBox: blackhole | hailohive
-  BlaiseBox : hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockai
+  BlaiseBox : hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockai | eswin20t (alias: native on P550)
 
 If --tune is omitted, role defaults apply generic RVDK DeepTune (brakerbox -> data,
 babbagebox/blaisebox -> ai, thingbox -> iot). Editions validate hardware preconditions
@@ -1215,7 +1215,7 @@ case "$ACTION" in
                     DT_EDITION="$_norm_dt_ed"
                     DT_RESOLVED_TUNE="$(brak_edition_to_rvdk_tune "$_norm_dt_ed")"
                 else
-                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
+                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native|native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai|eswin20t)"
                 fi
             fi
         fi
@@ -1227,6 +1227,17 @@ case "$ACTION" in
         _brak_resolve_board_slug
         _dt_board_script="boards/${BOARD_SLUG}/deeptune.sh"
         _dt_effective_role="${DT_ROLE:-brakerbox}"
+        _dt_raw_tune_lc="$(tr '[:upper:]' '[:lower:]' <<< "${DT_EXPLICIT_TUNE:-}")"
+        if [[ -z "$DT_EDITION" && "$_dt_raw_tune_lc" == "native" ]]; then
+            case "$_dt_effective_role" in
+                blaisebox|devbox|mulebox)
+                    _dt_nat_ed="$(brak_native_edition_for_board "${TARGET_TAG:-${TARGET_BOARD:-}}")"
+                    if [[ -n "$_dt_nat_ed" ]] && brak_resolve_edition_script "$LOCAL_ROOT" "$_dt_effective_role" "${TARGET_TAG:-${TARGET_BOARD:-}}" "$_dt_nat_ed" >/dev/null 2>&1; then
+                        DT_EDITION="$_dt_nat_ed"
+                    fi
+                    ;;
+            esac
+        fi
         for a in ${DT_PASS_ARGS[@]+"${DT_PASS_ARGS[@]}"}; do
             if [[ "$a" == "list" || "$a" == "--list" ]]; then
                 brak_list_edition_scripts "$LOCAL_ROOT"
@@ -1808,6 +1819,7 @@ if [[ -z "$CLI_STAGE_DIR" && -z "${BRAKERRAK_NODE_ENV:-}" && -n "$FACTORY_USER" 
 fi
 
 # Validate explicit --tune fail-fast before reading/mutating node.env (generic or Edition slug)
+_CLI_RAW_DEEPTUNE_TUNE="${CLI_DEEPTUNE_TUNE:-}"
 if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
     _norm_cli_tune="$(brak_normalize_tune "$CLI_DEEPTUNE_TUNE")"
     if [[ -n "$_norm_cli_tune" ]]; then
@@ -1817,7 +1829,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
         if [[ -n "$_norm_cli_ed" ]]; then
             CLI_DEEPTUNE_TUNE="$_norm_cli_ed"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockdrive | rockvault | rockai)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockdrive | rockvault | rockai | eswin20t)"
         fi
     fi
 fi
@@ -1966,7 +1978,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
             BRAKERRAK_EDITION="$_cli_norm_ed"
             RVDK_TUNE_PROFILE="$(brak_edition_to_rvdk_tune "$_cli_norm_ed")"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native|native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai|eswin20t)"
         fi
     fi
 else
@@ -1980,6 +1992,23 @@ else
     if [[ -n "$BRAKERRAK_EDITION" ]]; then
         BRAKERRAK_EDITION="$(brak_normalize_edition_tune "$BRAKERRAK_EDITION")"
     fi
+fi
+
+# Resolve board-native Edition when invoked with `--tune native` (e.g., P550 -> eswin20t, Jupiter 2 -> a100)
+_cli_raw_tune_lc="$(tr '[:upper:]' '[:lower:]' <<< "${_CLI_RAW_DEEPTUNE_TUNE:-}")"
+if [[ -z "${BRAKERRAK_EDITION:-}" && "$_cli_raw_tune_lc" == "native" ]]; then
+    case "${NODE_ROLE:-}" in
+        blaisebox|devbox|mulebox)
+            _forge_nat_ed="$(brak_native_edition_for_board "${TARGET_TAG:-${TARGET_BOARD:-}}")"
+            if [[ -n "$_forge_nat_ed" ]] && brak_resolve_edition_script "$LOCAL_ROOT" "$NODE_ROLE" "${TARGET_TAG:-${TARGET_BOARD:-}}" "$_forge_nat_ed" >/dev/null 2>&1; then
+                BRAKERRAK_EDITION="$_forge_nat_ed"
+                if [[ "$BRAKERRAK_EDITION" != "$SAVED_EDITION" ]]; then
+                    _EDITION_FLIPPED="true"
+                    WRITE_NODE_ENV="true"
+                fi
+            fi
+            ;;
+    esac
 fi
 
 # Apply devbox/mulebox tune-driven ENABLE_POSTGRES default on Pass 1, role flip, tune flip,
@@ -2013,10 +2042,10 @@ fi
 
 TARGET_HOSTNAME="${CLI_HOSTNAME:-${TARGET_HOSTNAME:-${NODE_ROLE}-${TARGET_TAG}}}"
 TARGET_ARCH="${TARGET_ARCH:-riscv64}"
-if [[ -z "${CLI_MEDIA:-}" && -z "${STORAGE_MEDIA:-}" ]]; then
+if [[ -z "${CLI_MEDIA:-}" && ( -z "${STORAGE_MEDIA:-}" || "$_ROLE_FLIPPED" == "true" || "$_EDITION_FLIPPED" == "true" ) ]]; then
     if [[ "${NODE_ROLE:-}" == "blaisebox" && "${ENABLE_POSTGRES:-false}" != "true" && "${ENABLE_NFS_SERVER:-false}" != "true" ]]; then
         case "${BRAKERRAK_EDITION:-}" in
-            hailo8|hailo8l)
+            hailo8|hailo8l|eswin20t)
                 if [[ "$(findmnt -no SOURCE / 2>/dev/null || true)" == /dev/mmcblk* ]]; then
                     STORAGE_MEDIA="sd"
                 fi
