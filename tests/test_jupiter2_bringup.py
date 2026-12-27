@@ -19,15 +19,15 @@ from tests.test_ort_snapshot import FakeSystemProbe
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def _make_k3_cpuinfo(hart_count: int = 8) -> str:
+def _make_k3_cpuinfo(hart_count: int = 16) -> str:
     stanzas = [
         "\n".join(
             [
                 f"processor\t: {idx}",
                 f"hart\t\t: {idx}",
-                "isa\t\t: rv64imafdcv_zba_zbb_zbc_zbs_zicbom_zicboz",
-                "mmu\t\t: sv48",
-                "uarch\t\t: spacemit,x100",
+                "isa\t\t: rv64imafdcvh_zicbom_zicbop_zicboz_zba_zbb_zbc_zbs",
+                "mmu\t\t: sv39",
+                f"uarch\t\t: {'spacemit,x100' if idx < 8 else 'spacemit,a100'}",
             ]
         )
         for idx in range(hart_count)
@@ -37,9 +37,9 @@ def _make_k3_cpuinfo(hart_count: int = 8) -> str:
 
 def _make_jupiter2_probe(
     *,
-    dt_model: str = "Milk-V Jupiter2",
-    harts: int = 8,
-    total_ram_kb: int = 32_000_000,
+    dt_model: str = "SpacemiT K3 Pico-ITX",
+    harts: int = 16,
+    total_ram_kb: int = 32_856_000,
     nvme_width: str = "4",
 ) -> FakeSystemProbe:
     files = {
@@ -166,7 +166,7 @@ class TestJupiter2SocProfiles:
         assert SOC_ALIASES[alias] == "spacemit-k3"
         prof = resolve_profile(alias)
         assert prof.slug == "spacemit-k3"
-        assert prof.expected_harts == 8
+        assert prof.expected_harts == 16
         assert prof.has_native_npu is True
 
     def test_k3_profile_accepts_gen3_x2_and_x4(self) -> None:

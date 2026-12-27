@@ -241,8 +241,8 @@ SOC_PROFILES: dict[str, SocProfile] = {
     ),
     "spacemit-k3": SocProfile(
         slug="spacemit-k3",
-        expected_harts=8,
-        cpu_desc="8x SpacemiT X100 Harts Online (RVA23 + 1024-bit RVV 1.0)",
+        expected_harts=16,
+        cpu_desc="16x SpacemiT K3 Harts Online (8x X100 + 8x A100, RVA23 + 1024-bit RVV 1.0)",
         ram_check_id="ORT-02_MEMORY_CAPACITY",
         ram_floor_kb=14_000_000,
         ram_variants_gb=(16, 32),
