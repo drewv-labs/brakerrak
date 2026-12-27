@@ -26,6 +26,15 @@ Named in tribute to database pioneer [Michael Stonebraker](https://en.wikipedia.
 **[NFS-Ganesha](https://github.com/nfs-ganesha/nfs-ganesha)**<br>
 Operating as a versatile userspace NFS system, **NFS-Ganesha** is the BrakerRak NFS standard. **Ganesha's** major super power for an R&D system is that it's shielded from crusty vendor BSP kernel modules across the variety of RISC-V boards out in the wild. Also... more elephants! NFSv4 kernel system is supported by BrakerRak via optional flags and config.
 
+
+### Hardware Storage Device Focus Anchors
+
+**[Western Digital Black M.2 NVMe Drives]()**<br>
+**WD_Black SN750, SN7100, and SN850X** NVMe drives serve as phase 1 development anchors.
+
+- `SN750` and `SN7100` drives are reserved for lighter, SBC workloads such as VF2 & RV2.
+- `SN850X` drives are reserved for heavier compute nodes such as P550, Titan, & Jupiter2.
+
 ### Hardware Accelerator Focus Anchors
 
 > Current **Hardware Accelerator Focus Anchors** represent phase 1 development anchors while project matures to ensure performance observations are captured accurately across silicon in a controlled manner with ongoing hardware accelerator support expansion to come.
@@ -72,25 +81,18 @@ Workload-specific tuning (`rvdk deeptune`) runs automatically for all non-`base`
 
 | SoC / Board | Core Complex & Pipeline | ISA Profile & Compiler Flags | Status |
 | :--- | :--- | :--- | :--- |
-| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz + 19.95 TOPS NPU) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** ([BrakerBox-P550:BlackVault](./doc/builds/brakerbox/p550/blackvault/build.md)) |
-| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** ([BrakerBox-VF2:BlackDrive](./doc/builds/brakerbox/vf2/blackdrive/build.md), [BlaiseBox-VF2:Hailo8](./doc/builds/blaisebox/vf2/hailo8/build.md)) |
-| SpacemiT K1/M1 (OPi RV2 / OPi R2S / Jupiter / BPI-F3 / CM6) | 8x SpacemiT X60 (2-Wide InO @ 1.6–1.8GHz + 2.0 TOPS) | RVA22 + 256-bit RVV 1.0 | **Active / Verified** ([BrakerBox-RV2:BlackDrive](./doc/builds/brakerbox/rv2/blackdrive/build.md)) |
-| UltraRISC UR-DP1000 (Milk-V Titan) | 8x UR-CP100 (4-Wide OoO @ 2.0GHz + PCIe Gen4 x16) | RVA22 + H-Ext 1.0 | **Active / Verified** ([BrakerBox-Titan:BiDrive](./doc/builds/brakerbox/titan/bidrive/build.md)) |
-| Tenstorrent Blackhole (p150a PCIe AI Accelerator) | 120x Tensix Tiles (600x RV32) + 16x SiFive X280 (@ 1.35GHz, 32GB GDDR6, PCIe Gen5 x16) | RV64GCV (512-bit RVV 1.0) + Tensix RV32 | **Active / Bring-Up** |
-| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** ([ThingBox-P4](./doc/builds/thingbox/p4/base/build.md)) |
-| SpacemiT K3 (Milk-V Jupiter 2 / Firefly AIBOX-K3) | 8x SpacemiT X100 (4-Wide OoO @ 2.4GHz + 60 TOPS) | RVA23 + 1024-bit RVV 1.0 | **Active / Bring-Up** |
+| ESWIN EIC7700X (HiFive Premier P550 / Milk-V Megrez) | 4x SiFive P550 (3-Wide OoO @ 1.4–1.8GHz + 19.95 TOPS NPU) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-p550) | **Active / Verified** |
+| StarFive JH7110 / JH7110S (VF2 / VF2 Lite / Mars / OPi RV) | 4x SiFive U74 (2-Wide InO @ 1.25–1.5GHz) | RVA20 (-O3 -march=rv64gc_zba_zbb -mcpu=sifive-u74) | **Active / Verified** |
+| UltraRISC UR-DP1000 (Milk-V Titan) | 8x UR-CP100 (4-Wide OoO @ 2.0GHz + PCIe Gen4 x16) | RVA22 + H-Ext 1.0 | **Active / Verified** |
+| SpacemiT K3 (Milk-V Jupiter 2 / Firefly AIBOX-K3) | 8x SpacemiT X100 (4-Wide OoO @ 2.4GHz + 60 TOPS) | RVA23 + 1024-bit RVV 1.0 | **Active / Verified** |
+| SpacemiT K1/M1 (OPi RV2 / OPi R2S / Jupiter / BPI-F3 / CM6) | 8x SpacemiT X60 (2-Wide InO @ 1.6–1.8GHz + 2.0 TOPS) | RVA22 + 256-bit RVV 1.0 | **Active / Verified** |
+| Tenstorrent Blackhole (p150a PCIe AI Accelerator) | 120x Tensix Tiles (600x RV32) + 16x SiFive X280 (@ 1.35GHz, 32GB GDDR6, PCIe Gen5 x16) | RV64GCV (512-bit RVV 1.0) + Tensix RV32 | **Active / Verified** |
+| Espressif ESP32-P4 (Waveshare ESP32-P4-WIFI6-DEV-KIT) | 2x HP RV32 Harts @ 360–400MHz + LP Hart (nommu, SDMMC + ESP32-C6 Wi-Fi 6) | RV32IMAFC + Zicsr/Zifencei + PIE SIMD (-mabi=ilp32f) | **Active / Bring-Up** |
 | SiFive Freedom U740 (HiFive Unmatched Rev B) | 4x SiFive U74 (2-Wide InO @ 1.2GHz + PCIe Gen3 x8) | RVA20 (RV64GC) | Planned |
 | Tenstorrent Atlantis | 8x Tenstorrent Ascalon-X (Wide OoO + PCIe Gen5) | RVA23 + 256-bit RVV 1.0 | Planned |
 
----
 
-<div align="center">
-
-<img src="./doc/assets/sifive-hifive-premier-p550-sn850x-server-layout.png" alt="BrakerBox-P550" width="500"/>
-
-*HiFive Premier P550 1U [BrakerBox-P550:BlackVault](./doc/builds/brakerbox/p550/blackvault/build.md) build*
-
-</div>
+> See [BrakerRak Edition Builds](./doc/edition-builds/README.md) for verification manifests, specs, benchmarks, and tuning process documentation. 
 
 ---
 
