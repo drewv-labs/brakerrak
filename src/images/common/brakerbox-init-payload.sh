@@ -365,8 +365,8 @@ else
         --nfs-mount /mnt/nfs_vault
         --nfs-lv lv_nfsvault
         --nfs-label NFS_VAULT
-        --primary-pct 45
-        --secondary-pct 30
+        --primary-pct 45%VG
+        --secondary-pct 30%VG
     )
     if [[ "$FORCE_WIPE" == "true" ]]; then
         NVME_ARGS+=(--force-wipe --yes)
@@ -420,6 +420,9 @@ log_ok "Started postgresql@18-main & postgresql.service"
 if [[ "$SINGLE_DRIVE" == "true" && ( -f /etc/ganesha/ganesha-blackdrive.conf.tmpl || -f /etc/ganesha/ganesha-blackdrive.conf ) ]]; then
     GANESHA_CONF="/etc/ganesha/ganesha-blackdrive.conf"
     GANESHA_EXPORT_DIR="/srv/nfs_vault"
+elif [[ -f /etc/ganesha/ganesha-rockdrive.conf.tmpl || -f /etc/ganesha/ganesha-rockdrive.conf ]]; then
+    GANESHA_CONF="/etc/ganesha/ganesha-rockdrive.conf"
+    GANESHA_EXPORT_DIR="/mnt/nfs_vault"
 elif [[ -f /etc/ganesha/ganesha-blackdrive.conf.tmpl || -f /etc/ganesha/ganesha-blackdrive.conf ]]; then
     GANESHA_CONF="/etc/ganesha/ganesha-blackdrive.conf"
     GANESHA_EXPORT_DIR="/mnt/nfs_vault"
@@ -428,7 +431,7 @@ else
     GANESHA_EXPORT_DIR="/mnt/nfs_vault"
 fi
 GANESHA_CLIENTS="$LAB_SUBNET"
-if [[ "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
+if [[ ( "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-rockdrive.conf" ) && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
     GANESHA_CLIENTS="${LAB_SUBNET}, 127.0.0.1"
 fi
 for _gc in "$GANESHA_CONF" /etc/ganesha/ganesha.conf; do

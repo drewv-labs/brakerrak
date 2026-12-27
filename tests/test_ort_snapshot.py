@@ -1207,6 +1207,29 @@ def test_hugepages_requires_both_sysctl_and_pg_huge_pages_status() -> None:
     checks_on = _assertions_by_id(payload_on)
     assert checks_on["ORT-D1_VM_HUGEPAGES"]["status"] == "PASS"
 
+    # Kernel compiled without CONFIG_HUGETLBFS (e.g., RockOS 6.6.88-win2030):
+    # /proc/sys/vm/nr_hugepages is absent so sysctl_baseline records "" -> PASS
+    probe_no_hugetlbfs = _make_probe(
+        nr_hugepages="",
+        pg_huge_pages_status="off",
+        mqtt_active=False,
+        nfs_ganesha_active=False,
+    )
+    probe_no_hugetlbfs.files.pop("/proc/sys/vm/nr_hugepages", None)
+    probe_no_hugetlbfs.existing_paths.discard("/proc/sys/vm/nr_hugepages")
+    payload_no_hp, _, _, _ = collect_snapshot(
+        probe_no_hugetlbfs,
+        soc="eswin-eic7700x",
+        stage="day1-post-forge",
+        node_env={"NODE_ROLE": "brakerbox"},
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks_no_hp = _assertions_by_id(payload_no_hp)
+    assert checks_no_hp["ORT-D1_VM_HUGEPAGES"]["status"] == "PASS"
+    assert "CONFIG_HUGETLBFS" in str(checks_no_hp["ORT-D1_VM_HUGEPAGES"]["actual"])
+
 
 def test_day1_xfs_mount_and_btrfs_raid_mount_stats() -> None:
     raid_cfg = json.dumps(

@@ -69,6 +69,8 @@ Platform-exclusive editions built on alternate BSPs or vendor OS stacks that unl
 
 ### BrakerBox:
 
+- **[BrakerBox-P550:RockDrive](brakerbox/p550/rockdrive/build.md):** Unlocked `1.80 GHz` RockOS (`Linux 6.6.88-win2030`, `Debian trixie/sid`) SiFive HiFive Premier P550 (`ESWIN EIC7700X`, 4× 3-Wide OoO P550, `32 GiB` LPDDR5) single-NVMe Race-Car edge data broker pairing soldered `128 GB` HS400 eMMC (`none/rqa=1/ra=128`, `936 MiB` rootfs / `205 MiB` Golden Image) with a native `4Kn` Dual-LVM `1TB WD_BLACK SN850X`, dual-1GbE `bond0` (`end0`+`end1` `balance-alb`, `1,868 Mbps` dual-peer egress, permanent `end0` MAC in `/run`, `BBR` + `RPS=0xc`), PostgreSQL 18.7 `io_uring` (`6GB` `shared_buffers`, `wal_compression=lz4`, `io_combine_limit=256kB`, `17.92 s` 50M-row Bitmap = `-33.6%` vs `1.4 GHz`), warning-free NFS-Ganesha 5.9 (`Minor_Versions=0,1` `READ_PLUS` fix, `RPC_Ioq_ThrdMax=16` `+45.1%` 1M Write), and `16,000 ev/s` zero-drop `PigeonCoop` ([Tuning Engineering Log](brakerbox/p550/rockdrive/tuning-process.md)).
+
 - **[BrakerBox-P550:BlackVault](brakerbox/p550/blackvault/build.md):** Heavy 1U SiFive HiFive Premier P550 (ESWIN EIC7700X, 4× 3-Wide OoO P550 @ 1.4 GHz, 32GB LPDDR5) edge data broker and multi-tier storage server.
 
 - **[BrakerBox-Titan:BiDrive](brakerbox/titan/bidrive/build.md):** High-velocity dual-NVMe Milk-V Titan (UltraRISC UR-DP1000, 8× 4-Wide OoO UR-CP100 @ 2.0 GHz, 32GB RAM) edge data broker pairing an onboard M.2 PCIe Gen4 ×4 OS SSD with a dedicated PCIe-adapted 4Kn Dual-LVM payload SSD (XFS + Btrfs zstd:1).

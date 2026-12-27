@@ -900,7 +900,7 @@ AUTOINSTALL=\"yes\""
             printf '%s\n' "$WANT_COREPVT_DKMS" | brak_atomic_write "${COREPVT_SRC_DIR}/dkms.conf" 0644
         fi
 
-        if ! dkms status "corepvt-ultrarisc/${COREPVT_DKMS_VER}" 2>/dev/null | grep -q "corepvt-ultrarisc"; then
+        if ! grep -q "corepvt-ultrarisc" < <(dkms status "corepvt-ultrarisc/${COREPVT_DKMS_VER}" 2>/dev/null); then
             dkms add -m corepvt-ultrarisc -v "${COREPVT_DKMS_VER}" >/dev/null
         fi
         dkms build -m corepvt-ultrarisc -v "${COREPVT_DKMS_VER}" -k "${_KVER}" >/dev/null

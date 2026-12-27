@@ -267,6 +267,11 @@ def test_flat_edition_store_naming_and_resolution() -> None:
         f'printf "31:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 eswin20t)"\n'
         f'printf "32:%s\\n" "$(brak_native_edition_for_board sifive/p550)"\n'
         f'printf "33:%s\\n" "$(brak_normalize_tune native)"\n'
+        f'printf "34:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox sifive/p550 rockdrive)"\n'
+        f'printf "35:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox eswin-eic7700x rockdrive)"\n'
+        f'printf "36:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 rockdrive)"\n'
     )
     assert res.returncode == 0, res.stderr
     out = dict(line.split(":", 1) for line in res.stdout.splitlines() if ":" in line)
@@ -303,6 +308,9 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     assert out["31"].endswith("/src/deeptune/blaisebox-p550-eswin20t.sh")
     assert out["32"] == "eswin20t"
     assert out["33"] == "ai:native"
+    assert out["34"].endswith("/src/deeptune/brakerbox-p550-rockdrive.sh")
+    assert out["35"].endswith("/src/deeptune/brakerbox-p550-rockdrive.sh")
+    assert out["36"].endswith("/src/deeptune/brakerbox-p550-rockdrive.sh")
 
 
 def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
@@ -318,6 +326,7 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert "brakerbox-titan-blackdrive" in list_res.stdout
     assert "brakerbox-titan-blackvault" in list_res.stdout
     assert "brakerbox-p550-blackdrive" in list_res.stdout
+    assert "brakerbox-p550-rockdrive" in list_res.stdout
     assert "brakerbox-rv2-blackdrive" in list_res.stdout
     assert "brakerbox-vf2-blackdrive" in list_res.stdout
     assert "blaisebox-vf2-hailo8" in list_res.stdout
@@ -331,6 +340,7 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
         "brakerbox-titan-blackdrive.sh",
         "brakerbox-titan-blackvault.sh",
         "brakerbox-p550-blackdrive.sh",
+        "brakerbox-p550-rockdrive.sh",
         "brakerbox-rv2-blackdrive.sh",
         "brakerbox-vf2-blackdrive.sh",
         "blaisebox-vf2-hailo8.sh",
@@ -533,6 +543,48 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     )
     assert chk_p550_mismatch.returncode != 0
     assert "board mismatch" in chk_p550_mismatch.stderr.lower()
+
+    # Verify P550:RockDrive preconditions, udev add_random-before-read_ahead_kb,
+    # Ganesha 5.9 Minor_Versions=0,1 (READ_PLUS fix), RPC_Ioq_ThrdMax=16, 6GB/huge_pages=off,
+    # bond0 balance-alb in /usr/lib/NetworkManager, RPS=c, pwm1=60 & RVDK service ordering
+    p550_rd_src = (DEEPTUNE_STORE / "brakerbox-p550-rockdrive.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "128"):
+        rd_udev = next(
+            line
+            for line in p550_rd_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert rd_udev.index('ATTR{queue/add_random}="0"') < rd_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_rd_src
+    assert "RPC_Ioq_ThrdMax = 16;" in p550_rd_src
+    assert "Minor_Versions = 0, 1;" in p550_rd_src
+    assert "wal_compression = lz4" in p550_rd_src
+    assert "huge_pages = off" in p550_rd_src
+    assert 'PG_SHARED_BUFFERS="6GB"' in p550_rd_src
+    assert "mode=balance-alb" in p550_rd_src
+    assert "/usr/lib/NetworkManager/system-connections" in p550_rd_src
+    assert 'echo c > "${rxq}/rps_cpus"' in p550_rd_src
+    assert "printf '60' > \"${h}/pwm1\"" in p550_rd_src
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in p550_rd_src
+    assert "After=network-online.target local-fs.target\n" in p550_rd_src
+    assert "systemd-gpt-auto-generator" in p550_rd_src
+    assert "nm-online -q -t 15" in p550_rd_src
+
+    chk_p550_rd_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-p550-rockdrive.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_rd_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_rd_mismatch.stderr.lower()
 
     # Verify RV2:Hailo8 Hailo-10H discrimination, board mismatch, Linux 6.12 udev ordering,
     # systemd ordering after spacemit-k1-irq-affinity, GRO=off & non-OS NVMe unbind guard

@@ -89,6 +89,9 @@ _normalize_build_slug() {
         p550-blackdrive|brakerbox-p550-blackdrive|p550:blackdrive|brakerbox-p550:blackdrive|blackdrive-p550|brakerbox/p550-blackdrive)
             printf 'brakerbox/p550-blackdrive\n'
             ;;
+        p550-rockdrive|brakerbox-p550-rockdrive|p550:rockdrive|brakerbox-p550:rockdrive|rockdrive-p550|brakerbox/p550-rockdrive)
+            printf 'brakerbox/p550-rockdrive\n'
+            ;;
         rv2-blackdrive|brakerbox-rv2-blackdrive|rv2:blackdrive|brakerbox-rv2:blackdrive|blackdrive-rv2|brakerbox/rv2-blackdrive)
             printf 'brakerbox/rv2-blackdrive\n'
             ;;

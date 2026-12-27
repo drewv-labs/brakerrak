@@ -707,6 +707,10 @@ PY
             _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "ultrarisc-dp1000"]'
             _coop_max_conns="32"
             _coop_min_conns="8"
+        elif [[ "$IMAGE_NAME" == *p550*rockdrive* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "rockdrive", "riscv64", "eswin-eic7700x"]'
+            _coop_max_conns="24"
+            _coop_min_conns="6"
         elif [[ "$IMAGE_NAME" == *p550*blackdrive* ]]; then
             _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "eswin-eic7700x"]'
             _coop_max_conns="24"
@@ -1685,6 +1689,11 @@ elif [[ "$IMAGE_NAME" == *jupiter2-a100* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash jupiter2-a100 nvme <disk> --from-staging --ssh-key auto\n"
     printf "\nOnce validated, pin in src/images/blaisebox/jupiter2-a100/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *p550-rockdrive* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash p550-rockdrive usb <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/p550-rockdrive/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *p550-blackdrive* ]]; then
     printf "\nLocal test-flash command:\n"

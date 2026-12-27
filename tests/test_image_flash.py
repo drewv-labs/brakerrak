@@ -23,6 +23,9 @@ TITAN_BLACKDRIVE_MEDIA_JSON = (
 P550_BLACKDRIVE_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "brakerbox" / "p550-blackdrive" / "media.json"
 )
+P550_ROCKDRIVE_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "p550-rockdrive" / "media.json"
+)
 P550_ESWIN20T_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "blaisebox" / "p550-eswin20t" / "media.json"
 )
@@ -1107,6 +1110,136 @@ def test_build_image_sysprep_p550_blackdrive_preserves_dual_lvm_and_scrubs_mosqu
 
     tmpl_txt = (root / "etc/pigeoncoop/pigeoncoop.toml.tmpl").read_text(encoding="utf-8")
     assert "eswin-eic7700x" in tmpl_txt
+    assert "max_conns = 24" in tmpl_txt
+    assert "min_conns = 6" in tmpl_txt
+
+
+def test_p550_rockdrive_media_manifest_schema() -> None:
+    """Validate P550:RockDrive manifest matches RVDK uboot_ext4 recovery USB contract."""
+    data = json.loads(P550_ROCKDRIVE_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/p550-rockdrive"
+    assert data["tag"] == "p550-rockdrive"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "rockdrive"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "rockos-trixie"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["image"] == "drewvlabs-brakerbox-p550-rockdrive-rockos-trixie-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-brakerbox-p550-rockdrive-rockos-trixie-riscv64.img"
+    assert spec["fs_label"] == "P550_ROCK"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "es_fs write usb 0" in notes
+    assert "bond0" in notes
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-rockdrive",
+        "brakerbox-p550-rockdrive",
+        "p550:rockdrive",
+        "brakerbox-p550:rockdrive",
+        "rockdrive-p550",
+        "brakerbox/p550-rockdrive",
+    ],
+)
+def test_flash_wrapper_resolves_p550_rockdrive_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves P550:RockDrive aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-p550-rockdrive-rockos-trixie-riscv64.img.zst"
+    payload = b"brakerbox-p550-rockdrive-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/p550-rockdrive", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_p550_rockdrive_preserves_bond0_and_ganesha_rockdrive(
+    tmp_path: Path,
+) -> None:
+    """P550:RockDrive sysprep writes rockdrive PigeonCoop template and scrubs ganesha-rockdrive."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    (root / "etc/ganesha/ganesha-rockdrive.conf").write_text(
+        'EXPORT {\n  Path = "/mnt/nfs_vault";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n",
+        encoding="utf-8",
+    )
+    nm_usr = root / "usr/lib/NetworkManager/system-connections"
+    nm_usr.mkdir(parents=True, exist_ok=True)
+    (nm_usr / "90-brakerbox-bond0.nmconnection").write_text(
+        "[connection]\nid=brakerbox-bond0\ntype=bond\n[bond]\nmode=balance-alb\n",
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-p550-rockdrive-rockos-trixie-riscv64.img",
+            "--hostname",
+            "brakerbox-p550",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+
+    assert (nm_usr / "90-brakerbox-bond0.nmconnection").is_file()
+    grd_tmpl = (root / "etc/ganesha/ganesha-rockdrive.conf.tmpl").read_text(encoding="utf-8")
+    assert 'Path = "/mnt/nfs_vault";' in grd_tmpl
+    assert "Clients = __BRAKERRAK_LAN_CIDR__;" in grd_tmpl
+    grd_live = (root / "etc/ganesha/ganesha-rockdrive.conf").read_text(encoding="utf-8")
+    assert "10.99.88." not in grd_live
+    assert "Clients = 127.0.0.1;" in grd_live
+
+    tmpl_txt = (root / "etc/pigeoncoop/pigeoncoop.toml.tmpl").read_text(encoding="utf-8")
+    assert '"rockdrive"' in tmpl_txt
+    assert '"eswin-eic7700x"' in tmpl_txt
     assert "max_conns = 24" in tmpl_txt
     assert "min_conns = 6" in tmpl_txt
 

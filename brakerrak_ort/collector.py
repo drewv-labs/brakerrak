@@ -1217,18 +1217,30 @@ def evaluate_assertions(
                 }
             )
 
+            hp_key_present = "vm.nr_hugepages" in sysctl_baseline
             hp_raw = str(sysctl_baseline.get("vm.nr_hugepages") or "").strip()
-            hp_val = int(hp_raw) if hp_raw.isdigit() else 0
             hp_pg_status = str(pg_params.get("huge_pages_status") or "unavailable").strip().lower()
-            hp_ok = hp_val > 0 and hp_pg_status == "on"
+            if hp_key_present and hp_raw == "":
+                # Kernel compiled without CONFIG_HUGETLBFS (e.g., RockOS 6.6.88-win2030)
+                hp_ok = hp_pg_status in ("off", "on")
+                hp_expected = (
+                    "vm.nr_hugepages > 0 and huge_pages_status = on "
+                    "(or kernel lacks CONFIG_HUGETLBFS)"
+                )
+                hp_actual = f"kernel lacks CONFIG_HUGETLBFS (huge_pages_status={hp_pg_status})"
+            else:
+                hp_val = int(hp_raw) if hp_raw.isdigit() else 0
+                hp_ok = hp_val > 0 and hp_pg_status == "on"
+                hp_expected = "vm.nr_hugepages > 0 and huge_pages_status = on"
+                hp_actual = f"vm.nr_hugepages={hp_val}, huge_pages_status={hp_pg_status}"
             checks.append(
                 {
                     "id": "ORT-D1_VM_HUGEPAGES",
                     "description": (
                         "Static Linux Kernel HugePages Allocated and Active in PostgreSQL"
                     ),
-                    "expected": "vm.nr_hugepages > 0 and huge_pages_status = on",
-                    "actual": f"vm.nr_hugepages={hp_val}, huge_pages_status={hp_pg_status}",
+                    "expected": hp_expected,
+                    "actual": hp_actual,
                     "status": "PASS" if hp_ok else "FAIL",
                 }
             )
