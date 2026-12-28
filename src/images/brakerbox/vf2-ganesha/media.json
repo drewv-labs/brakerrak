@@ -1,0 +1,52 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/vf2-ganesha",
+  "tag": "vf2-ganesha",
+  "name": "BrakerBox-VF2:Ganesha (StarFive VisionFive 2 JH7110 Pure NFS-Ganesha 6.5 Edge File Server)",
+  "role": "brakerbox",
+  "variant": "ganesha",
+  "soc": "starfive/jh7110",
+  "arch": "riscv64",
+  "default_os": "debian-13",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "sd": {
+      "mode": "raw",
+      "description": "BrakerBox-VF2:Ganesha race-car microSD image (Debian 13 forky/sid, Linux 6.12.5-starfive, pure TCP NFS-Ganesha 6.5 over 4Kn Btrfs LZO, 3-way PLIC IRQ isolation, 666 MiB rootfs)",
+      "image": "drewvlabs-brakerbox-vf2-ganesha-debian-13-riscv64.img.zst",
+      "sha256": "3c8dafd7886f60b801e8e17ad1b56fb163c48574323e8515f2c4a84b6b80efeb",
+      "root_part": "auto",
+      "require_512b_sector": false,
+      "gpt_fixup": true,
+      "min_size_gib": 8,
+      "max_safe_gib": 512,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-VF2:Ganesha (StarFive VisionFive 2 JH7110) Bring-Up:",
+        "   1. Insert the flashed microSD card into VisionFive 2 v1.3B alongside",
+        "      a dedicated underside M.2 NVMe payload SSD (e.g. 1TB WD_BLACK SN770).",
+        "   2. Connect Ethernet to eth0 (1GbE) and power on (full cold boot).",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands partition 4 (ext4) to 100% of the SD card.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - With '--ssh-key auto': ssh braker@<vf2-ip> (key-only SSH).",
+        "      - Without '--ssh-key':   ssh braker@<vf2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the M.2 NVMe (4Kn Single-LV vg_braker/lv_nfsvault 85%VG",
+        "      Btrfs LZO + pure TCP :2049 NFS-Ganesha 6.5 export):",
+        "      sudo brakerrak init-payload",
+        "   6. Mount from any LAN client (recommended nconnect=4):",
+        "      sudo mount -t nfs4 -o vers=4.2,proto=tcp,nconnect=4,rsize=1048576,wsize=1048576 <vf2-ip>:/mnt/nfs_vault /mnt/vault",
+        "   7. Validate live DeepTune & Day-1 readiness (9/9 [PASS]):",
+        "      sudo brakerrak deeptune --role brakerbox --tune ganesha status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "   Note: VisionFive 2 with an active M.2 PCIe payload may stall on warm",
+        "         software reboot; use a full power cycle when rebooting.",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

@@ -224,6 +224,67 @@ cat <<'BANNER'
 BANNER
 EOF
     chmod 0755 "$MOTD_PENDING"
+elif [[ "$_FB_EDITION" == "slonik" ]] && ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
+    cat > "$MOTD_PENDING" <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BrakerBox:Slonik Pure PostgreSQL 18.7 Appliance — Setup Pending
+   1. Change the default password if still active:
+        passwd
+   2. Initialize your dedicated 4Kn NVMe payload drive (Single-LV
+      vg_braker/lv_pgdata 85%VG XFS + fresh PG 18.7 io_uring cluster):
+        sudo brakerrak init-payload
+   3. Verify Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role brakerbox --tune slonik status
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+    chmod 0755 "$MOTD_PENDING"
+elif [[ "$_FB_EDITION" == "ganesha" ]] && ! mountpoint -q /mnt/nfs_vault 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
+    if [[ -f /etc/ganesha/ganesha-rv2-ganesha.conf.tmpl || -f /etc/ganesha/ganesha-rv2-ganesha.conf ]]; then
+        cat > "$MOTD_PENDING" <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BrakerBox-RV2:Ganesha Pure NFSv4.2 File Server — Setup Pending
+   1. Change the default password if still active:
+        passwd
+   2. Initialize your dedicated 4Kn NVMe payload drive (Single-LV
+      vg_braker/lv_nfsvault 85%VG XFS + Pure-TCP NFS-Ganesha 6.5):
+        sudo brakerrak init-payload
+   3. Verify Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role brakerbox --tune ganesha status
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+    else
+        cat > "$MOTD_PENDING" <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BrakerBox:Ganesha Pure NFSv4.2 File Server — Setup Pending
+   1. Change the default password if still active:
+        passwd
+   2. Initialize your dedicated 4Kn NVMe payload drive (Single-LV
+      vg_braker/lv_nfsvault 85%VG Btrfs LZO + Pure-TCP NFS-Ganesha):
+        sudo brakerrak init-payload
+   3. Verify Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role brakerbox --tune ganesha status
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+    fi
+    chmod 0755 "$MOTD_PENDING"
 elif ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
     cat > "$MOTD_PENDING" <<'EOF'
 #!/usr/bin/env bash

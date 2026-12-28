@@ -26,6 +26,15 @@ P550_BLACKDRIVE_MEDIA_JSON = (
 P550_ROCKDRIVE_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "brakerbox" / "p550-rockdrive" / "media.json"
 )
+P550_ROCKVAULT_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "p550-rockvault" / "media.json"
+)
+P550_SLONIK_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "p550-slonik" / "media.json"
+)
+P550_GANESHA_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "p550-ganesha" / "media.json"
+)
 P550_ESWIN20T_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "blaisebox" / "p550-eswin20t" / "media.json"
 )
@@ -45,6 +54,10 @@ TITAN_BLACKHOLE_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "babbagebox" / "titan-blackhole" / "media.json"
 )
 RV2_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "rv2-blackdrive" / "media.json"
+RV2_SLONIK_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "rv2-slonik" / "media.json"
+RV2_GANESHA_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "rv2-ganesha" / "media.json"
+VF2_SLONIK_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "vf2-slonik" / "media.json"
+VF2_GANESHA_MEDIA_JSON = REPO_ROOT / "src" / "images" / "brakerbox" / "vf2-ganesha" / "media.json"
 
 
 def _make_fake_rvdk(tmp_path: Path) -> tuple[Path, Path]:
@@ -1244,6 +1257,147 @@ def test_build_image_sysprep_p550_rockdrive_preserves_bond0_and_ganesha_rockdriv
     assert "min_conns = 6" in tmpl_txt
 
 
+def test_p550_rockvault_media_manifest_schema() -> None:
+    """Validate P550:RockVault manifest matches RVDK uboot_ext4 recovery USB contract."""
+    data = json.loads(P550_ROCKVAULT_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/p550-rockvault"
+    assert data["tag"] == "p550-rockvault"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "rockvault"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "rockos-trixie"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["image"] == "drewvlabs-brakerbox-p550-rockvault-rockos-trixie-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-brakerbox-p550-rockvault-rockos-trixie-riscv64.img"
+    assert spec["fs_label"] == "P550_RVLT"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "es_fs write usb 0" in notes
+    assert "bond0" in notes
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-rockvault",
+        "brakerbox-p550-rockvault",
+        "p550:rockvault",
+        "brakerbox-p550:rockvault",
+        "rockvault-p550",
+        "brakerbox/p550-rockvault",
+    ],
+)
+def test_flash_wrapper_resolves_p550_rockvault_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves P550:RockVault aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-p550-rockvault-rockos-trixie-riscv64.img.zst"
+    payload = b"brakerbox-p550-rockvault-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/p550-rockvault", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_p550_rockvault_normalizes_vaults_and_bond0(
+    tmp_path: Path,
+) -> None:
+    """P550:RockVault sysprep normalizes custom RAID paths, strips /mnt/* fstab, and preserves bond0."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    (root / "etc/fstab").write_text(
+        "PARTUUID=abc / auto defaults,noatime 1 1\n"
+        "LABEL=CUSTOM_WARM /mnt/custom_warm btrfs defaults,compress=zstd:1 0 0\n"
+        "LABEL=CUSTOM_COLD /mnt/custom_cold btrfs defaults,compress=zstd:1 0 0\n",
+        encoding="utf-8",
+    )
+    (root / "etc/ganesha/ganesha-rockvault.conf").write_text(
+        'EXPORT {\n  Export_Id = 10;\n  Path = "/mnt/custom_warm";\n  Pseudo = "/mnt/custom_warm";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n"
+        'EXPORT {\n  Export_Id = 20;\n  Path = "/mnt/custom_cold";\n  Pseudo = "/mnt/custom_cold";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n",
+        encoding="utf-8",
+    )
+    nm_usr = root / "usr/lib/NetworkManager/system-connections"
+    nm_usr.mkdir(parents=True, exist_ok=True)
+    (nm_usr / "90-brakerbox-bond0.nmconnection").write_text(
+        "[connection]\nid=brakerbox-bond0\ntype=bond\n[bond]\nmode=balance-alb\n",
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-p550-rockvault-rockos-trixie-riscv64.img",
+            "--hostname",
+            "brakerbox-p550",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.|custom_warm|custom_cold",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+
+    assert (nm_usr / "90-brakerbox-bond0.nmconnection").is_file()
+    fstab_txt = (root / "etc/fstab").read_text(encoding="utf-8")
+    assert "custom_warm" not in fstab_txt and "custom_cold" not in fstab_txt
+    grv_tmpl = (root / "etc/ganesha/ganesha-rockvault.conf.tmpl").read_text(encoding="utf-8")
+    assert 'Path = "/mnt/warm_vault";' in grv_tmpl
+    assert 'Path = "/mnt/cold_vault";' in grv_tmpl
+    assert "Clients = __BRAKERRAK_LAN_CIDR__;" in grv_tmpl
+    grv_live = (root / "etc/ganesha/ganesha-rockvault.conf").read_text(encoding="utf-8")
+    assert "10.99.88." not in grv_live
+    assert "Clients = 127.0.0.1;" in grv_live
+
+    tmpl_txt = (root / "etc/pigeoncoop/pigeoncoop.toml.tmpl").read_text(encoding="utf-8")
+    assert '"rockvault"' in tmpl_txt
+    assert '"eswin-eic7700x"' in tmpl_txt
+    assert "max_conns = 24" in tmpl_txt
+    assert "min_conns = 6" in tmpl_txt
+
+
 def test_p550_eswin20t_media_manifest_schema() -> None:
     """Validate BlaiseBox-P550:Eswin20T manifest matches RVDK uboot_ext4 recovery USB contract."""
     data = json.loads(P550_ESWIN20T_MEDIA_JSON.read_text(encoding="utf-8"))
@@ -1448,5 +1602,872 @@ def test_sysprep_scrubs_pigeoneer_and_mac_locked_netplan(tmp_path: Path) -> None
     np_txt = (root / "etc/netplan/50-cloud-init.yaml").read_text(encoding="utf-8")
     assert "macaddress" not in np_txt
     assert "dhcp4: true" in np_txt
+
+
+def test_vf2_slonik_media_manifest_schema() -> None:
+    """Validate BrakerBox-VF2:Slonik manifest matches GPT microSD pure-PG RVDK flasher contract."""
+    data = json.loads(VF2_SLONIK_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/vf2-slonik"
+    assert data["tag"] == "vf2-slonik"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "slonik"
+    assert data["soc"] == "starfive/jh7110"
+    assert data["default_os"] == "debian-13"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"sd"}
+
+    spec = data["media"]["sd"]
+    assert spec["mode"] == "raw"
+    assert spec["gpt_fixup"] is True
+    assert spec["require_512b_sector"] is False
+    assert spec["image"] == "drewvlabs-brakerbox-vf2-slonik-debian-13-riscv64.img.zst"
+    assert len(spec["sha256"]) == 64
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+    assert "slonik" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "vf2-slonik",
+        "brakerbox-vf2-slonik",
+        "vf2:slonik",
+        "brakerbox-vf2:slonik",
+        "slonik-vf2",
+        "brakerbox/vf2-slonik",
+    ],
+)
+def test_flash_wrapper_resolves_vf2_slonik_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BrakerBox-VF2:Slonik aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-vf2-slonik-debian-13-riscv64.img.zst"
+    payload = b"brakerbox-vf2-slonik-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "sd",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/vf2-slonik", "sd", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_vf2_slonik_preserves_pure_pg_tuning(tmp_path: Path) -> None:
+    """VF2:Slonik sysprep preserves PG18/sysctl drop-ins and passes audit without NFS/Coop."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    # Remove NFS-Ganesha & PigeonCoop dirs to mirror Race-Car pure-PostgreSQL Slonik rootfs
+    for aux in ("etc/ganesha", "etc/pigeoncoop"):
+        for child in (root / aux).iterdir():
+            child.unlink()
+        (root / aux).rmdir()
+    (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-slonik.conf").write_text(
+        "# BrakerBox-VF2:Slonik\nshared_buffers = 4GB\nwal_compression = lz4\n",
+        encoding="utf-8",
+    )
+    (root / "etc/sysctl.d/96-brakerbox-vf2-slonik.conf").write_text(
+        "# BrakerBox-VF2:Slonik\nvm.nr_hugepages = 2176\n", encoding="utf-8"
+    )
+    (root / "etc/brakerrak/node.env").write_text(
+        'NODE_ROLE="brakerbox"\n'
+        'BRAKERRAK_EDITION="slonik"\n'
+        'TARGET_HOSTNAME="devbox-sample"\n'
+        'ADMIN_USER="operator"\n'
+        'LAB_SUBNET="10.99.88.0/24"\n'
+        'NVME_DEV="/dev/nvme0n1"\n'
+        'ENABLE_POSTGRES="true"\n'
+        'ENABLE_MQTT_BROKER="false"\n'
+        'ENABLE_NFS_SERVER="false"\n',
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-vf2-slonik-debian-13-riscv64.img",
+            "--hostname",
+            "brakerbox-vf2",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    assert (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-slonik.conf").is_file()
+    assert (root / "etc/sysctl.d/96-brakerbox-vf2-slonik.conf").is_file()
+    assert not (root / "etc/ganesha").exists()
+    assert not (root / "etc/pigeoncoop").exists()
+    node_env = (root / "etc/brakerrak/node.env").read_text(encoding="utf-8")
+    assert 'BRAKERRAK_EDITION="slonik"' in node_env
+    assert 'ENABLE_NFS_SERVER="false"' in node_env
+    assert 'LAB_SUBNET=""' in node_env
+
+
+def test_rv2_slonik_media_manifest_schema() -> None:
+    """Validate BrakerBox-RV2:Slonik manifest matches DOS microSD pure-PG RVDK flasher contract."""
+    data = json.loads(RV2_SLONIK_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/rv2-slonik"
+    assert data["tag"] == "rv2-slonik"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "slonik"
+    assert data["soc"] == "spacemit/k1"
+    assert data["default_os"] == "debian-13"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"sd"}
+
+    spec = data["media"]["sd"]
+    assert spec["mode"] == "raw"
+    assert spec["root_label"] == "rvdk_sd_root"
+    assert spec["gpt_fixup"] is False
+    assert spec["require_512b_sector"] is False
+    assert spec["image"] == "drewvlabs-brakerbox-rv2-slonik-debian-13-riscv64.img.zst"
+    assert len(spec["sha256"]) == 64
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+    assert "slonik" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "rv2-slonik",
+        "brakerbox-rv2-slonik",
+        "rv2:slonik",
+        "brakerbox-rv2:slonik",
+        "slonik-rv2",
+        "brakerbox/rv2-slonik",
+    ],
+)
+def test_flash_wrapper_resolves_rv2_slonik_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BrakerBox-RV2:Slonik aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-rv2-slonik-debian-13-riscv64.img.zst"
+    payload = b"brakerbox-rv2-slonik-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "sd",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/rv2-slonik", "sd", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_rv2_slonik_preserves_pure_pg_tuning(tmp_path: Path) -> None:
+    """RV2:Slonik sysprep preserves PG18/sysctl drop-ins and passes audit without NFS/Coop."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    for aux in ("etc/ganesha", "etc/pigeoncoop"):
+        for child in (root / aux).iterdir():
+            child.unlink()
+        (root / aux).rmdir()
+    (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-rv2-slonik.conf").write_text(
+        "# BrakerBox-RV2:Slonik\nshared_buffers = 3GB\nio_combine_limit = 512kB\n",
+        encoding="utf-8",
+    )
+    (root / "etc/sysctl.d/96-brakerbox-rv2-slonik.conf").write_text(
+        "# BrakerBox-RV2:Slonik\nnet.core.default_qdisc = fq_codel\n", encoding="utf-8"
+    )
+    (root / "etc/brakerrak/node.env").write_text(
+        'NODE_ROLE="brakerbox"\n'
+        'BRAKERRAK_EDITION="slonik"\n'
+        'TARGET_HOSTNAME="devbox-sample"\n'
+        'ADMIN_USER="operator"\n'
+        'LAB_SUBNET="10.99.88.0/24"\n'
+        'NVME_DEV="/dev/nvme0n1"\n'
+        'ENABLE_POSTGRES="true"\n'
+        'ENABLE_MQTT_BROKER="false"\n'
+        'ENABLE_NFS_SERVER="false"\n',
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-rv2-slonik-debian-13-riscv64.img",
+            "--hostname",
+            "brakerbox-rv2",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    assert (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-rv2-slonik.conf").is_file()
+    assert (root / "etc/sysctl.d/96-brakerbox-rv2-slonik.conf").is_file()
+    assert not (root / "etc/ganesha").exists()
+    assert not (root / "etc/pigeoncoop").exists()
+    node_env = (root / "etc/brakerrak/node.env").read_text(encoding="utf-8")
+    assert 'BRAKERRAK_EDITION="slonik"' in node_env
+    assert 'ENABLE_NFS_SERVER="false"' in node_env
+    assert 'LAB_SUBNET=""' in node_env
+
+
+def test_p550_slonik_media_manifest_schema() -> None:
+    """Validate BrakerBox-P550:Slonik manifest matches U-Boot ext4 USB pure-PG contract."""
+    data = json.loads(P550_SLONIK_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/p550-slonik"
+    assert data["tag"] == "p550-slonik"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "slonik"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "rockos-trixie"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["fs_label"] == "P550_SLNK"
+    assert spec["image"] == "drewvlabs-brakerbox-p550-slonik-rockos-trixie-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-brakerbox-p550-slonik-rockos-trixie-riscv64.img"
+    assert len(spec["sha256"]) == 64
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "es_fs write usb 0" in notes
+    assert "init-payload" in notes
+    assert "slonik" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-slonik",
+        "brakerbox-p550-slonik",
+        "p550:slonik",
+        "brakerbox-p550:slonik",
+        "slonik-p550",
+        "brakerbox/p550-slonik",
+    ],
+)
+def test_flash_wrapper_resolves_p550_slonik_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BrakerBox-P550:Slonik aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-p550-slonik-rockos-trixie-riscv64.img.zst"
+    payload = b"brakerbox-p550-slonik-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/p550-slonik", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_p550_slonik_preserves_pure_pg_tuning(tmp_path: Path) -> None:
+    """P550:Slonik sysprep preserves PG18/sysctl/NM bond0 drop-ins without NFS/Coop."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    for aux in ("etc/ganesha", "etc/pigeoncoop"):
+        for child in (root / aux).iterdir():
+            child.unlink()
+        (root / aux).rmdir()
+    (root / "usr/lib/NetworkManager/system-connections").mkdir(parents=True, exist_ok=True)
+    (
+        root / "usr/lib/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection"
+    ).write_text(
+        "[connection]\nid=brakerbox-bond0\ntype=bond\n[bond]\nmode=balance-alb\n",
+        encoding="utf-8",
+    )
+    (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-p550-slonik.conf").write_text(
+        "# BrakerBox-P550:Slonik\nshared_buffers = 8GB\neffective_io_concurrency = 32\n",
+        encoding="utf-8",
+    )
+    (root / "etc/sysctl.d/96-brakerbox-p550-slonik.conf").write_text(
+        "# BrakerBox-P550:Slonik\nnet.core.rps_sock_flow_entries = 0\n", encoding="utf-8"
+    )
+    (root / "etc/brakerrak/node.env").write_text(
+        'NODE_ROLE="brakerbox"\n'
+        'BRAKERRAK_EDITION="slonik"\n'
+        'TARGET_HOSTNAME="devbox-sample"\n'
+        'ADMIN_USER="operator"\n'
+        'LAB_SUBNET="10.99.88.0/24"\n'
+        'NVME_DEV="/dev/nvme0n1"\n'
+        'ENABLE_POSTGRES="true"\n'
+        'ENABLE_MQTT_BROKER="false"\n'
+        'ENABLE_NFS_SERVER="false"\n',
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-p550-slonik-rockos-trixie-riscv64.img",
+            "--hostname",
+            "brakerbox-p550",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    assert (root / "etc/postgresql/18/main/conf.d/99-z-brakerbox-p550-slonik.conf").is_file()
+    assert (root / "etc/sysctl.d/96-brakerbox-p550-slonik.conf").is_file()
+    assert (
+        root / "usr/lib/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection"
+    ).is_file()
+    assert not (root / "etc/ganesha").exists()
+    assert not (root / "etc/pigeoncoop").exists()
+    node_env = (root / "etc/brakerrak/node.env").read_text(encoding="utf-8")
+    assert 'BRAKERRAK_EDITION="slonik"' in node_env
+    assert 'ENABLE_NFS_SERVER="false"' in node_env
+    assert 'ENABLE_MQTT_BROKER="false"' in node_env
+    assert 'LAB_SUBNET=""' in node_env
+
+
+def test_vf2_ganesha_media_manifest_schema() -> None:
+    """Validate BrakerBox-VF2:Ganesha manifest matches GPT microSD pure-NFS RVDK contract."""
+    data = json.loads(VF2_GANESHA_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/vf2-ganesha"
+    assert data["tag"] == "vf2-ganesha"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "ganesha"
+    assert data["soc"] == "starfive/jh7110"
+    assert data["default_os"] == "debian-13"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"sd"}
+
+    spec = data["media"]["sd"]
+    assert spec["mode"] == "raw"
+    assert spec["gpt_fixup"] is True
+    assert spec["require_512b_sector"] is False
+    assert spec["image"] == "drewvlabs-brakerbox-vf2-ganesha-debian-13-riscv64.img.zst"
+    assert len(spec["sha256"]) == 64
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+    assert "ganesha" in notes
+    assert "nconnect=4" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "vf2-ganesha",
+        "brakerbox-vf2-ganesha",
+        "vf2:ganesha",
+        "brakerbox-vf2:ganesha",
+        "ganesha-vf2",
+        "brakerbox/vf2-ganesha",
+    ],
+)
+def test_flash_wrapper_resolves_vf2_ganesha_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BrakerBox-VF2:Ganesha aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-vf2-ganesha-debian-13-riscv64.img.zst"
+    payload = b"brakerbox-vf2-ganesha-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "sd",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/vf2-ganesha", "sd", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_vf2_ganesha_preserves_pure_nfs_tuning(tmp_path: Path) -> None:
+    """VF2:Ganesha sysprep templates ganesha-vf2-ganesha.conf and passes without PG18/Coop."""
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    # Remove PostgreSQL & PigeonCoop dirs to mirror Race-Car pure-NFS Ganesha rootfs
+    import shutil
+
+    shutil.rmtree(root / "etc/postgresql")
+    shutil.rmtree(root / "etc/pigeoncoop")
+    (root / "etc/ganesha/ganesha-vf2-ganesha.conf").write_text(
+        'NFS_CORE_PARAM {\n  Enable_UDP = false;\n  RPC_Ioq_ThrdMax = 64;\n}\n'
+        'EXPORT {\n  Path = "/mnt/nfs_vault";\n'
+        '  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n',
+        encoding="utf-8",
+    )
+    (root / "etc/sysctl.d/96-brakerbox-vf2-ganesha.conf").write_text(
+        "# BrakerBox-VF2:Ganesha\nvm.nr_hugepages = 0\nnet.core.netdev_budget = 1200\n",
+        encoding="utf-8",
+    )
+    (root / "etc/brakerrak/node.env").write_text(
+        'NODE_ROLE="brakerbox"\n'
+        'BRAKERRAK_EDITION="ganesha"\n'
+        'TARGET_HOSTNAME="devbox-sample"\n'
+        'ADMIN_USER="operator"\n'
+        'LAB_SUBNET="10.99.88.0/24"\n'
+        'NVME_DEV="/dev/nvme0n1"\n'
+        'ENABLE_POSTGRES="false"\n'
+        'ENABLE_MQTT_BROKER="false"\n'
+        'ENABLE_NFS_SERVER="true"\n'
+        'NFS_BACKEND="ganesha"\n',
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-vf2-ganesha-debian-13-riscv64.img",
+            "--hostname",
+            "brakerbox-vf2",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    tmpl_p = root / "etc/ganesha/ganesha-vf2-ganesha.conf.tmpl"
+    live_p = root / "etc/ganesha/ganesha-vf2-ganesha.conf"
+    assert tmpl_p.is_file()
+    assert "__BRAKERRAK_LAN_CIDR__" in tmpl_p.read_text(encoding="utf-8")
+    assert "10.99.88." not in live_p.read_text(encoding="utf-8")
+    assert "127.0.0.1" in live_p.read_text(encoding="utf-8")
+    assert (root / "etc/sysctl.d/96-brakerbox-vf2-ganesha.conf").is_file()
+    assert not (root / "etc/postgresql").exists()
+    assert not (root / "etc/pigeoncoop").exists()
+    node_env = (root / "etc/brakerrak/node.env").read_text(encoding="utf-8")
+    assert 'BRAKERRAK_EDITION="ganesha"' in node_env
+    assert 'ENABLE_POSTGRES="false"' in node_env
+    assert 'ENABLE_NFS_SERVER="true"' in node_env
+    assert 'LAB_SUBNET=""' in node_env
+
+
+def test_rv2_ganesha_media_manifest_schema() -> None:
+    """Validate BrakerBox-RV2:Ganesha manifest matches DOS microSD pure-NFS RVDK contract."""
+    data = json.loads(RV2_GANESHA_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/rv2-ganesha"
+    assert data["tag"] == "rv2-ganesha"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "ganesha"
+    assert data["soc"] == "spacemit/k1"
+    assert data["default_os"] == "debian-13"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"sd"}
+
+    spec = data["media"]["sd"]
+    assert spec["mode"] == "raw"
+    assert spec["root_label"] == "rvdk_sd_root"
+    assert spec["gpt_fixup"] is False
+    assert spec["require_512b_sector"] is False
+    assert spec["image"] == "drewvlabs-brakerbox-rv2-ganesha-debian-13-riscv64.img.zst"
+    assert len(spec["sha256"]) == 64
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+    assert "ganesha" in notes
+    assert "nconnect=4" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "rv2-ganesha",
+        "brakerbox-rv2-ganesha",
+        "rv2:ganesha",
+        "brakerbox-rv2:ganesha",
+        "ganesha-rv2",
+        "brakerbox/rv2-ganesha",
+    ],
+)
+def test_flash_wrapper_resolves_rv2_ganesha_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BrakerBox-RV2:Ganesha aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-rv2-ganesha-debian-13-riscv64.img.zst"
+    payload = b"brakerbox-rv2-ganesha-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "sd",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/rv2-ganesha", "sd", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_rv2_ganesha_preserves_pure_nfs_tuning(tmp_path: Path) -> None:
+    """RV2:Ganesha sysprep templates ganesha-rv2-ganesha.conf and passes without PG18/Coop."""
+    import shutil
+
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    shutil.rmtree(root / "etc/postgresql")
+    shutil.rmtree(root / "etc/pigeoncoop")
+    (root / "etc/ganesha/ganesha-rv2-ganesha.conf").write_text(
+        "NFS_CORE_PARAM {\n  Enable_UDP = false;\n  RPC_Ioq_ThrdMax = 64;\n}\n"
+        'EXPORT {\n  Path = "/mnt/nfs_vault";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n",
+        encoding="utf-8",
+    )
+    (root / "etc/sysctl.d/96-brakerbox-rv2-ganesha.conf").write_text(
+        "# BrakerBox-RV2:Ganesha\nvm.nr_hugepages = 0\nvm.dirty_bytes = 268435456\n",
+        encoding="utf-8",
+    )
+    (root / "etc/brakerrak/node.env").write_text(
+        'NODE_ROLE="brakerbox"\n'
+        'BRAKERRAK_EDITION="ganesha"\n'
+        'TARGET_HOSTNAME="devbox-sample"\n'
+        'ADMIN_USER="operator"\n'
+        'LAB_SUBNET="10.99.88.0/24"\n'
+        'NVME_DEV="/dev/nvme0n1"\n'
+        'ENABLE_POSTGRES="false"\n'
+        'ENABLE_MQTT_BROKER="false"\n'
+        'ENABLE_NFS_SERVER="true"\n'
+        'NFS_BACKEND="ganesha"\n',
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-rv2-ganesha-debian-13-riscv64.img",
+            "--hostname",
+            "brakerbox-rv2",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    tmpl_p = root / "etc/ganesha/ganesha-rv2-ganesha.conf.tmpl"
+    live_p = root / "etc/ganesha/ganesha-rv2-ganesha.conf"
+    assert tmpl_p.is_file()
+    assert "__BRAKERRAK_LAN_CIDR__" in tmpl_p.read_text(encoding="utf-8")
+    assert "10.99.88." not in live_p.read_text(encoding="utf-8")
+    assert "127.0.0.1" in live_p.read_text(encoding="utf-8")
+    assert (root / "etc/sysctl.d/96-brakerbox-rv2-ganesha.conf").is_file()
+    assert not (root / "etc/postgresql").exists()
+    assert not (root / "etc/pigeoncoop").exists()
+    node_env = (root / "etc/brakerrak/node.env").read_text(encoding="utf-8")
+    assert 'BRAKERRAK_EDITION="ganesha"' in node_env
+    assert 'ENABLE_POSTGRES="false"' in node_env
+    assert 'ENABLE_NFS_SERVER="true"' in node_env
+    assert 'LAB_SUBNET=""' in node_env
+
+
+def test_p550_ganesha_media_manifest_schema() -> None:
+    """Validate BrakerBox-P550:Ganesha manifest matches U-Boot ext4 USB pure-NFS contract."""
+    data = json.loads(P550_GANESHA_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/p550-ganesha"
+    assert data["tag"] == "p550-ganesha"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "ganesha"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "rockos-trixie"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["fs_label"] == "P550_GNS"
+    assert spec["image"] == "drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img"
+    assert len(spec["sha256"]) == 64
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "es_fs write usb 0" in notes
+    assert "init-payload" in notes
+    assert "ganesha" in notes
+    assert "nconnect=4" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-ganesha",
+        "brakerbox-p550-ganesha",
+        "p550:ganesha",
+        "brakerbox-p550:ganesha",
+        "ganesha-p550",
+        "brakerbox/p550-ganesha",
+    ],
+)
+def test_flash_wrapper_resolves_p550_ganesha_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves BrakerBox-P550:Ganesha aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img.zst"
+    payload = b"brakerbox-p550-ganesha-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/p550-ganesha", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
+
+
+def test_build_image_sysprep_p550_ganesha_preserves_pure_nfs_tuning(tmp_path: Path) -> None:
+    """P550:Ganesha sysprep templates ganesha-p550-ganesha.conf & preserves bond0 without PG18."""
+    import shutil
+
+    root = tmp_path / "rootfs"
+    _seed_dirty_rootfs(root)
+    shutil.rmtree(root / "etc/postgresql")
+    shutil.rmtree(root / "etc/pigeoncoop")
+    (root / "usr/lib/NetworkManager/system-connections").mkdir(parents=True, exist_ok=True)
+    (
+        root / "usr/lib/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection"
+    ).write_text(
+        "[connection]\nid=brakerbox-bond0\ntype=bond\n[bond]\nmode=balance-alb\n",
+        encoding="utf-8",
+    )
+    (root / "etc/ganesha/ganesha-p550-ganesha.conf").write_text(
+        "NFS_CORE_PARAM {\n  Enable_UDP = false;\n  RPC_Ioq_ThrdMax = 64;\n}\n"
+        "NFSV4 {\n  Minor_Versions = 0, 1;\n}\n"
+        'EXPORT {\n  Path = "/mnt/nfs_vault";\n'
+        "  CLIENT { Clients = 10.99.88.0/24, 127.0.0.1; }\n}\n",
+        encoding="utf-8",
+    )
+    (root / "etc/sysctl.d/96-brakerbox-p550-ganesha.conf").write_text(
+        "# BrakerBox-P550:Ganesha\nnet.core.rps_sock_flow_entries = 0\n"
+        "net.ipv4.tcp_limit_output_bytes = 1048576\n",
+        encoding="utf-8",
+    )
+    (root / "etc/brakerrak/node.env").write_text(
+        'NODE_ROLE="brakerbox"\n'
+        'BRAKERRAK_EDITION="ganesha"\n'
+        'TARGET_HOSTNAME="devbox-sample"\n'
+        'ADMIN_USER="operator"\n'
+        'LAB_SUBNET="10.99.88.0/24"\n'
+        'NVME_DEV="/dev/nvme0n1"\n'
+        'ENABLE_POSTGRES="false"\n'
+        'ENABLE_MQTT_BROKER="false"\n'
+        'ENABLE_NFS_SERVER="true"\n'
+        'NFS_BACKEND="ganesha"\n',
+        encoding="utf-8",
+    )
+
+    sysprep = subprocess.run(
+        [
+            "bash",
+            str(BUILD_IMAGE_SH),
+            "--sysprep-dir",
+            str(root),
+            "--image-name",
+            "drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img",
+            "--hostname",
+            "brakerbox-p550",
+            "--extra-forbidden",
+            r"operator|devbox-sample|10\.99\.88\.",
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "AUDIT:OK" in sysprep.stdout
+    tmpl_p = root / "etc/ganesha/ganesha-p550-ganesha.conf.tmpl"
+    live_p = root / "etc/ganesha/ganesha-p550-ganesha.conf"
+    assert tmpl_p.is_file()
+    assert "__BRAKERRAK_LAN_CIDR__" in tmpl_p.read_text(encoding="utf-8")
+    assert "10.99.88." not in live_p.read_text(encoding="utf-8")
+    assert "127.0.0.1" in live_p.read_text(encoding="utf-8")
+    assert (root / "etc/sysctl.d/96-brakerbox-p550-ganesha.conf").is_file()
+    assert (
+        root / "usr/lib/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection"
+    ).is_file()
+    assert not (root / "etc/postgresql").exists()
+    assert not (root / "etc/pigeoncoop").exists()
+    node_env = (root / "etc/brakerrak/node.env").read_text(encoding="utf-8")
+    assert 'BRAKERRAK_EDITION="ganesha"' in node_env
+    assert 'ENABLE_POSTGRES="false"' in node_env
+    assert 'ENABLE_NFS_SERVER="true"' in node_env
+    assert 'LAB_SUBNET=""' in node_env
+
 
 

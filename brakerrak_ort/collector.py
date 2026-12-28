@@ -1135,8 +1135,14 @@ def evaluate_assertions(
                 and not skip_os_nvme_mount
                 and nvme_mount_info is not None
             ):
+                pure_nfs_nvme = not enable_pg and enable_nfs and not with_raid
                 allow_ext4 = profile.slug == "starfive-jh7110" or not xfs_supported
-                allowed_fstypes: tuple[str, ...] = ("xfs", "ext4") if allow_ext4 else ("xfs",)
+                if pure_nfs_nvme:
+                    allowed_fstypes: tuple[str, ...] = ("btrfs", "xfs", "ext4")
+                    desc_fs = "Btrfs/XFS/ext4"
+                else:
+                    allowed_fstypes = ("xfs", "ext4") if allow_ext4 else ("xfs",)
+                    desc_fs = "XFS/ext4" if allow_ext4 else "XFS"
                 xfs_mounted = bool(nvme_mount_info.get("mounted"))
                 raw_fstype = nvme_mount_info.get("fstype")
                 xfs_fstype = (
@@ -1145,7 +1151,6 @@ def evaluate_assertions(
                     else None
                 )
                 xfs_ok = xfs_mounted and xfs_fstype in allowed_fstypes
-                desc_fs = "XFS/ext4" if allow_ext4 else "XFS"
                 checks.append(
                     {
                         "id": "ORT-D1_NVME_XFS_MOUNT",
@@ -1462,6 +1467,11 @@ def collect_snapshot(
         or resolved_node_env.get("MOUNT_POINT")
         or "/mnt/nvme_pgdata"
     ).strip() or "/mnt/nvme_pgdata"
+    nfs_mount_point = (
+        active_env.get("NFS_MOUNT_POINT")
+        or resolved_node_env.get("NFS_MOUNT_POINT")
+        or "/mnt/nfs_vault"
+    ).strip() or "/mnt/nfs_vault"
     raid_arrays_cfg = get_raid_arrays_config(resolved_node_env, active_env)
 
     ts = now_utc or datetime.datetime.now(datetime.UTC)
@@ -1789,6 +1799,29 @@ def collect_snapshot(
     nvme_mount_info = (
         inspect_mount_fstype(mount_point, probe) if (day1_mode and profile.has_pcie) else None
     )
+    effective_mount_point = mount_point
+    if day1_mode and profile.has_pcie and not with_raid:
+        eff_enable_pg = resolve_feature_flag(
+            "ENABLE_POSTGRES",
+            resolved_node_env,
+            node_role,
+            active_env,
+            effective_tune=effective_tune,
+        )
+        eff_enable_nfs = resolve_feature_flag(
+            "ENABLE_NFS_SERVER",
+            resolved_node_env,
+            node_role,
+            active_env,
+            effective_tune=effective_tune,
+        )
+        if not eff_enable_pg and eff_enable_nfs and (
+            nvme_mount_info is None or not nvme_mount_info["mounted"]
+        ):
+            nfs_info = inspect_mount_fstype(nfs_mount_point, probe)
+            if nfs_info["mounted"] or mount_point == "/mnt/nvme_pgdata":
+                nvme_mount_info = nfs_info
+                effective_mount_point = nfs_mount_point
     sd_storage_info: SdStorageInfo | None = None
     wireless_coprocessor_info: WirelessCoprocessorInfo | None = None
     c6_disabled = False
@@ -1838,7 +1871,7 @@ def collect_snapshot(
         nvme_mount_info=nvme_mount_info,
         raid_mount_checks=raid_mount_checks,
         with_raid=with_raid,
-        mount_point=mount_point,
+        mount_point=effective_mount_point,
         sd_storage=sd_storage_info,
         wireless_coprocessor=wireless_coprocessor_info,
         block_devices=block_devices,
@@ -1858,7 +1891,7 @@ def collect_snapshot(
 
     storage_mounts: dict[str, Any] = {}
     if nvme_mount_info is not None:
-        storage_mounts[mount_point] = nvme_mount_info
+        storage_mounts[effective_mount_point] = nvme_mount_info
     if day1_mode and sd_storage_info is not None and sd_storage_info["mountpoint"]:
         sd_mp = sd_storage_info["mountpoint"]
         storage_mounts[sd_mp] = MountInfo(

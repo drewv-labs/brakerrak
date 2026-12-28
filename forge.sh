@@ -2230,27 +2230,39 @@ elif _brak_should_skip_os_backed_nvme "$NVME_DEV" "$FORCE_WIPE_NVME" "$CLI_NVME_
     fi
     log_skip "${NVME_DEV} backs the active OS filesystem or SWAP (single-drive NVMe boot); skipping dedicated 4Kn LVM stage (services use NVMe rootfs)"
 else
-    NVME_FLAGS=(--device "$NVME_DEV" --mount "$MOUNT_POINT" --vg "$VG_NAME" --lv "$LV_NAME" --label "$FS_LABEL")
-    USE_DUAL_NFS_LV="false"
-    if [[ "$ENABLE_NFS_SERVER" == "true" && "$WITH_RAID" != "true" ]]; then
-        # Preserve brownfield single-LV nodes whose NFS vault already lives at ${MOUNT_POINT}/nfs_vault
-        # while enabling Dual-LVM on fresh builds, --force-wipe-nvme, existing Dual-LVM nodes, and role flips.
-        if [[ "$FORCE_WIPE_NVME" == "true" ]] \
-           || mountpoint -q "$NFS_MOUNT_POINT" 2>/dev/null \
-           || [[ -b "/dev/${VG_NAME}/${NFS_LV_NAME}" ]] \
-           || ! mountpoint -q "$MOUNT_POINT" 2>/dev/null \
-           || [[ ! -d "${MOUNT_POINT}/nfs_vault" ]]; then
-            USE_DUAL_NFS_LV="true"
+    if [[ "$ENABLE_POSTGRES" != "true" && "$ENABLE_NFS_SERVER" == "true" && "$WITH_RAID" != "true" ]]; then
+        _pure_nfs_fs="btrfs"
+        _pure_nfs_fs_label="Btrfs"
+        if [[ "$TARGET_BOARD" == "spacemit-k1" ]]; then
+            _pure_nfs_fs="xfs"
+            _pure_nfs_fs_label="XFS"
         fi
-    fi
-
-    if [[ "$USE_DUAL_NFS_LV" == "true" ]]; then
-        brak_prog 28 "Stage 2/7: Dual-LVM 4Kn NVMe (${MOUNT_POINT} XFS + ${NFS_MOUNT_POINT} Btrfs)" 0 "Launching rvdk mods/nvme-4kn --with-nfs-lv..."
-        log_step "2. RVDK Dual-LVM 4Kn NVMe Provisioning (${NVME_DEV} -> ${MOUNT_POINT} + ${NFS_MOUNT_POINT})"
-        NVME_FLAGS+=(--with-nfs-lv --nfs-mount "$NFS_MOUNT_POINT" --nfs-lv "$NFS_LV_NAME" --nfs-label "$NFS_FS_LABEL")
+        brak_prog 28 "Stage 2/7: Pure-NFS 4Kn NVMe (${NVME_DEV} -> ${NFS_MOUNT_POINT} 85%VG ${_pure_nfs_fs_label})" 0 "Launching rvdk mods/nvme-4kn --fs ${_pure_nfs_fs}..."
+        log_step "2. RVDK Pure-NFS 4Kn NVMe Provisioning (${NVME_DEV} -> ${NFS_MOUNT_POINT} 85%VG ${_pure_nfs_fs_label})"
+        NVME_FLAGS=(--device "$NVME_DEV" --mount "$NFS_MOUNT_POINT" --vg "$VG_NAME" --lv "$NFS_LV_NAME" --label "$NFS_FS_LABEL" --fs "$_pure_nfs_fs" --pct 85%VG)
     else
-        brak_prog 28 "Stage 2/7: Hot NVMe 4Kn Storage (${NVME_DEV} -> ${MOUNT_POINT})" 0 "Launching rvdk mods/nvme-4kn..."
-        log_step "2. RVDK Hot NVMe 4Kn Storage Provisioning (${NVME_DEV} -> ${MOUNT_POINT})"
+        NVME_FLAGS=(--device "$NVME_DEV" --mount "$MOUNT_POINT" --vg "$VG_NAME" --lv "$LV_NAME" --label "$FS_LABEL")
+        USE_DUAL_NFS_LV="false"
+        if [[ "$ENABLE_NFS_SERVER" == "true" && "$WITH_RAID" != "true" ]]; then
+            # Preserve brownfield single-LV nodes whose NFS vault already lives at ${MOUNT_POINT}/nfs_vault
+            # while enabling Dual-LVM on fresh builds, --force-wipe-nvme, existing Dual-LVM nodes, and role flips.
+            if [[ "$FORCE_WIPE_NVME" == "true" ]] \
+               || mountpoint -q "$NFS_MOUNT_POINT" 2>/dev/null \
+               || [[ -b "/dev/${VG_NAME}/${NFS_LV_NAME}" ]] \
+               || ! mountpoint -q "$MOUNT_POINT" 2>/dev/null \
+               || [[ ! -d "${MOUNT_POINT}/nfs_vault" ]]; then
+                USE_DUAL_NFS_LV="true"
+            fi
+        fi
+
+        if [[ "$USE_DUAL_NFS_LV" == "true" ]]; then
+            brak_prog 28 "Stage 2/7: Dual-LVM 4Kn NVMe (${MOUNT_POINT} XFS + ${NFS_MOUNT_POINT} Btrfs)" 0 "Launching rvdk mods/nvme-4kn --with-nfs-lv..."
+            log_step "2. RVDK Dual-LVM 4Kn NVMe Provisioning (${NVME_DEV} -> ${MOUNT_POINT} + ${NFS_MOUNT_POINT})"
+            NVME_FLAGS+=(--with-nfs-lv --nfs-mount "$NFS_MOUNT_POINT" --nfs-lv "$NFS_LV_NAME" --nfs-label "$NFS_FS_LABEL")
+        else
+            brak_prog 28 "Stage 2/7: Hot NVMe 4Kn Storage (${NVME_DEV} -> ${MOUNT_POINT})" 0 "Launching rvdk mods/nvme-4kn..."
+            log_step "2. RVDK Hot NVMe 4Kn Storage Provisioning (${NVME_DEV} -> ${MOUNT_POINT})"
+        fi
     fi
     [[ "$FORCE_WIPE_NVME" == "true" ]] && NVME_FLAGS+=(--force-wipe)
     run_rvdk mods/nvme-4kn "${NVME_FLAGS[@]}"
@@ -2680,7 +2692,13 @@ else
     else
         NVME_SHORT="$(basename "$NVME_DEV")"
         LBA_SZ="$(cat "/sys/block/${NVME_SHORT}/queue/logical_block_size" 2>/dev/null || echo "unknown")"
-        NVME_MNT_INFO="$(findmnt -n -o SOURCE,TARGET,FSTYPE,OPTIONS "$MOUNT_POINT" 2>/dev/null || echo "unmounted")"
+        if [[ "$ENABLE_POSTGRES" != "true" && "$ENABLE_NFS_SERVER" == "true" ]] \
+           && ! mountpoint -q "$MOUNT_POINT" 2>/dev/null \
+           && mountpoint -q "$NFS_MOUNT_POINT" 2>/dev/null; then
+            NVME_MNT_INFO="n/a (pure-NFS Single-LV -> ${NFS_MOUNT_POINT})"
+        else
+            NVME_MNT_INFO="$(findmnt -n -o SOURCE,TARGET,FSTYPE,OPTIONS "$MOUNT_POINT" 2>/dev/null || echo "unmounted")"
+        fi
     fi
     NFS_LV_MNT_INFO=""
     if mountpoint -q "$NFS_MOUNT_POINT" 2>/dev/null; then

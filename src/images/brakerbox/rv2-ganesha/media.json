@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/rv2-ganesha",
+  "tag": "rv2-ganesha",
+  "name": "BrakerBox-RV2:Ganesha (Orange Pi RV2 SpacemiT K1 Pure NFS-Ganesha 6.5 Edge File Server)",
+  "role": "brakerbox",
+  "variant": "ganesha",
+  "soc": "spacemit/k1",
+  "arch": "riscv64",
+  "default_os": "debian-13",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "sd": {
+      "mode": "raw",
+      "description": "BrakerBox-RV2:Ganesha race-car microSD image (Debian 13 Trixie, Linux 6.6.63-ky, pure TCP NFS-Ganesha 6.5 over 4Kn XFS Single-LV, 3-way Dual-Cluster IRQ + GRO=off RPS=60 pure fq_codel, Hailo inactive, 842 MiB rootfs)",
+      "image": "drewvlabs-brakerbox-rv2-ganesha-debian-13-riscv64.img.zst",
+      "sha256": "9fb9327759a75ff3f4bb9691b929118c776dca93f8949ea9f81a2b3513d02b3f",
+      "root_part": "auto",
+      "root_label": "rvdk_sd_root",
+      "require_512b_sector": false,
+      "gpt_fixup": false,
+      "min_size_gib": 8,
+      "max_safe_gib": 512,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-RV2:Ganesha (Orange Pi RV2 SpacemiT K1 / Ky X1) Bring-Up:",
+        "   1. Insert the flashed microSD card into Orange Pi RV2 alongside a",
+        "      dedicated M.2 NVMe payload SSD (e.g. 1TB WD_BLACK SN7100).",
+        "      Any secondary Hailo-8/8L M.2 NPU module stays strictly inactive.",
+        "   2. Connect 1GbE (end0) or debug UART (115200 8N1 on ttyS0) and power on.",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands the root ext4 partition to fill the microSD.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - With '--ssh-key auto': ssh braker@<rv2-ip> (key-only SSH).",
+        "      - Without '--ssh-key':   ssh braker@<rv2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the dedicated M.2 NVMe (4Kn Single-LV vg_braker/lv_nfsvault",
+        "      85%VG XFS + pure TCP :2049 NFS-Ganesha 6.5 export):",
+        "      sudo brakerrak init-payload",
+        "   6. Mount from any LAN client (recommended nconnect=4):",
+        "      sudo mount -t nfs4 -o vers=4.2,proto=tcp,nconnect=4,rsize=1048576,wsize=1048576 <rv2-ip>:/mnt/nfs_vault /mnt/vault",
+        "      (Linux 7.0+ clients: substitute vers=4.0)",
+        "   7. Validate live DeepTune & Day-1 readiness:",
+        "      sudo brakerrak deeptune --role brakerbox --tune ganesha status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

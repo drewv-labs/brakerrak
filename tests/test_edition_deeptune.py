@@ -272,6 +272,41 @@ def test_flat_edition_store_naming_and_resolution() -> None:
         f'printf "35:%s\\n" "$(brak_resolve_edition_script '
         f'{eng} brakerbox eswin-eic7700x rockdrive)"\n'
         f'printf "36:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 rockdrive)"\n'
+        f'printf "37:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox sifive/p550 rockvault)"\n'
+        f'printf "38:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox eswin-eic7700x rockvault)"\n'
+        f'printf "39:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 rockvault)"\n'
+        f'printf "40:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox starfive/vf2 slonik)"\n'
+        f'printf "41:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox starfive-jh7110 slonik)"\n'
+        f'printf "42:%s\\n" "$(brak_resolve_edition_script {eng} devbox vf2 slonik)"\n'
+        f'printf "43:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox orangepi/rv2 slonik)"\n'
+        f'printf "44:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox spacemit-k1 slonik)"\n'
+        f'printf "45:%s\\n" "$(brak_resolve_edition_script {eng} devbox rv2 slonik)"\n'
+        f'printf "46:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox sifive/p550 slonik)"\n'
+        f'printf "47:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox eswin-eic7700x slonik)"\n'
+        f'printf "48:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 slonik)"\n'
+        f'printf "49:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox starfive/vf2 ganesha)"\n'
+        f'printf "50:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox starfive-jh7110 nfs-ganesha)"\n'
+        f'printf "51:%s\\n" "$(brak_resolve_edition_script {eng} devbox vf2 ganesha)"\n'
+        f'printf "52:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox orangepi/rv2 ganesha)"\n'
+        f'printf "53:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox spacemit-k1 nfs-ganesha)"\n'
+        f'printf "54:%s\\n" "$(brak_resolve_edition_script {eng} devbox rv2 ganesha)"\n'
+        f'printf "55:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox sifive/p550 ganesha)"\n'
+        f'printf "56:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox eswin-eic7700x nfs-ganesha)"\n'
+        f'printf "57:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 ganesha)"\n'
     )
     assert res.returncode == 0, res.stderr
     out = dict(line.split(":", 1) for line in res.stdout.splitlines() if ":" in line)
@@ -311,6 +346,27 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     assert out["34"].endswith("/src/deeptune/brakerbox-p550-rockdrive.sh")
     assert out["35"].endswith("/src/deeptune/brakerbox-p550-rockdrive.sh")
     assert out["36"].endswith("/src/deeptune/brakerbox-p550-rockdrive.sh")
+    assert out["37"].endswith("/src/deeptune/brakerbox-p550-rockvault.sh")
+    assert out["38"].endswith("/src/deeptune/brakerbox-p550-rockvault.sh")
+    assert out["39"].endswith("/src/deeptune/brakerbox-p550-rockvault.sh")
+    assert out["40"].endswith("/src/deeptune/brakerbox-vf2-slonik.sh")
+    assert out["41"].endswith("/src/deeptune/brakerbox-vf2-slonik.sh")
+    assert out["42"].endswith("/src/deeptune/brakerbox-vf2-slonik.sh")
+    assert out["43"].endswith("/src/deeptune/brakerbox-rv2-slonik.sh")
+    assert out["44"].endswith("/src/deeptune/brakerbox-rv2-slonik.sh")
+    assert out["45"].endswith("/src/deeptune/brakerbox-rv2-slonik.sh")
+    assert out["46"].endswith("/src/deeptune/brakerbox-p550-slonik.sh")
+    assert out["47"].endswith("/src/deeptune/brakerbox-p550-slonik.sh")
+    assert out["48"].endswith("/src/deeptune/brakerbox-p550-slonik.sh")
+    assert out["49"].endswith("/src/deeptune/brakerbox-vf2-ganesha.sh")
+    assert out["50"].endswith("/src/deeptune/brakerbox-vf2-ganesha.sh")
+    assert out["51"].endswith("/src/deeptune/brakerbox-vf2-ganesha.sh")
+    assert out["52"].endswith("/src/deeptune/brakerbox-rv2-ganesha.sh")
+    assert out["53"].endswith("/src/deeptune/brakerbox-rv2-ganesha.sh")
+    assert out["54"].endswith("/src/deeptune/brakerbox-rv2-ganesha.sh")
+    assert out["55"].endswith("/src/deeptune/brakerbox-p550-ganesha.sh")
+    assert out["56"].endswith("/src/deeptune/brakerbox-p550-ganesha.sh")
+    assert out["57"].endswith("/src/deeptune/brakerbox-p550-ganesha.sh")
 
 
 def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
@@ -327,8 +383,15 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert "brakerbox-titan-blackvault" in list_res.stdout
     assert "brakerbox-p550-blackdrive" in list_res.stdout
     assert "brakerbox-p550-rockdrive" in list_res.stdout
+    assert "brakerbox-p550-rockvault" in list_res.stdout
+    assert "brakerbox-p550-slonik" in list_res.stdout
+    assert "brakerbox-p550-ganesha" in list_res.stdout
     assert "brakerbox-rv2-blackdrive" in list_res.stdout
+    assert "brakerbox-rv2-slonik" in list_res.stdout
+    assert "brakerbox-rv2-ganesha" in list_res.stdout
     assert "brakerbox-vf2-blackdrive" in list_res.stdout
+    assert "brakerbox-vf2-slonik" in list_res.stdout
+    assert "brakerbox-vf2-ganesha" in list_res.stdout
     assert "blaisebox-vf2-hailo8" in list_res.stdout
     assert "blaisebox-vf2-hailo8l" in list_res.stdout
     assert "blaisebox-rv2-hailo8" in list_res.stdout
@@ -341,8 +404,15 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
         "brakerbox-titan-blackvault.sh",
         "brakerbox-p550-blackdrive.sh",
         "brakerbox-p550-rockdrive.sh",
+        "brakerbox-p550-rockvault.sh",
+        "brakerbox-p550-slonik.sh",
+        "brakerbox-p550-ganesha.sh",
         "brakerbox-rv2-blackdrive.sh",
+        "brakerbox-rv2-slonik.sh",
+        "brakerbox-rv2-ganesha.sh",
         "brakerbox-vf2-blackdrive.sh",
+        "brakerbox-vf2-slonik.sh",
+        "brakerbox-vf2-ganesha.sh",
         "blaisebox-vf2-hailo8.sh",
         "blaisebox-vf2-hailo8l.sh",
         "blaisebox-rv2-hailo8.sh",
@@ -483,6 +553,217 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
         ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
     assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in vf2_bd_src
 
+    # Verify VF2:Slonik Hailo-only rejection, board mismatch, Linux 6.12 udev ordering,
+    # APST stdin guard, 4GB/2176 Sv39 HugePages, lz4 WAL, pure-SQL NIC, MTA trap & btrfs mask
+    chk_vf2_slonik_hailo = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-vf2-slonik.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_vf2_slonik_hailo.returncode != 0
+    assert "blaisebox --tune hailo8" in chk_vf2_slonik_hailo.stderr
+
+    vf2_slonik_src = (DEEPTUNE_STORE / "brakerbox-vf2-slonik.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "512"):
+        slonik_udev = next(
+            line
+            for line in vf2_slonik_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert slonik_udev.index('ATTR{queue/add_random}="0"') < slonik_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in vf2_slonik_src
+    assert 'PG_SHARED_BUFFERS="4GB"' in vf2_slonik_src
+    assert 'PG_HUGEPAGES="2176"' in vf2_slonik_src
+    assert "wal_compression = lz4" in vf2_slonik_src
+    assert "backend_flush_after = 0" in vf2_slonik_src
+    assert "commit_delay = 0" in vf2_slonik_src
+    assert 'ethtool -C "$NIC" rx-usecs 32 tx-usecs 128 tx-frames 8' in vf2_slonik_src
+    assert "install btrfs /bin/false" in vf2_slonik_src
+    assert "bsd-mailx gpg-wks-server" in vf2_slonik_src
+    assert "racecar-trimmed.stamp" in vf2_slonik_src
+
+    # Verify VF2:Ganesha Hailo-only rejection, Linux 6.12 udev ordering (ra=512 LAST),
+    # APST stdin guard, Pure-TCP Ganesha 6.5 (Enable_UDP=false, Enable_NFS_Stats=false,
+    # RPC_Ioq_ThrdMax=64, Delegations=None, Only_Numeric_Owners=true), compress=lzo,
+    # 128M/384M VM, nr_hugepages=0, Pure-NFS NIC (50/250/16), MTA trap & trim stamp
+    chk_vf2_ganesha_hailo = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-vf2-ganesha.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(tmp_path / "sys"),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_vf2_ganesha_hailo.returncode != 0
+    assert "blaisebox --tune hailo8" in chk_vf2_ganesha_hailo.stderr
+
+    vf2_gan_src = (DEEPTUNE_STORE / "brakerbox-vf2-ganesha.sh").read_text(encoding="utf-8")
+    gan_udev_lines = [
+        line for line in vf2_gan_src.splitlines() if 'ATTR{queue/read_ahead_kb}="512"' in line
+    ]
+    assert len(gan_udev_lines) >= 2
+    for gan_udev in gan_udev_lines:
+        assert gan_udev.index('ATTR{queue/add_random}="0"') < gan_udev.index(
+            'ATTR{queue/read_ahead_kb}="512"'
+        ), "read_ahead_kb=512 must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in vf2_gan_src
+    assert "vm.nr_hugepages = 0" in vf2_gan_src
+    assert 'VM_DIRTY_BG_BYTES="134217728"' in vf2_gan_src
+    assert 'VM_DIRTY_BYTES="402653184"' in vf2_gan_src
+    assert "net.core.netdev_budget = 1200" in vf2_gan_src
+    assert "net.ipv4.tcp_limit_output_bytes = 262144" in vf2_gan_src
+    assert "Enable_UDP = false;" in vf2_gan_src
+    assert "Enable_NFS_Stats = false;" in vf2_gan_src
+    assert "RPC_Ioq_ThrdMax = 64;" in vf2_gan_src
+    assert "Only_Numeric_Owners = true;" in vf2_gan_src
+    assert "Delegations = false;" in vf2_gan_src
+    assert "Delegations = None;" in vf2_gan_src
+    assert "compress=lzo,noatime" in vf2_gan_src
+    assert 'ethtool -C "$NIC" rx-usecs 50 tx-usecs 250 tx-frames 16' in vf2_gan_src
+    assert "install btrfs /bin/false" not in vf2_gan_src
+    assert "bsd-mailx gpg-wks-server" in vf2_gan_src
+    assert "racecar-trimmed.stamp" in vf2_gan_src
+
+    # Verify RV2:Slonik board-mismatch & unbound-NVMe diagnostics, Linux 6.12+ udev ordering,
+    # APST stdin guard, spacemit-k1-irq-affinity systemd ordering, GRO=off + RPS=60 + fq_codel,
+    # 3GB/1695 Sv39 HugePages, 512kB combine, gather=6, lz4 WAL, 64MB wal_buffers & bgwriter
+    chk_rv2_slonik_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-rv2-slonik.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_rv2_slonik_mismatch.returncode != 0
+    assert "board mismatch" in chk_rv2_slonik_mismatch.stderr.lower()
+
+    rv2_slonik_dt_dir = tmp_path / "rv2_slonik_dt"
+    rv2_slonik_dt_dir.mkdir()
+    (rv2_slonik_dt_dir / "model").write_text("ky x1 orangepi-rv2 board\x00", encoding="utf-8")
+    rv2_unbound_sys = tmp_path / "rv2_unbound_sys"
+    rv2_nvme_pci = rv2_unbound_sys / "bus" / "pci" / "devices" / "0001:01:00.0"
+    rv2_nvme_pci.mkdir(parents=True)
+    (rv2_nvme_pci / "class").write_text("0x010802\n", encoding="utf-8")
+    chk_rv2_slonik_unbound = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-rv2-slonik.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(rv2_slonik_dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(rv2_unbound_sys),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_rv2_slonik_unbound.returncode != 0
+    assert "unbound from 'nvme'" in chk_rv2_slonik_unbound.stderr
+
+    rv2_slonik_src = (DEEPTUNE_STORE / "brakerbox-rv2-slonik.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "512"):
+        rv2_sl_udev = next(
+            line
+            for line in rv2_slonik_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert rv2_sl_udev.index('ATTR{queue/add_random}="0"') < rv2_sl_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in rv2_slonik_src
+    assert expected_after in rv2_slonik_src
+    assert 'ethtool -K "$NIC" gro off' in rv2_slonik_src
+    assert "printf '60' > \"${q}/rps_cpus\"" in rv2_slonik_src
+    assert "fq_codel target 2ms interval 20ms ecn" in rv2_slonik_src
+    assert "shared_buffers = 3GB" in rv2_slonik_src
+    assert 'HP_WANT="1695"' in rv2_slonik_src
+    assert "io_combine_limit = 512kB" in rv2_slonik_src
+    assert "max_parallel_workers_per_gather = 6" in rv2_slonik_src
+    assert "wal_compression = lz4" in rv2_slonik_src
+    assert "wal_buffers = 64MB" in rv2_slonik_src
+    assert "bgwriter_lru_maxpages = 600" in rv2_slonik_src
+    assert "install hailo_pci /bin/false" in rv2_slonik_src
+
+    # Verify RV2:Ganesha board-mismatch & unbound-NVMe diagnostics, Linux 6.12+ udev ordering,
+    # APST stdin guard, spacemit-k1-irq-affinity systemd ordering, GRO=off + RPS=60 + fq_codel,
+    # Pure-TCP Ganesha 6.5 (Enable_UDP=false, Active_krb5=false, Disable_ACL=true, M3 200k,
+    # RPC_Ioq_ThrdMax=64, MemoryHigh=6G), nr_hugepages=0, 64M/256M VM, vfs_cache_pressure=25,
+    # Hailo & btrfs /bin/false blacklist, and Race-Car trim stamp
+    chk_rv2_gan_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-rv2-ganesha.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_rv2_gan_mismatch.returncode != 0
+    assert "board mismatch" in chk_rv2_gan_mismatch.stderr.lower()
+
+    chk_rv2_gan_unbound = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-rv2-ganesha.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(rv2_slonik_dt_dir),
+            "BRAKERRAK_SYSFS_ROOT": str(rv2_unbound_sys),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_rv2_gan_unbound.returncode != 0
+    assert "unbound from 'nvme'" in chk_rv2_gan_unbound.stderr
+
+    rv2_gan_src = (DEEPTUNE_STORE / "brakerbox-rv2-ganesha.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "512"):
+        rv2_g_udev = next(
+            line
+            for line in rv2_gan_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert rv2_g_udev.index('ATTR{queue/add_random}="0"') < rv2_g_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in rv2_gan_src
+    assert expected_after in rv2_gan_src
+    assert 'ethtool -K "$NIC" gro off' in rv2_gan_src
+    assert "printf '60' > \"${q}/rps_cpus\"" in rv2_gan_src
+    assert "fq_codel target 2ms interval 20ms ecn" in rv2_gan_src
+    assert "vm.nr_hugepages = 0" in rv2_gan_src
+    assert "vm.dirty_background_bytes = 67108864" in rv2_gan_src
+    assert "vm.dirty_bytes = 268435456" in rv2_gan_src
+    assert "vm.vfs_cache_pressure = 25" in rv2_gan_src
+    assert "Enable_UDP = false;" in rv2_gan_src
+    assert "Active_krb5 = false;" in rv2_gan_src
+    assert "RPC_Ioq_ThrdMax = 64;" in rv2_gan_src
+    assert "Entries_HWMark = 200000;" in rv2_gan_src
+    assert "Disable_ACL = true;" in rv2_gan_src
+    assert "Delegations = None;" in rv2_gan_src
+    assert "MemoryHigh=6G" in rv2_gan_src
+    assert "install hailo_pci /bin/false" in rv2_gan_src
+    assert "install btrfs /bin/false" in rv2_gan_src
+    assert "racecar-trimmed.stamp" in rv2_gan_src
+
     # Verify Titan:BlackDrive preconditions, udev ordering, APST guard, lz4 & Ganesha Minor_Versions
     titan_bd_src = (DEEPTUNE_STORE / "brakerbox-titan-blackdrive.sh").read_text(encoding="utf-8")
     titan_udev = next(
@@ -585,6 +866,160 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     )
     assert chk_p550_rd_mismatch.returncode != 0
     assert "board mismatch" in chk_p550_rd_mismatch.stderr.lower()
+
+    # Verify P550:RockVault preconditions, 3-tier udev add_random-before-read_ahead_kb,
+    # Ganesha 5.9 Minor_Versions=0,1 + RPC_Ioq_ThrdMax=64, 6GB/huge_pages=off, lz4,
+    # bond0 balance-alb in /usr/lib/NetworkManager, RPS=e, pwm1=60 & cycle-free unit
+    p550_rv_src = (DEEPTUNE_STORE / "brakerbox-p550-rockvault.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "128", "1024"):
+        rv_udev = next(
+            line
+            for line in p550_rv_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert rv_udev.index('ATTR{queue/add_random}="0"') < rv_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_rv_src
+    assert "RPC_Ioq_ThrdMax = 64;" in p550_rv_src
+    assert "Minor_Versions = 0, 1;" in p550_rv_src
+    assert "wal_compression = lz4" in p550_rv_src
+    assert "huge_pages = off" in p550_rv_src
+    assert 'PG_SHARED_BUFFERS="6GB"' in p550_rv_src
+    assert "mode=balance-alb" in p550_rv_src
+    assert "/usr/lib/NetworkManager/system-connections" in p550_rv_src
+    assert 'echo e > "${rxq}/rps_cpus"' in p550_rv_src
+    assert "printf '60' > \"${h}/pwm1\"" in p550_rv_src
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in p550_rv_src
+    assert "After=network-online.target local-fs.target\n" in p550_rv_src
+    assert "systemd-gpt-auto-generator" in p550_rv_src
+    assert "nm-online -q -t 15" in p550_rv_src
+
+    chk_p550_rv_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-p550-rockvault.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_rv_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_rv_mismatch.stderr.lower()
+
+    # Verify P550:Slonik pure-PG preconditions, udev add_random-before-read_ahead_kb,
+    # 8GB/huge_pages=off, eic=32, lz4, gather=2, 128M/512M dirty, asymmetric NIC (rx=25/tx=1000/32,
+    # RPS=0, RFS=0, busy_poll=0), btrfs /bin/false, pwm1=60 & cycle-free boot unit
+    p550_sl_src = (DEEPTUNE_STORE / "brakerbox-p550-slonik.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "128"):
+        sl_udev = next(
+            line
+            for line in p550_sl_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert sl_udev.index('ATTR{queue/add_random}="0"') < sl_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_sl_src
+    assert 'PG_SHARED_BUFFERS="8GB"' in p550_sl_src
+    assert "huge_pages = off" in p550_sl_src
+    assert "effective_io_concurrency = 32" in p550_sl_src
+    assert "maintenance_io_concurrency = 32" in p550_sl_src
+    assert "io_combine_limit = 256kB" in p550_sl_src
+    assert "max_parallel_workers_per_gather = 2" in p550_sl_src
+    assert "wal_compression = lz4" in p550_sl_src
+    assert 'PG_VAC_BUF_LIMIT="64MB"' in p550_sl_src
+    assert "checkpoint_flush_after = 1MB" in p550_sl_src
+    assert "bgwriter_flush_after = 1MB" in p550_sl_src
+    assert "bgwriter_lru_maxpages = 800" in p550_sl_src
+    assert "vm.dirty_background_bytes = 134217728" in p550_sl_src
+    assert "vm.dirty_bytes = 536870912" in p550_sl_src
+    assert "mode=balance-alb" in p550_sl_src
+    assert "/usr/lib/NetworkManager/system-connections" in p550_sl_src
+    assert 'ethtool -C "$nic" rx-usecs 25 tx-usecs 1000 tx-frames 32' in p550_sl_src
+    assert 'echo 0 > "${rxq}/rps_cpus"' in p550_sl_src
+    assert "net.core.rps_sock_flow_entries = 0" in p550_sl_src
+    assert "install btrfs /bin/false" in p550_sl_src
+    assert "install fusb303b /bin/false" in p550_sl_src
+    assert "printf '60' > \"${h}/pwm1\"" in p550_sl_src
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in p550_sl_src
+    assert "After=network-online.target local-fs.target\n" in p550_sl_src
+    assert "systemd-gpt-auto-generator" in p550_sl_src
+    assert "nm-online -q -t 15" in p550_sl_src
+
+    chk_p550_sl_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-p550-slonik.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_sl_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_sl_mismatch.stderr.lower()
+
+    # Verify P550:Ganesha pure-NFS preconditions, SMMU-matched ra=128 udev ordering,
+    # APST stdin guard, Btrfs compress=lzo, 512M/2048M dirty bytes, L3-matched 4 MiB TCP +
+    # 1 MiB TSQ + asymmetric st_gmac (rx=25/tx=1000/32, RPS=0, RFS=0, busy_poll=0),
+    # warning-free TCP-only Ganesha 5.9 (Minor_Versions=0,1, RPC_Ioq_ThrdMax=64,
+    # Enable_NFS_Stats=false, Only_Numeric_Owners=true, NParts=31), pwm1=60, cycle-free unit,
+    # and no btrfs /bin/false blacklist
+    p550_gn_src = (DEEPTUNE_STORE / "brakerbox-p550-ganesha.sh").read_text(encoding="utf-8")
+    gn_udev_lines = [
+        line for line in p550_gn_src.splitlines() if 'ATTR{queue/read_ahead_kb}="128"' in line
+    ]
+    assert len(gn_udev_lines) >= 2
+    for gn_udev in gn_udev_lines:
+        assert gn_udev.index('ATTR{queue/add_random}="0"') < gn_udev.index(
+            'ATTR{queue/read_ahead_kb}="128"'
+        ), "read_ahead_kb=128 must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_gn_src
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in p550_gn_src
+    assert "remount,compress=lzo,noatime" in p550_gn_src
+    assert "install btrfs /bin/false" not in p550_gn_src
+    assert "install fusb303b /bin/false" in p550_gn_src
+    assert "Enable_UDP = false;" in p550_gn_src
+    assert "Minor_Versions = 0, 1;" in p550_gn_src
+    assert "Enable_NFS_Stats = false;" in p550_gn_src
+    assert "Only_Numeric_Owners = true;" in p550_gn_src
+    assert "RPC_Ioq_ThrdMax = 64;" in p550_gn_src
+    assert "NParts = 31;" in p550_gn_src
+    assert 'MDCACHE_ENTRIES="524288"' in p550_gn_src
+    assert 'GANESHA_MEM_HIGH="18G"' in p550_gn_src
+    assert 'VM_DIRTY_BG_BYTES="536870912"' in p550_gn_src
+    assert 'VM_DIRTY_BYTES="2147483648"' in p550_gn_src
+    assert "net.core.rmem_max = 4194304" in p550_gn_src
+    assert "net.ipv4.tcp_limit_output_bytes = 1048576" in p550_gn_src
+    assert "net.core.netdev_budget = 1200" in p550_gn_src
+    assert "net.core.rps_sock_flow_entries = 0" in p550_gn_src
+    assert "net.core.busy_poll = 0" in p550_gn_src
+    assert "mode=balance-alb" in p550_gn_src
+    assert "/usr/lib/NetworkManager/system-connections" in p550_gn_src
+    assert 'ethtool -C "$nic" rx-usecs 25 tx-usecs 1000 tx-frames 32' in p550_gn_src
+    assert 'echo 0 > "${rxq}/rps_cpus"' in p550_gn_src
+    assert "printf '60' > \"${h}/pwm1\"" in p550_gn_src
+    assert "After=network-online.target local-fs.target\n" in p550_gn_src
+    assert "systemd-gpt-auto-generator" in p550_gn_src
+    assert "nm-online -q -t 15" in p550_gn_src
+
+    chk_p550_gn_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-p550-ganesha.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_gn_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_gn_mismatch.stderr.lower()
 
     # Verify RV2:Hailo8 Hailo-10H discrimination, board mismatch, Linux 6.12 udev ordering,
     # systemd ordering after spacemit-k1-irq-affinity, GRO=off & non-OS NVMe unbind guard

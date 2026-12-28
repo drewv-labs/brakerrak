@@ -4293,3 +4293,97 @@ def test_local_system_probe_resolves_local_bin_under_stripped_sudo_secure_path(
     override_res = probe.run_cmd(["hailortcli", "fw-control", "identify"])
     assert override_res.ok is True
     assert "HAILO8L-OVERRIDE" in override_res.stdout
+
+
+def test_day1_pure_nfs_ganesha_single_lv_btrfs_passes_ort() -> None:
+    """Pure-NFS Ganesha edition resolves /mnt/nfs_vault Btrfs Single-LV and passes Day-1 ORT."""
+    probe = _make_probe(
+        dt_model="StarFive VisionFive 2 v1.3B",
+        harts=4,
+        total_ram_kb=7_800_000,
+        nvme_speed="5.0 GT/s PCIe",
+        nvme_width="1",
+        nvme_mount_fstype=None,
+        nic_name="eth0",
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=True,
+        extra_mounts=(("/dev/mapper/vg_braker-lv_nfsvault", "/mnt/nfs_vault", "btrfs"),),
+    )
+    payload, _, _, _ = collect_snapshot(
+        probe,
+        soc="starfive-jh7110",
+        stage="day1-post-forge",
+        node_env={
+            "NODE_ROLE": "brakerbox",
+            "BRAKERRAK_EDITION": "ganesha",
+            "RVDK_TUNE_PROFILE": "data",
+            "ENABLE_POSTGRES": "false",
+            "ENABLE_MQTT_BROKER": "false",
+            "ENABLE_NFS_SERVER": "true",
+            "NFS_BACKEND": "ganesha",
+            "MOUNT_POINT": "/mnt/nvme_pgdata",
+            "NFS_MOUNT_POINT": "/mnt/nfs_vault",
+        },
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks = _assertions_by_id(payload)
+    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+    assert checks["ORT-D1_NVME_4KN"]["status"] == "PASS"
+    assert checks["ORT-D1_NVME_XFS_MOUNT"]["status"] == "PASS"
+    assert checks["ORT-D1_NVME_XFS_MOUNT"]["actual"] == "mounted (btrfs)"
+    assert "/mnt/nfs_vault" in checks["ORT-D1_NVME_XFS_MOUNT"]["description"]
+    assert checks["ORT-D1_NFS_ACTIVE"]["status"] == "PASS"
+    assert "ORT-D1_POSTGRES_ACTIVE" not in checks
+    assert "ORT-D1_VM_HUGEPAGES" not in checks
+    assert "ORT-D1_MQTT_ACTIVE" not in checks
+    assert "/mnt/nfs_vault" in payload["hardware_inventory"]["storage_mounts"]
+
+
+def test_day1_pure_nfs_rv2_ganesha_single_lv_xfs_passes_ort() -> None:
+    """Pure-NFS RV2:Ganesha resolves /mnt/nfs_vault 4Kn XFS Single-LV and passes Day-1 ORT."""
+    probe = _make_probe(
+        dt_model="ky x1 orangepi-rv2 board",
+        harts=8,
+        total_ram_kb=8_024_488,
+        nvme_speed="5.0 GT/s PCIe",
+        nvme_width="2",
+        nvme_mount_fstype=None,
+        nic_name="end0",
+        pg_active=False,
+        mqtt_active=False,
+        nfs_ganesha_active=True,
+        extra_mounts=(("/dev/mapper/vg_braker-lv_nfsvault", "/mnt/nfs_vault", "xfs"),),
+    )
+    payload, _, _, _ = collect_snapshot(
+        probe,
+        soc="spacemit-k1",
+        stage="day1-post-forge",
+        node_env={
+            "NODE_ROLE": "brakerbox",
+            "BRAKERRAK_EDITION": "ganesha",
+            "RVDK_TUNE_PROFILE": "data",
+            "ENABLE_POSTGRES": "false",
+            "ENABLE_MQTT_BROKER": "false",
+            "ENABLE_NFS_SERVER": "true",
+            "NFS_BACKEND": "ganesha",
+            "MOUNT_POINT": "/mnt/nvme_pgdata",
+            "NFS_MOUNT_POINT": "/mnt/nfs_vault",
+        },
+        kit_env={},
+        window_sec=0.0,
+        env={},
+    )
+    checks = _assertions_by_id(payload)
+    assert payload["operational_readiness_test"]["overall_status"] == "PASS"
+    assert checks["ORT-D1_NVME_4KN"]["status"] == "PASS"
+    assert checks["ORT-D1_NVME_XFS_MOUNT"]["status"] == "PASS"
+    assert checks["ORT-D1_NVME_XFS_MOUNT"]["actual"] == "mounted (xfs)"
+    assert "/mnt/nfs_vault" in checks["ORT-D1_NVME_XFS_MOUNT"]["description"]
+    assert checks["ORT-D1_NFS_ACTIVE"]["status"] == "PASS"
+    assert "ORT-D1_POSTGRES_ACTIVE" not in checks
+    assert "ORT-D1_VM_HUGEPAGES" not in checks
+    assert "ORT-D1_MQTT_ACTIVE" not in checks
+    assert "/mnt/nfs_vault" in payload["hardware_inventory"]["storage_mounts"]

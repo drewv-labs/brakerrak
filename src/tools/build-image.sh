@@ -574,12 +574,13 @@ updates = {
     "LAB_SUBNET": "",
     "NVME_DEV": "",
 }
+scrub_if_present = {"RAID_ARRAYS_JSON": ""}
 lines = p.read_text(encoding="utf-8").splitlines()
 seen = set()
 out = []
 for line in lines:
     matched = False
-    for k, v in updates.items():
+    for k, v in {**updates, **scrub_if_present}.items():
         if re.match(rf"^\s*{re.escape(k)}\s*=", line):
             out.append(f'{k}="{v}"')
             seen.add(k)
@@ -683,10 +684,27 @@ PY
     local _gconf=""
     for _gconf in "${root_dir}"/etc/ganesha/ganesha*.conf; do
         [[ -f "$_gconf" ]] || continue
-        python3 - "$_gconf" <<'PY'
+        python3 - "$_gconf" "$IMAGE_NAME" <<'PY'
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1])
+img_name = sys.argv[2]
 raw = p.read_text(encoding="utf-8")
+if "rockvault" in img_name or "blackvault" in img_name:
+    generic_targets = ["/mnt/warm_vault", "/mnt/cold_vault"]
+    seen_map: dict[str, str] = {}
+    def _norm_mnt(m: re.Match[str]) -> str:
+        prefix, path_val, suffix = m.group(1), m.group(2), m.group(3)
+        if path_val in ("/mnt/nfs_vault", "/mnt/warm_vault", "/mnt/cold_vault"):
+            return m.group(0)
+        if path_val not in seen_map:
+            idx = len(seen_map)
+            seen_map[path_val] = (
+                generic_targets[idx]
+                if idx < len(generic_targets)
+                else f"/mnt/raid_vault_{idx + 1}"
+            )
+        return f"{prefix}{seen_map[path_val]}{suffix}"
+    raw = re.sub(r'(\b(?:Path|Pseudo)\s*=\s*")(/mnt/[^"]+)(";)', _norm_mnt, raw)
 tmpl = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\g<1>__BRAKERRAK_LAN_CIDR__;", raw)
 safe = re.sub(r"(Clients\s*=\s*)[^;]+;", r"\g<1>127.0.0.1;", raw)
 p.with_suffix(".conf.tmpl").write_text(tmpl, encoding="utf-8")
@@ -707,6 +725,10 @@ PY
             _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "ultrarisc-dp1000"]'
             _coop_max_conns="32"
             _coop_min_conns="8"
+        elif [[ "$IMAGE_NAME" == *p550*rockvault* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "rockvault", "riscv64", "eswin-eic7700x"]'
+            _coop_max_conns="24"
+            _coop_min_conns="6"
         elif [[ "$IMAGE_NAME" == *p550*rockdrive* ]]; then
             _coop_tags='["coop", "databroker", "brakerbox", "rockdrive", "riscv64", "eswin-eic7700x"]'
             _coop_max_conns="24"
@@ -764,10 +786,13 @@ EOF
         chmod 0644 "${root_dir}/etc/pigeoncoop/pigeoncoop.toml.tmpl"
     fi
 
-    # 5b. Scrub live CarrierPigeons Pigeoneer lab broker credentials/unit & MAC-locked cloud-init netplan
+    # 5b. Scrub live CarrierPigeons Pigeoneer & PigeonCoop lab broker credentials/unit & MAC-locked cloud-init netplan
     rm -f \
         "${root_dir}/etc/pigeons/pigeoneer.toml" \
         "${root_dir}/etc/pigeons/pigeoneer.env" \
+        "${root_dir}/etc/pigeons/pigeoncoop.toml" \
+        "${root_dir}/etc/pigeons/.secrets.env" \
+        "${root_dir}/etc/pigeons/.bench_secrets" \
         "${root_dir}/etc/systemd/system/pigeoneer.service"
     if [[ -f "${root_dir}/etc/netplan/50-cloud-init.yaml" ]] && grep -q 'macaddress:' "${root_dir}/etc/netplan/50-cloud-init.yaml" 2>/dev/null; then
         cat > "${root_dir}/etc/netplan/50-cloud-init.yaml" <<'NP'
@@ -786,16 +811,22 @@ NP
         chmod 0600 "${root_dir}/etc/netplan/50-cloud-init.yaml"
     fi
 
-    # 6. Strip secondary payload NVMe entries from /etc/fstab so clean single-drive boots succeed
+    # 6. Strip secondary payload NVMe & external RAID /mnt/* entries from /etc/fstab so clean single-drive boots succeed
     if [[ -f "${root_dir}/etc/fstab" ]]; then
         python3 - "${root_dir}/etc/fstab" <<'PY'
 import pathlib, sys
 p = pathlib.Path(sys.argv[1])
 drop_tokens = ("PGDATA_NVME", "NFS_VAULT", "/mnt/nvme_pgdata", "/mnt/nfs_vault", "vg_braker")
-out = [
-    line for line in p.read_text(encoding="utf-8").splitlines()
-    if not any(tok in line for tok in drop_tokens)
-]
+out = []
+for line in p.read_text(encoding="utf-8").splitlines():
+    s = line.strip()
+    if any(tok in line for tok in drop_tokens):
+        continue
+    if s and not s.startswith("#"):
+        parts = s.split()
+        if len(parts) >= 2 and parts[1].startswith("/mnt/"):
+            continue
+    out.append(line)
 p.write_text("\n".join(out) + "\n", encoding="utf-8")
 PY
     fi
@@ -1002,6 +1033,10 @@ if (root / "etc" / "pigeons" / "pigeoneer.toml").exists():
     errors.append("Live /etc/pigeons/pigeoneer.toml must be removed from golden image")
 if (root / "etc" / "pigeons" / "pigeoneer.env").exists():
     errors.append("Live /etc/pigeons/pigeoneer.env must be removed from golden image")
+if (root / "etc" / "pigeons" / "pigeoncoop.toml").exists():
+    errors.append("Live /etc/pigeons/pigeoncoop.toml must be removed from golden image")
+if (root / "etc" / "pigeons" / ".secrets.env").exists():
+    errors.append("Live /etc/pigeons/.secrets.env must be removed from golden image")
 if (root / "root" / ".config" / "pigeons").exists():
     errors.append("/root/.config/pigeons must be removed")
 netplan_dir = root / "etc" / "netplan"
@@ -1680,6 +1715,16 @@ if [[ "$IMAGE_NAME" == *rv2-blackdrive* ]]; then
     printf "  brakerrak flash rv2-blackdrive sd <disk> --from-staging --ssh-key auto\n"
     printf "\nOnce validated, pin in src/images/brakerbox/rv2-blackdrive/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *rv2-slonik* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash rv2-slonik sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/rv2-slonik/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *rv2-ganesha* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash rv2-ganesha sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/rv2-ganesha/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *p550-eswin20t* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash p550-eswin20t usb <disk> --from-staging\n"
@@ -1690,10 +1735,25 @@ elif [[ "$IMAGE_NAME" == *jupiter2-a100* ]]; then
     printf "  brakerrak flash jupiter2-a100 nvme <disk> --from-staging --ssh-key auto\n"
     printf "\nOnce validated, pin in src/images/blaisebox/jupiter2-a100/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *p550-rockvault* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash p550-rockvault usb <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/p550-rockvault/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *p550-rockdrive* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash p550-rockdrive usb <disk> --from-staging\n"
     printf "\nOnce validated, pin in src/images/brakerbox/p550-rockdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *p550-slonik* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash p550-slonik usb <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/p550-slonik/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *p550-ganesha* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash p550-ganesha usb <disk> --from-staging\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/p550-ganesha/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *p550-blackdrive* ]]; then
     printf "\nLocal test-flash command:\n"
@@ -1711,6 +1771,16 @@ elif [[ "$IMAGE_NAME" == *titan-blackdrive* ]]; then
     printf "  brakerrak flash titan-blackdrive nvme <disk> --from-staging --ssh-key auto\n"
     printf "  brakerrak flash titan-blackdrive usb  <disk> --from-staging\n"
     printf "\nOnce validated, pin in src/images/brakerbox/titan-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *vf2-slonik* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash vf2-slonik sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/vf2-slonik/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *vf2-ganesha* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash vf2-ganesha sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/vf2-ganesha/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *vf2-hailo8l* ]]; then
     printf "\nLocal test-flash command:\n"

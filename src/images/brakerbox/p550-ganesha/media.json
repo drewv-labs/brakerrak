@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/p550-ganesha",
+  "tag": "p550-ganesha",
+  "name": "BrakerBox-P550:Ganesha (SiFive HiFive Premier P550 EIC7700X @ 1.80 GHz RockOS, Pure NFS-Ganesha 5.9 TCP :2049 + eMMC OS + 4Kn Single-LV Btrfs LZO NVMe + Dual-1GbE bond0)",
+  "role": "brakerbox",
+  "variant": "ganesha",
+  "soc": "eswin/eic7700x",
+  "arch": "riscv64",
+  "default_os": "rockos-trixie",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "usb": {
+      "mode": "uboot_ext4",
+      "description": "U-Boot ext4 recovery USB stick for P550 onboard HS400 eMMC flashing (es_fs write usb 0 -> mmc 0; RockOS 6.6.88-win2030 1.80 GHz Pure-TCP NFS-Ganesha 5.9 Race-Car + 85%VG 4Kn Btrfs LZO + dual-1GbE bond0)",
+      "image": "drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img.zst",
+      "sha256": "efa6a14cf2dc5529880bb494d7870ebcfba05e3584a4bad227165a9ba65e52e7",
+      "uboot_payload": "drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img",
+      "fs_label": "P550_GNS",
+      "min_size_gib": 16,
+      "max_safe_gib": 256,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-P550:Ganesha (Pure NFS-Ganesha 5.9 TCP :2049 @ 1.80 GHz):",
+        "   1. Install a dedicated PCIe NVMe SSD (e.g. 1TB WD_BLACK SN850X)",
+        "      in the PCIe Gen3 x4 slot and connect both end0 + end1 1GbE ports",
+        "      for dual-NIC bond0 (balance-alb, permanent end0 MAC).",
+        "   2. Connect serial console (115200 8N1 on /dev/ttyUSB2), halt U-Boot",
+        "      autoboot, and flash the onboard HS400 eMMC (mmc 0):",
+        "        => usb reset",
+        "        => ls usb 0",
+        "        => es_fs write usb 0 drewvlabs-brakerbox-p550-ganesha-rockos-trixie-riscv64.img mmc 0",
+        "        => reset",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys, brings up dual-1GbE bond0 using end0's permanent MAC,",
+        "      and expands the eMMC root ext4 partition to fill mmcblk0p3.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - SSH: ssh braker@<p550-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the PCIe NVMe (4Kn Single-LV 85%VG Btrfs LZO + pure",
+        "      TCP :2049 NFS-Ganesha 5.9 NFSv4.1 export; zero PG18/MQTT/Coop):",
+        "      sudo brakerrak init-payload",
+        "   6. Mount from any LAN client (recommended nconnect=4):",
+        "      sudo mount -t nfs4 -o vers=4.1,proto=tcp,nconnect=4,rsize=1048576,wsize=1048576 <p550-ip>:/mnt/nfs_vault /mnt/vault",
+        "   7. Validate Edition DeepTune & Day-1 readiness:",
+        "      sudo brakerrak deeptune --role brakerbox --tune ganesha status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": [
+    "fusb",
+    "hdmi"
+  ]
+}
