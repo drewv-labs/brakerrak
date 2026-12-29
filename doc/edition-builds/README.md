@@ -8,6 +8,13 @@ Initial builds will be tuned via Google Gemini 4 Neon Extra model to give starti
 
 Lastly, DREW-V Labs actively deploys and leverages these builds in the lab running CarrierPigeons mesh full time to capture system information. This data is then used to compare with synthetic data testing as a kind of backtesting exercise which helps to improve the tuning process and produce leaner, meaner machines.
 
+<div align="center">
+
+
+<img src="./assets/brakerrak-frontal.jpg" alt="BrakerBox-P550" width="600"/>
+
+</div>
+
 ---
 
 ## Build Editions
@@ -55,7 +62,14 @@ Heavy AI/ML workstation and accelerator-cluster editions are named after their d
 
 ---
 
+
 ## Current (and Ongoing) Build Guides:
+
+<div align="center">
+
+<img src="./assets/brakerrak-stack-model.jpg" alt="BrakerBox-P550" width="600"/>
+
+</div>
 
 ### BrakerBox:
 
@@ -69,7 +83,11 @@ Heavy AI/ML workstation and accelerator-cluster editions are named after their d
 
 - **[BrakerBox-P550:Ganesha](brakerbox/p550/ganesha/build.md):** Pure userspace NFS-Ganesha 5.9 (`TCP :2049`, `NFSv4.1`) Race-Car edge file server edition on unlocked `1.80 GHz` RockOS (`Linux 6.6.88-win2030`, `Debian trixie/sid`) SiFive HiFive Premier P550 (`ESWIN EIC7700X`, 4× 3-Wide OoO P550, `32 GiB` LPDDR5, soldered `128 GB` HS400 eMMC) + native `4Kn` Single-LV `85%VG` `Btrfs compress=lzo,noatime` `1TB WD_BLACK SN850X` (`791.78 GiB` `vg_braker/lv_nfsvault`, `APST=0/PS0`) stripping PostgreSQL 18, Mosquitto, PigeonCoop, `rpcbind`/`rpc-statd`, and `xfs` (`13` loaded kmods, `589 MiB` idle RAM / `24.80 GiB` free VFS page cache) with warning-free VIP Ganesha 5.9 (`Minor_Versions=0,1` `READ_PLUS` `EIO` fix, `Enable_UDP=false`, `Enable_NFS_Stats=false`, `Only_Numeric_Owners=true`, `RPC_Ioq_ThrdMax=64` `+13.3%` 8K mixed, `MDCACHE NParts=31 / 524,288` entries, `MemoryHigh=18G`), SMMU-matched `read_ahead_kb=128 KiB` (`+20.8%` wire cold 4K RR `18,343 IOPS` `-21.6%` p99), `Btrfs compress=lzo` (`+75.9%` local / `+8.4%` wire CSV W @ `3.56×`, `+32.3%` local cold R, `-11.0%` soak L1d misses) + `512M/2048M` VM writeback (`-7.7%` 4-lane soak SeqW p99, lowest `12.83 W`), L3-matched `4 MiB` `BBR` TCP + `1 MiB` TSQ + asymmetric `st_gmac` `bond0` (`rx=25µs/tx=1000µs/32f`, `RPS=0`, `RFS=0`, `0.103 ms` RTT, `1,853.4 Mbps` 4-stream bidir `0/0` retrs, `22,089` 4K RR @ `nconnect=4`), and a `775 MiB` clean rootfs (`-67.5%`, `317` packages, `26.16 s` cold boot, `9/9 [PASS]` Day-1 ORT, `182 MiB` Golden Image) ([Tuning Engineering Log](brakerbox/p550/ganesha/tuning-process.md)).
 
+---
+
 - **[BrakerBox-Titan:BiDrive](brakerbox/titan/bidrive/build.md):** High-velocity dual-NVMe Milk-V Titan (UltraRISC UR-DP1000, 8× 4-Wide OoO UR-CP100 @ 2.0 GHz, 32GB RAM) edge data broker pairing an onboard M.2 PCIe Gen4 ×4 OS SSD with a dedicated PCIe-adapted 4Kn Dual-LVM payload SSD (XFS + Btrfs zstd:1).
+
+---
 
 - **[BrakerBox-RV2:BlackDrive](brakerbox/rv2/blackdrive/build.md):** Compact single-NVMe Orange Pi RV2 (SpacemiT K1 / Ky X1, 8× 2-Wide In-Order X60 @ 1.6 GHz, 8GB LPDDR4X) edge data broker pairing microSD root OS with a native 4Kn Dual-LVM 1TB WD_BLACK SN7100 payload NVMe, `x1_emac` `GRO=off` + Cluster-1 IRQ/RPS isolation (`84×` fewer retransmits), PostgreSQL 18.7 `io_uring` + `wal_compression=lz4`, warning-free NFS-Ganesha 6.5 over `Btrfs zstd:1`, and strict Hailo-8L inactivity ([Tuning Engineering Log](brakerbox/rv2/blackdrive/tuning-process.md)).
 
@@ -79,6 +97,8 @@ Heavy AI/ML workstation and accelerator-cluster editions are named after their d
 
 - **[BrakerBox-RV2:Ganesha](brakerbox/rv2/ganesha/build.md):** Pure userspace NFS-Ganesha 6.5 (NFSv4.2, pure TCP `:2049`) Race-Car edge file server edition on Orange Pi RV2 (SpacemiT K1 / Ky X1, 8× 2-Wide In-Order X60 @ 1.6 GHz, 8GB LPDDR4X, microSD) + native `4Kn` Single-LV `85%VG` XFS `1TB WD_BLACK SN7100` (`agcount=32`, `APST=0/PS0`, Hailo-8/8L strictly unbound) stripping PostgreSQL 18, Mosquitto, PigeonCoop, `Btrfs` (`install btrfs /bin/false`, `7` idle kmods), and legacy `rpcbind`/`rpc-statd` to reclaim `7.23 GiB` LPDDR4X (`HugePages=0`) + `200k`-entry `MDCACHE M3`, empirically proving native `4Kn` XFS crushes `Btrfs zstd:1` (`3.83×` `4K FILE_SYNC4` `1,491 IOPS` `-80.3%` p99, `2.27×` `8K 70/30` `6,984 IOPS` `-71.1%` W p99, `+57.7%` durable `create+fsync`, `112.54 MiB/s` 60 s 4-lane mixed soak with `-28.0%` cycles, `-47.3%` insns & `-7.0 °C` cooler peak), native Debian `6.5-5` beating `9.14-bpo` (`+2.1–10.6%`), `Disable_ACL=true`, `RPC_Ioq_ThrdMax=64`, `64M/256M` VM writeback + `vfs_cache_pressure=25`, 3-way Dual-Cluster IRQ + `GRO=off` + `RPS=60` + pure `fq_codel` (`939.3 Mbps` RX, `1,230,270` post-reboot IRQs `0` leaks), `111.6 MiB/s` W / `110.3 MiB/s` R post-trim wire parity, and an `842 MiB` clean rootfs (`-45.2%`, `347` packages, `18.53 s` cold boot, `9/9 [PASS]` Day-1 ORT, `190 MiB` Golden Image) ([Tuning Engineering Log](brakerbox/rv2/ganesha/tuning-process.md)).
 
+---
+
 - **[BrakerBox-VF2:BlackDrive](brakerbox/vf2/blackdrive/build.md):** Canonical 4-hart 2-Wide In-Order StarFive VisionFive 2 v1.3B (JH7110, 4× SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + native `4Kn` Dual-LVM `1TB WD_BLACK SN770` (`PCIe Gen2 ×1`) edge data broker featuring PostgreSQL 18.7 `io_uring` (`eic=16`, `io_combine_limit=256kB`, `Sv39` HugePages), SN770 `APST=0` / `io_timeout=3000ms` PLDA MSI-X hardening, 3-way PLIC IRQ isolation (`-48.2%` LAN RTT, `+80.4%` `c=1` SQL RO), warning-free NFS-Ganesha V15.13 (`MemoryHigh=2560M`, `+68.3%` `stat`), and `8,001 rows/s` zero-drop `PigeonCoop` ingestion ([Tuning Engineering Log](brakerbox/vf2/blackdrive/tuning-process.md)).
 
 - **[BrakerBox-VF2:Slonik19](brakerbox/vf2/slonik19/build.md):** Pure PostgreSQL 19.0 `io_uring` Race-Car edge database edition (`--tune slonik` / `slonik19`) on StarFive VisionFive 2 v1.3B (JH7110, 4× 2-Wide In-Order SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + native `4Kn` Single-LV `85%VG` `1TB WD_BLACK SN770` (`PCIe Gen2 ×1`) featuring `4GB` `shared_buffers` recalibrated to `2,192 × 2 MB` `Sv39` HugePages (`+3.4–7.2%` vs. `off`), PG 19.0 dynamic `io_min_workers=2` / `io_max_workers=4` + `io_uring (eic=16, 256kB)` (`44.63 s` buffered Bitmap `-4.8%` vs. `Slonik18` / `6.14×` vs. `worker`; `37.72 s` `O_DIRECT` Bitmap `-2.3%`; `44.74 s` `230.8 MiB/s` `O_DIRECT` Seq `-4.5%` VF2 Gen2 ×1 record), `enable_eager_aggregate=on` (`1.88×` 10M HTAP join), `autovacuum_max_parallel_workers=2` + `16MB` `vacuum_buffer_usage_limit` (`-5.6%` VACUUM), `work_mem=64MB` (`1.49×` zero-spill HashAgg), `wal_compression=lz4` (`+24.7%` S300 RW vs. `zstd`), `32M/128M` VM + 3-way PLIC IRQ + `32/128/8` (`0.160 ms` RTT, `16,911` RO / `1,855` RW `S100 c=8`, `78,354 rows/s` `COPY w=4`), and a `691 MiB` clean rootfs (`-75.0%`, `387` packages, `1` loaded kmod, `11/11 [PASS]` Day-1 ORT, `234 MiB` Golden Image) ([Tuning Engineering Log](brakerbox/vf2/slonik19/tuning-process.md)).
@@ -87,15 +107,15 @@ Heavy AI/ML workstation and accelerator-cluster editions are named after their d
 
 - **[BrakerBox-VF2:Ganesha](brakerbox/vf2/ganesha/build.md):** Pure userspace NFS-Ganesha 6.5 (NFSv4.2, pure TCP `:2049`) Race-Car edge file server edition on StarFive VisionFive 2 v1.3B (JH7110, 4× 2-Wide In-Order SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + native `4Kn` Single-LV `85%VG` `Btrfs` `1TB WD_BLACK SN770` (`PCIe Gen2 ×1`) stripping PostgreSQL 18, Mosquitto, PigeonCoop, and legacy `rpcbind`/`rpc-statd` to reclaim `7.5 GiB` Linux VFS page cache + unlocked `MDCACHE` (`131,072` entries), replacing stock `zstd:3` with **`Btrfs compress=lzo`** (`+107.4%` compressible 1 MiB write `54.5 → 112.9 MiB/s` at `1.78×` on-disk ratio, `-72%` p99), warning-free `Enable_UDP=false` + `Enable_NFS_Stats=false` (`+16.3%` `stat` / `+15.3%` `unlink`) + `RPC_Ioq_ThrdMax=64` + `Delegations=None`, 3-way PLIC IRQ isolation + Pareto `starfive-dwmac` `50[49]/250/16` + `netdev_budget=1200` + `tcp_limit_output_bytes=256K` (`-93.2%` single-lane GMAC overflows, `0.148 ms` RTT `-55%`), `128M/384M` VM writeback, `165.81 MiB/s` 4-lane mixed-pipeline duplex soak (`+49.4%` vs. `zstd:3`, `+174.8%` concurrent write), `nconnect=4` (`+41.0%` 4K randread), and a `666 MiB` clean rootfs (`-76.3%`, `387` packages, `9/9 [PASS]` Day-1 ORT, `196 MiB` Golden Image) ([Tuning Engineering Log](brakerbox/vf2/ganesha/tuning-process.md)).
 
+### BabbageBox:
+
+- **[BabbageBox-Titan:Blackhole](babbagebox/titan/blackhole/build.md):** Flagship RISC-V ML engineering workstation built on Milk-V Titan V1.2 (UltraRISC UR-DP1000, 8× 4-Wide OoO UR-CP100 @ 2.0 GHz, 64GB DDR4 ECC, 1TB WD_BLACK SN850X) + Tenstorrent Blackhole `p150a` (`1e52:b140`, PCIe Gen4 ×16, `120` Tensix, `32 GB` GDDR6) with `4 × 1 GiB` coherent DMA HugePages, native `riscv64` `tt-smi` / PyTorch 2.15 / ONNX Runtime 1.31 (`GOMP_SPINCOUNT=0`, opt-in `jemalloc`), `4 GiB` `/dev/shm` QEMU `x86_64` `.hef` Docker compilation, and 4-Zone Zero-Convoy contention isolation ([Tuning Engineering Log](babbagebox/titan/blackhole/tuning-process.md)).
+
 ### BlaiseBox:
 
 - **[BlaiseBox-P550:Eswin20T](blaisebox/p550/eswin20t/build.md):** Hyper-tuned SiFive HiFive Premier P550 (`ESWIN EIC7700X`, 4× 3-Wide OoO P550 @ `1.80 GHz`, `32 GiB` LPDDR5, `128 GB` HS400 eMMC, RockOS `6.6.88-win2030`) integrated `20 TOPS` NPU (`1.50 GHz`) + 4× AI DSP (`1.04 GHz`) edge AI inference appliance featuring active `pwm1=80%` cooling (`0` thermal throttling across 60 s `31.4 W` soaks), 4-hart PLIC IRQ isolation, `st_gmac` `BBR + pfifo_fast` 1GbE (`+144 Mbps` bidir over `cubic`), HS400 eMMC `none/rqa=1` (`-70.8%` mixed write p99), non-OS PCIe NVMe masking, `972 MiB` Race-Car rootfs, and a pure-RISC-V `BabbageBox-Titan` training/quantization/compilation toolchain ([Tuning Engineering Log](blaisebox/p550/eswin20t/tuning-process.md)).
 
 - **[BlaiseBox-VF2:Hailo8](blaisebox/vf2/hailo8/build.md):** Hyper-tuned StarFive VisionFive 2 v1.3B (JH7110, 4× 2-Wide In-Order SiFive U74 @ 1.5 GHz, 8GB LPDDR4, microSD) + Hailo-8 M.2 NPU (26 TOPS INT8, PCIe Gen2 ×1) edge AI inference node with 3-way PLIC IRQ isolation, `MRRS=4096 B` / `D0` persistence, and `2.18×–5.39×` mixed-pipeline throughput scaling ([Tuning Engineering Log](blaisebox/vf2/hailo8/tuning-process.md)).
-
-### BabbageBox:
-
-- **[BabbageBox-Titan:Blackhole](babbagebox/titan/blackhole/build.md):** Flagship RISC-V ML engineering workstation built on Milk-V Titan V1.2 (UltraRISC UR-DP1000, 8× 4-Wide OoO UR-CP100 @ 2.0 GHz, 64GB DDR4 ECC, 1TB WD_BLACK SN850X) + Tenstorrent Blackhole `p150a` (`1e52:b140`, PCIe Gen4 ×16, `120` Tensix, `32 GB` GDDR6) with `4 × 1 GiB` coherent DMA HugePages, native `riscv64` `tt-smi` / PyTorch 2.15 / ONNX Runtime 1.31 (`GOMP_SPINCOUNT=0`, opt-in `jemalloc`), `4 GiB` `/dev/shm` QEMU `x86_64` `.hef` Docker compilation, and 4-Zone Zero-Convoy contention isolation ([Tuning Engineering Log](babbagebox/titan/blackhole/tuning-process.md)).
 
 
 ---

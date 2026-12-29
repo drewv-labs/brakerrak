@@ -1,8 +1,10 @@
 <div align="center">
 
-# BabbageBox-Titan:Blackhole Edition Build Manifest
+# BabbageBox-Titan Blackhole Edition
 
-*Hyper-Tuned Milk-V Titan (UltraRISC UR-DP1000) + Tenstorrent Blackhole `p150a` Pure RISC-V ML Engineering Workstation Build*
+*Hyper-Tuned Milk-V Titan + Tenstorrent Blackhole p150a RISC-V ML Engineering Workstation Build*
+
+<img src="./assets/babbagebox-titan-blackhole-frontal-1.jpg" alt="BrakerBox-P550" width="600"/>
 
 </div>
 
@@ -23,6 +25,12 @@ Within the `BrakerRak` Build Editions taxonomy, **`BabbageBox`** is the dedicate
 *For the full experimental methodology, `Svpbmt` MMIO proofs, `OMP_PROC_BIND` `31.9×` collapse root-cause analysis, ablation matrices, and storm telemetry, see [tuning-process.md](./tuning-process.md).*
 
 ---
+
+<div align="center">
+
+<img src="./assets/babbagebox-titan-blackhole-topdown.jpg" alt="BrakerBox-P550" width="600"/>
+
+</div>
 
 ## 2. Hardware, PCIe Gen4 ×16 & 4-Zone Dual-Cluster Topology
 
@@ -81,6 +89,12 @@ All seven layers below are compiled and applied idempotently (`[OK]` / `[SKIP]`)
 * **`babbagebox-titan-blackhole-tune.service` (`/usr/local/sbin/babbagebox-titan-blackhole-tune.sh`):** Ordered `After=network-online.target local-fs.target rvdk-titan-net-tune.service babbagebox-titan-hugepages.service` (no `multi-user.target` cycle). Enforces SN850X `APST=0/PS0` + `ra=512K`, `ext4` `noatime,nodiratime,commit=60`, `THP=madvise`, Blackhole `MaxReadReq=4096B`, and `st_gmac` `1024/1024` rings / `rx-usecs=31` / `PLIC IRQ 7` / `RPS=fe` on every cold boot.
 
 ---
+
+<div align="center">
+
+<img src="./assets/babbagebox-titan-blackhole-profile.jpg" alt="BrakerBox-P550" width="600"/>
+
+</div>
 
 ## 4. Reference Telemetry & Benchmarks (`2026-12-23` Characterization Log)
 
@@ -246,6 +260,13 @@ babbage-serve() {
     fi
 }
 ```
+
+<div align="center">
+
+<img src="./assets/babbagebox-titan-blackhole-frontal-2.jpg" alt="BrakerBox-P550" width="600"/>
+
+</div>
+
 
 ---
 

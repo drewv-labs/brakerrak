@@ -1,10 +1,10 @@
 <div align="center">
 
-# BrakerBox-P550:BlackDrive
+# BrakerBox-P550 BlackDrive Edition
 
-*Hyper-Tuned Unlocked 1.80 GHz RockOS SiFive HiFive Premier P550 Single-NVMe Race-Car Edge Data Broker + Dual-1GbE `bond0` Build*
+*Hyper-Tuned SiFive HiFive Premier P550 Single-NVMe Edge Data Broker*
 
-<img src="../../../../assets/brakerbox-p550-ai-styled.jpg" alt="BrakerBox-P550" width="600"/>
+<img src="../assets/brakerbox-p550-ai-styled.jpg" alt="BrakerBox-P550" width="600"/>
 
 </div>
 
@@ -28,8 +28,14 @@ Every hardware, kernel, network, database, NFS, telemetry, and thermal layer is 
 *For the full bare-metal experimental methodology, ablation matrices, and root-cause postmortems (`Ganesha 5.9 READ_PLUS`, `bond0` random-MAC lease drift, systemd ordering cycle, and `mmcblk0p2` GPT swap degradation), see [tuning-process.md](./tuning-process.md).*
 
 ---
+<div align="center">
+
+<img src="../assets/brakerbox-p550-topdown.jpg" alt="BrakerBox-P550" width="600"/>
+
+</div>
 
 ## 2. Hardware, PCIe / Dual-1GbE Topology & 4-Hart PLIC IRQ Map
+
 
 | Subsystem | Specification | Notes |
 | :--- | :--- | :--- |
