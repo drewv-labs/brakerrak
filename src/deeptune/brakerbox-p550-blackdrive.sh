@@ -9,30 +9,45 @@
 #   bash src/deeptune/brakerbox-p550-blackdrive.sh status
 #
 # Preconditions (fail-fast):
-#   • SiFive HiFive Premier P550 (ESWIN EIC7700X, 4x SiFive P550 OoO harts, >= 14 GiB RAM)
-#   • Dedicated PCIe Gen3 x4 payload NVMe block device (OS boots off soldered eMMC mmcblk0)
+#   • SiFive HiFive Premier P550 (ESWIN EIC7700X, 4x SiFive P550 OoO harts @ 1.80 GHz
+#     unlocked on RockOS 6.6.88-win2030, >= 14 GiB usable Linux RAM)
+#   • Dedicated PCIe Gen3 x4 payload NVMe block device (OS boots off soldered HS400 eMMC)
 #   • (post-forge) Native 4Kn (4096B) payload NVMe, /mnt/nvme_pgdata mounted,
 #     PostgreSQL 18 cluster present (and /mnt/nfs_vault if NFS-Ganesha active)
 #
 # Applied Tuning Layers (100% idempotent [OK] / [SKIP], zero Pass-2 RVDK oscillation):
-#   1. Byte-bounded VM writeback (64M/256M), BBR+fq 16 MiB TCP sysctls & exact
-#      Sv48 2MB HugePages (4,427 pages on 32GB / 2,214 on 16GB) in 96-brakerbox-p550-blackdrive.conf
-#   2. PostgreSQL 18.7 io_uring + wal_compression=lz4 (+15.7% post-checkpoint OLTP over zstd),
-#      io_combine_limit=256kB, max_worker_processes=12, strict huge_pages=on & VIP cgroup QoS
-#   3. Dual-media storage udev rule (NVMe none/rqa=1/ra=256 + HS400 eMMC mq-deadline/rqa=1/ra=128
-#      with Linux 6.12+ add_random-before-ra ordering), SN850X APST=0/PS=0 hardening,
-#      eMMC root noatime/commit=60, Btrfs zstd:1 remount & 64M journald cap
-#   4. Warning-free NFS-Ganesha 4.3 config (/etc/ganesha/ganesha-blackdrive.conf,
-#      RPC_Ioq_ThrdMax=16 avoiding the 4-hart Btrfs fsync cliff, NParts=17, 1MiB I/O)
-#      + cgroup yield & MemoryHigh=6G (32GB) / 3G (16GB) + mask NFSv2/v3 rpcbind/lock
-#   5. PigeonCoop batching (batch=4000, flush=50ms, queue=131072, max_conns=24, min_conns=6,
-#      gpu=false, npu=false) + GOMEMLIMIT=512MiB QoS drop-in + redundant pigeoneer disable
-#   6. Boot-persistent fusb303b initramfs-bypass unbind/rmmod (cures 862 IRQ/s CPU0 storm),
-#      4-hart PLIC IRQ isolation (NVMe=CPU0, mmc0/usb3/ttyS2=CPU1, end0=CPU2, end1/usb1=CPU3),
-#      st_gmac 1024 rings / 32us RX / 128us TX / RPS=e / RFS=32768 & Layer-4 tc htb+fq_codel QoS
+#   1. Kernel modules (bonding, tcp_bbr, xfs, btrfs, dm_mod), Race-Car blacklist
+#      (eic7700_npu/dsp, pvrsrvkm, fusb303b, ALSA, BT/WiFi), byte-bounded VM writeback
+#      (64M/256M) & BBR 16 MiB TCP / RFS=32768 sysctls (RockOS lacks CONFIG_HUGETLBFS
+#      & sch_fq; scrubs stale 90-rvdk-pg18-hugepages.conf when nr_hugepages is absent)
+#   2. Golden-Image-safe dual-1GbE bond0 (end0 + end1, balance-alb, miimon=100) in
+#      /usr/lib/NetworkManager/system-connections/ + 15s NetworkManager-wait-online cap
+#   3. PostgreSQL 18.7 io_uring + shared_buffers=6GB (25.4 GiB RockOS RAM, huge_pages=off)
+#      + wal_compression=lz4 (+11.7% OLTP TPS vs zstd, 5.08x WAL reduction) +
+#      io_combine_limit=256kB (#1 Bitmap 413.7 MiB/s) + max_worker_processes=12 + VIP QoS
+#   4. Dual-media storage udev rule (NVMe none/rqa=1/ra=256 + HS400 eMMC none/rqa=1/ra=128
+#      with Linux 6.12+ add_random-before-read_ahead_kb ordering), SN850X APST=0/PS=0,
+#      eMMC ext4/auto fstab noatime,nodiratime,commit=60, Btrfs zstd:1 remount & 64M journald
+#   5. Warning-free NFS-Ganesha 5.9 config (/etc/ganesha/ganesha-blackdrive.conf:
+#      Minor_Versions = 0, 1 avoiding Linux 6.6+ READ_PLUS EIO bug; RPC_Ioq_ThrdMax=16
+#      delivering +45.1% 1M Write & -30.3% 4K sync p99; NParts=17; 1 MiB I/O) +
+#      MemoryHigh=4G yield drop-in + mask legacy NFSv2/v3 rpcbind/nfs-ganesha-lock
+#   6. PigeonCoop batching (batch=4000, flush=50ms, queue=131072, conns=24/6, gpu/npu=false;
+#      16,000 ev/s 100.00% zero-drop) + GOMEMLIMIT=512MiB QoS + redundant pigeoneer disable
+#   7. Race-Car bloat & image trim (01-brakerbox-nodoc, pins 49 core DataBroker/RVDK pkgs,
+#      purges ESWIN NPU/DSP SDK, PG build toolchain, *-dev, fio/iperf3/Ceph/Gluster & docs,
+#      strips non-EN locales & NPU/WiFi firmware, masks unused timers/services)
+#   8. Boot-persistent runtime tune unit (brakerbox-p550-blackdrive-tune.service, ordered
+#      after eic7700x-cpufreq-performance, eic7700x-irq-affinity & rvdk-p550-fusb-off):
+#      locks 1.80 GHz performance, active cooling floor pwm1=60 (~4,160 RPM, <=39.9 C),
+#      cures fusb303b & NPU/DSP/GPU, locks SN850X APST=0/PS=0, isolates 4-hart PLIC IRQs
+#      (CPU0=NVMe, CPU1=mmc0/i2c/fan/pvt/usb3/ttyS2, CPU2=end0, CPU3=end1/usb1), and tunes
+#      both st_gmac slaves (1024/1024 rings, rx=32us/tx=128us/16f, GRO on, RPS=0xc, RFS=32768)
 # ==============================================================================
 
 set -Eeuo pipefail
+
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 _SCRIPT_DIR=""
 if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
@@ -83,9 +98,16 @@ EOF
     esac
 done
 
-SYSCTL_FILE="/etc/sysctl.d/96-brakerbox-p550-blackdrive.conf"
 NET_MODS_FILE="/etc/modules-load.d/96-brakerbox-p550-blackdrive-net.conf"
-FUSB_MODPROBE_FILE="/etc/modprobe.d/96-brakerbox-p550-fusb303b.conf"
+BLACKLIST_FILE="/etc/modprobe.d/95-brakerbox-p550-blackdrive-blacklist.conf"
+SYSCTL_FILE="/etc/sysctl.d/96-brakerbox-p550-blackdrive.conf"
+NM_SYS_DIR="/usr/lib/NetworkManager/system-connections"
+NM_BOND0_FILE="${NM_SYS_DIR}/90-brakerbox-bond0.nmconnection"
+NM_END0_FILE="${NM_SYS_DIR}/90-brakerbox-bond0-end0.nmconnection"
+NM_END1_FILE="${NM_SYS_DIR}/90-brakerbox-bond0-end1.nmconnection"
+NM_BOND0_MAC_SCRIPT="/usr/local/sbin/brakerbox-bond0-mac.sh"
+NM_BOND0_MAC_DROPIN="/etc/systemd/system/NetworkManager.service.d/90-brakerbox-bond0-mac.conf"
+NM_WAIT_DROPIN="/etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-blackdrive.conf"
 PG_DROPIN="/etc/postgresql/18/main/conf.d/99-z-brakerbox-p550-blackdrive.conf"
 PG_SVC_DROPIN="/etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-p550-blackdrive.conf"
 PG_LIMITS_FILE="/etc/security/limits.d/95-brakerbox-p550-blackdrive-postgres.conf"
@@ -95,7 +117,7 @@ GANESHA_CONF_SRC="/etc/ganesha/ganesha.conf"
 GANESHA_CONF_ED="/etc/ganesha/ganesha-blackdrive.conf"
 GANESHA_DROPIN="/etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-p550-blackdrive.conf"
 COOP_DROPIN="/etc/systemd/system/pigeoncoop.service.d/90-brakerbox-p550-blackdrive.conf"
-NM_WAIT_DROPIN="/etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-blackdrive.conf"
+DPKG_NODOC="/etc/dpkg/dpkg.cfg.d/01-brakerbox-nodoc"
 TUNE_SCRIPT="/usr/local/sbin/brakerbox-p550-blackdrive-tune.sh"
 TUNE_SERVICE="/etc/systemd/system/brakerbox-p550-blackdrive-tune.service"
 
@@ -225,18 +247,37 @@ if [[ "$ACTION" == "status" ]]; then
     fi
     _emmc_sched="$(cat /sys/block/mmcblk0/queue/scheduler 2>/dev/null || echo n/a)"
     _emmc_ra="$(cat /sys/block/mmcblk0/queue/read_ahead_kb 2>/dev/null || echo n/a)"
-    _hp_tot="$(awk '/^HugePages_Total:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    _cpu_mhz="$(( $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo 0) / 1000 ))"
+    _cpu_gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo n/a)"
+    _bond_mode="$(cat /sys/class/net/bond0/bonding/mode 2>/dev/null || echo absent)"
+    _bond_slaves="$(cat /sys/class/net/bond0/bonding/slaves 2>/dev/null || echo none)"
     _fusb_state="quiet (unloaded)"
     if awk '$1 == "fusb303b" {found=1} END {exit !found}' /proc/modules 2>/dev/null; then
         _fusb_state="LOADED (IRQ chatter active!)"
     fi
+    _npu_state="quiet (unloaded)"
+    if awk '$1 == "eic7700_npu" || $1 == "eic7700_dsp" {found=1} END {exit !found}' /proc/modules 2>/dev/null; then
+        _npu_state="LOADED"
+    fi
+    _fan_pwm="n/a"
+    _fan_rpm="n/a"
+    for _h in /sys/class/hwmon/hwmon*; do
+        [[ -r "${_h}/name" ]] || continue
+        if [[ "$(cat "${_h}/name" 2>/dev/null || true)" == "eswin_fan_control" ]]; then
+            _fan_pwm="$(cat "${_h}/pwm1" 2>/dev/null || echo n/a)"
+            _fan_rpm="$(cat "${_h}/fan1_input" 2>/dev/null || echo n/a)"
+            break
+        fi
+    done
+    printf "  • CPU / Cooling     : %s MHz (%s) | fan pwm1=%s%% (%s RPM)\n" "$_cpu_mhz" "$_cpu_gov" "$_fan_pwm" "$_fan_rpm"
+    printf "  • Dual-1GbE bond0   : mode=%s | slaves=[%s]\n" "$_bond_mode" "$_bond_slaves"
     printf "  • Payload NVMe      : %s (lbs=%sB, sched=%s, rqa=%s, ra=%s KiB)\n" "${_pdev:-missing}" "$_nvme_lba" "$_nvme_sched" "$_nvme_rqa" "$_nvme_ra"
     printf "  • eMMC Queue        : sched=%s, ra=%s KiB\n" "$_emmc_sched" "$_emmc_ra"
-    printf "  • FUSB303B Guard    : %s\n" "$_fusb_state"
-    printf "  • Kernel Sysctl     : %s (HugePages_Total=%s)\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged (${SYSCTL_FILE})" || echo "missing")" "$_hp_tot"
+    printf "  • Module Guards     : fusb303b=%s | npu/dsp=%s\n" "$_fusb_state" "$_npu_state"
+    printf "  • Kernel Sysctl     : %s (cc=%s)\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged (${SYSCTL_FILE})" || echo "missing")" "$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo n/a)"
     printf "  • PG 18.7 Drop-In   : %s\n" "$([[ -f "$PG_DROPIN" ]] && echo "converged (${PG_DROPIN})" || echo "missing")"
     printf "  • Storage Udev Rule : %s\n" "$([[ -f "$STORAGE_UDEV_FILE" ]] && echo "converged (${STORAGE_UDEV_FILE})" || echo "missing")"
-    printf "  • Ganesha 4.3 Conf  : %s\n" "$([[ -f "$GANESHA_CONF_ED" && -f "$GANESHA_DROPIN" ]] && echo "converged (${GANESHA_CONF_ED})" || echo "absent")"
+    printf "  • Ganesha 5.9 Conf  : %s\n" "$([[ -f "$GANESHA_CONF_ED" && -f "$GANESHA_DROPIN" ]] && echo "converged (${GANESHA_CONF_ED})" || echo "absent")"
     printf "  • PigeonCoop Drop-In: %s\n" "$([[ -f "$COOP_DROPIN" ]] && echo "converged (${COOP_DROPIN})" || echo "absent")"
     printf "  • Boot Tune Service : %s\n" "$(systemctl is-enabled brakerbox-p550-blackdrive-tune.service 2>/dev/null || echo disabled)"
     exit 0
@@ -252,51 +293,91 @@ fi
 
 _check_preconditions
 
-# Resolve 32 GB vs 16 GB HiFive Premier P550 memory profile
+# Resolve 32 GB (25.4 GiB usable Linux RAM after 6 GiB MMZ reserve) vs 16 GB P550 memory profile
 MEM_GB="$(_detect_mem_gb)"
-if (( MEM_GB >= 24 )); then
-    PG_SHARED_BUFFERS="8GB"
-    PG_EFFECTIVE_CACHE="24GB"
+if (( MEM_GB >= 20 )); then
+    PG_SHARED_BUFFERS="6GB"
+    PG_EFFECTIVE_CACHE="18GB"
     PG_WORK_MEM="64MB"
     PG_MAINT_WORK_MEM="2GB"
-    PG_HUGEPAGES="4427"
-    GANESHA_MEM_HIGH="6G"
+    GANESHA_MEM_HIGH="4G"
     COOP_GOMEMLIMIT="512MiB"
     COOP_MEM_HIGH="512M"
 else
     PG_SHARED_BUFFERS="4GB"
-    PG_EFFECTIVE_CACHE="11GB"
+    PG_EFFECTIVE_CACHE="9GB"
     PG_WORK_MEM="32MB"
     PG_MAINT_WORK_MEM="1GB"
-    PG_HUGEPAGES="2214"
-    GANESHA_MEM_HIGH="3G"
+    GANESHA_MEM_HIGH="2G"
     COOP_GOMEMLIMIT="384MiB"
     COOP_MEM_HIGH="384M"
 fi
 
 # ------------------------------------------------------------------------------
-# 1. Kernel VM bounded writeback (64M/256M), BBR+fq 16 MiB TCP & exact Sv48 HugePages
-#    Placed in 96-* so it sorts cleanly after 90-rvdk-pg18-hugepages.conf (zero Pass-2 oscillation).
+# 1. Kernel modules, Race-Car module blacklist & byte-bounded VM / BBR TCP sysctls
+#    RockOS 6.6.88-win2030 lacks CONFIG_HUGETLBFS and sch_fq/htb/fq_codel.
+#    Built-in BBR internal pacing + 16 MiB TCP buffers + RFS=32768 deliver full
+#    dual-1GbE scaling with zero sysctl errors.
 # ------------------------------------------------------------------------------
 WANT_NET_MODS="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
+bonding
 tcp_bbr
-sch_fq
-sch_htb
-sch_fq_codel
-cls_flower"
+xfs
+btrfs
+dm_mod"
 
 if ! printf '%s\n' "$WANT_NET_MODS" | cmp -s - "$NET_MODS_FILE" 2>/dev/null; then
     printf '%s\n' "$WANT_NET_MODS" | brak_atomic_write "$NET_MODS_FILE" 0644
-    log_ok "Configured boot-time BBR & Layer-4 tc kernel modules (${NET_MODS_FILE})"
+    log_ok "Configured boot-time DataBroker & bond0 kernel modules (${NET_MODS_FILE})"
 else
-    log_skip "Boot-time BBR & Layer-4 tc kernel modules already converged (${NET_MODS_FILE})"
+    log_skip "Boot-time DataBroker & bond0 kernel modules already converged (${NET_MODS_FILE})"
 fi
-for _kmod in tcp_bbr sch_fq sch_htb sch_fq_codel cls_flower; do
+for _kmod in bonding tcp_bbr xfs btrfs dm_mod; do
     modprobe "$_kmod" 2>/dev/null || true
 done
 
-WANT_SYSCTL="# DREW-V Labs // BrakerBox-P550:BlackDrive Kernel VM, Sv48 HugePages & Network Tuning
-# Target: SiFive HiFive Premier P550 (ESWIN EIC7700X, 4x P550 OoO @ 1.4GHz, LPDDR5, eMMC + 4Kn NVMe)
+WANT_BLACKLIST="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh | Race Car)
+# Suppresses ESWIN NPU/DSP, PowerVR GPU, HF106C USB-C fusb303b IRQ storm, ALSA, BT & WiFi.
+# NEVER blacklists bonding, xfs, btrfs, or dm_mod.
+blacklist eic7700_npu
+blacklist eic7700_dsp
+blacklist pvrsrvkm
+blacklist fusb303b
+install fusb303b /bin/false
+blacklist esw_es8328_codec
+blacklist snd_soc_hdmi_codec
+blacklist snd_soc_audio_graph_card
+blacklist snd_soc_simple_card_utils
+blacklist snd_soc_i2s
+blacklist snd_pcm_dmaengine
+blacklist snd_soc_core
+blacklist snd_pcm
+blacklist snd_timer
+blacklist snd
+blacklist soundcore
+blacklist bluetooth
+blacklist btusb
+blacklist btrtl
+blacklist btbcm
+blacklist btintel
+blacklist cfg80211
+blacklist mac80211"
+
+if ! printf '%s\n' "$WANT_BLACKLIST" | cmp -s - "$BLACKLIST_FILE" 2>/dev/null; then
+    printf '%s\n' "$WANT_BLACKLIST" | brak_atomic_write "$BLACKLIST_FILE" 0644
+    log_ok "Installed BlackDrive kernel module blacklist (${BLACKLIST_FILE})"
+else
+    log_skip "BlackDrive kernel module blacklist already converged (${BLACKLIST_FILE})"
+fi
+
+# Scrub dead HugePages sysctl drop-in when kernel lacks CONFIG_HUGETLBFS (RockOS 6.6.88-win2030)
+if [[ ! -e /proc/sys/vm/nr_hugepages && -f /etc/sysctl.d/90-rvdk-pg18-hugepages.conf ]]; then
+    rm -f /etc/sysctl.d/90-rvdk-pg18-hugepages.conf
+    log_ok "Removed dead HugePages sysctl drop-in (kernel lacks CONFIG_HUGETLBFS)"
+fi
+
+WANT_SYSCTL="# DREW-V Labs // BrakerBox-P550:BlackDrive Kernel VM & Dual-1GbE BBR Network Tuning
+# Target: SiFive HiFive Premier P550 (ESWIN EIC7700X, 4x P550 OoO @ 1.80 GHz, RockOS 6.6.88)
 vm.dirty_background_bytes = 67108864
 vm.dirty_bytes = 268435456
 vm.dirty_writeback_centisecs = 100
@@ -305,11 +386,7 @@ vm.vfs_cache_pressure = 50
 vm.min_free_kbytes = 131072
 vm.swappiness = 1
 
-# Exact Sv48 2MB HugePages reservation for PostgreSQL 18.7 shared_buffers (${PG_SHARED_BUFFERS})
-vm.nr_hugepages = ${PG_HUGEPAGES}
-
-# 1GbE BBR + fq + 16 MiB TCP buffers + RFS=32768 for multi-stream PG18/NFSv4.2/MQTT full-duplex scaling
-net.core.default_qdisc = fq
+# Dual-1GbE bond0 (balance-alb) BBR + 16 MiB TCP buffers + RFS=32768 (RockOS pfifo_fast + BBR internal pacing)
 net.ipv4.tcp_congestion_control = bbr
 net.core.rmem_max = 16777216
 net.core.wmem_max = 16777216
@@ -327,21 +404,194 @@ net.core.rps_sock_flow_entries = 32768"
 if ! printf '%s\n' "$WANT_SYSCTL" | cmp -s - "$SYSCTL_FILE" 2>/dev/null; then
     printf '%s\n' "$WANT_SYSCTL" | brak_atomic_write "$SYSCTL_FILE" 0644
     sysctl -e -p "$SYSCTL_FILE" >/dev/null 2>&1 || sysctl -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
-    log_ok "Applied BlackDrive kernel VM, Sv48 HugePages (${PG_HUGEPAGES}x2MB) & BBR TCP sysctls (${SYSCTL_FILE})"
+    log_ok "Applied BlackDrive kernel VM & BBR TCP sysctls (${SYSCTL_FILE})"
 else
-    _cur_hp="$(awk '/^HugePages_Total:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
     _cur_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo "")"
-    if (( _cur_hp < PG_HUGEPAGES )) || [[ "$_cur_cc" != "bbr" ]]; then
+    _cur_rfs="$(sysctl -n net.core.rps_sock_flow_entries 2>/dev/null || echo 0)"
+    if [[ "$_cur_cc" != "bbr" || "$_cur_rfs" != "32768" ]]; then
         sysctl -e -p "$SYSCTL_FILE" >/dev/null 2>&1 || sysctl -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
     fi
-    log_skip "BlackDrive kernel VM, Sv48 HugePages & BBR TCP sysctls already converged (${SYSCTL_FILE})"
+    log_skip "BlackDrive kernel VM & BBR TCP sysctls already converged (${SYSCTL_FILE})"
 fi
 
 # ------------------------------------------------------------------------------
-# 2. PostgreSQL 18.7 io_uring + wal_compression=lz4 + strict Sv48 HugePages + VIP QoS
+# 2. Golden-Image-safe Dual-1GbE bond0 (end0 + end1, balance-alb, miimon=100)
+#    Stored under /usr/lib/NetworkManager/system-connections/ (MAC-free DHCP) so
+#    it survives Golden Image sysprep cleanly across all HiFive Premier P550 nodes.
+#    A boot-time ExecStartPre helper reads each board's permanent end0 MAC into
+#    RAM-only /run/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection
+#    with ethernet.cloned-mac-address + ipv4.dhcp-client-id=mac so bond0 never
+#    picks a random MAC and always preserves the node's static DHCP lease for end0.
+# ------------------------------------------------------------------------------
+if systemctl list-unit-files NetworkManager.service >/dev/null 2>&1 && [[ -d /sys/class/net/end0 && -d /sys/class/net/end1 ]]; then
+    WANT_NM_BOND0="[connection]
+id=brakerbox-bond0
+uuid=b5500000-0000-4000-8000-000000000001
+type=bond
+interface-name=bond0
+autoconnect=true
+autoconnect-priority=300
+autoconnect-slaves=1
+
+[bond]
+miimon=100
+mode=balance-alb
+
+[ipv4]
+dhcp-client-id=mac
+method=auto
+
+[ipv6]
+addr-gen-mode=default
+method=auto"
+
+    WANT_NM_END0="[connection]
+id=brakerbox-bond0-end0
+uuid=b5500000-0000-4000-8000-000000000002
+type=ethernet
+interface-name=end0
+controller=bond0
+port-type=bond
+autoconnect=true
+autoconnect-priority=200
+
+[ethernet]"
+
+    WANT_NM_END1="[connection]
+id=brakerbox-bond0-end1
+uuid=b5500000-0000-4000-8000-000000000003
+type=ethernet
+interface-name=end1
+controller=bond0
+port-type=bond
+autoconnect=true
+autoconnect-priority=100
+
+[ethernet]"
+
+    read -r -d '' WANT_BOND0_MAC_SH <<'EOF' || true
+#!/usr/bin/env bash
+# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
+# Pins bond0 to the physical board's permanent end0 hardware MAC in RAM-only /run
+# before NetworkManager starts (zero hardcoded MAC addresses in Golden Images).
+set -Eeuo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+mac=""
+if command -v ethtool >/dev/null 2>&1 && [[ -d /sys/class/net/end0 ]]; then
+    mac="$(ethtool -P end0 2>/dev/null | awk '{print tolower($3)}' || true)"
+fi
+if [[ ! "$mac" =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ || "$mac" == "00:00:00:00:00:00" ]]; then
+    [[ -r /sys/class/net/end0/address ]] && mac="$(tr '[:upper:]' '[:lower:]' < /sys/class/net/end0/address 2>/dev/null || true)"
+fi
+[[ "$mac" =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ && "$mac" != "00:00:00:00:00:00" ]] || exit 0
+
+mkdir -p /run/NetworkManager/system-connections
+tmp="$(mktemp /run/NetworkManager/system-connections/.90-brakerbox-bond0.XXXXXX)"
+cat > "$tmp" <<CONN
+[connection]
+id=brakerbox-bond0
+uuid=b5500000-0000-4000-8000-000000000001
+type=bond
+interface-name=bond0
+autoconnect=true
+autoconnect-priority=300
+autoconnect-slaves=1
+
+[ethernet]
+cloned-mac-address=${mac}
+
+[bond]
+miimon=100
+mode=balance-alb
+
+[ipv4]
+dhcp-client-id=mac
+method=auto
+
+[ipv6]
+addr-gen-mode=default
+method=auto
+CONN
+chmod 0600 "$tmp"
+mv -f "$tmp" /run/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection
+EOF
+
+    WANT_BOND0_MAC_DROPIN="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
+# Ensures bond0 inherits end0 permanent MAC in /run before NetworkManager starts.
+[Service]
+ExecStartPre=-${NM_BOND0_MAC_SCRIPT}"
+
+    BOND_PROFILES_CHANGED="false"
+    if ! printf '%s\n' "$WANT_NM_BOND0" | cmp -s - "$NM_BOND0_FILE" 2>/dev/null; then
+        printf '%s\n' "$WANT_NM_BOND0" | brak_atomic_write "$NM_BOND0_FILE" 0600 "0:0"
+        BOND_PROFILES_CHANGED="true"
+    fi
+    if ! printf '%s\n' "$WANT_NM_END0" | cmp -s - "$NM_END0_FILE" 2>/dev/null; then
+        printf '%s\n' "$WANT_NM_END0" | brak_atomic_write "$NM_END0_FILE" 0600 "0:0"
+        BOND_PROFILES_CHANGED="true"
+    fi
+    if ! printf '%s\n' "$WANT_NM_END1" | cmp -s - "$NM_END1_FILE" 2>/dev/null; then
+        printf '%s\n' "$WANT_NM_END1" | brak_atomic_write "$NM_END1_FILE" 0600 "0:0"
+        BOND_PROFILES_CHANGED="true"
+    fi
+    if ! printf '%s\n' "$WANT_BOND0_MAC_SH" | cmp -s - "$NM_BOND0_MAC_SCRIPT" 2>/dev/null; then
+        printf '%s\n' "$WANT_BOND0_MAC_SH" | brak_atomic_write "$NM_BOND0_MAC_SCRIPT" 0755 "0:0"
+        BOND_PROFILES_CHANGED="true"
+    fi
+    if ! printf '%s\n' "$WANT_BOND0_MAC_DROPIN" | cmp -s - "$NM_BOND0_MAC_DROPIN" 2>/dev/null; then
+        printf '%s\n' "$WANT_BOND0_MAC_DROPIN" | brak_atomic_write "$NM_BOND0_MAC_DROPIN" 0644 "0:0"
+        systemctl daemon-reload
+        BOND_PROFILES_CHANGED="true"
+    fi
+
+    # Always ensure RAM-only /run override is present before reload
+    if [[ ! -f /run/NetworkManager/system-connections/90-brakerbox-bond0.nmconnection ]]; then
+        "$NM_BOND0_MAC_SCRIPT" || true
+        BOND_PROFILES_CHANGED="true"
+    fi
+
+    if [[ "$BOND_PROFILES_CHANGED" == "true" ]]; then
+        command -v nmcli >/dev/null 2>&1 && nmcli connection reload >/dev/null 2>&1 || true
+        log_ok "Installed Golden-Image-safe NetworkManager bond0 (end0+end1 balance-alb, permanent end0 MAC) profiles (${NM_SYS_DIR})"
+    else
+        log_skip "NetworkManager bond0 (end0+end1 balance-alb, permanent end0 MAC) profiles already converged (${NM_SYS_DIR})"
+    fi
+
+    # Activate bond0 live only if not already active with end0 attached
+    _cur_slaves="$(cat /sys/class/net/bond0/bonding/slaves 2>/dev/null || true)"
+    if [[ "$_cur_slaves" != *"end0"* ]] && command -v nmcli >/dev/null 2>&1 && systemctl is-active --quiet NetworkManager.service 2>/dev/null; then
+        nmcli connection up brakerbox-bond0 >/dev/null 2>&1 || true
+        nmcli connection up brakerbox-bond0-end0 >/dev/null 2>&1 || true
+        nmcli connection up brakerbox-bond0-end1 >/dev/null 2>&1 || true
+        log_ok "Activated dual-1GbE bond0 (balance-alb) live via NetworkManager"
+    fi
+fi
+
+WANT_NM_WAIT="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
+# Prevents an unplugged secondary bond0 slave from stalling boot for 90+ seconds.
+[Service]
+ExecStart=
+ExecStart=/usr/bin/nm-online -q -t 15"
+
+if systemctl list-unit-files NetworkManager-wait-online.service >/dev/null 2>&1; then
+    if ! printf '%s\n' "$WANT_NM_WAIT" | cmp -s - "$NM_WAIT_DROPIN" 2>/dev/null; then
+        printf '%s\n' "$WANT_NM_WAIT" | brak_atomic_write "$NM_WAIT_DROPIN" 0644
+        systemctl daemon-reload
+        log_ok "Applied fast 15s NetworkManager-wait-online drop-in (${NM_WAIT_DROPIN})"
+    else
+        log_skip "Fast 15s NetworkManager-wait-online drop-in already converged (${NM_WAIT_DROPIN})"
+    fi
+fi
+
+# ------------------------------------------------------------------------------
+# 3. PostgreSQL 18.7 io_uring + shared_buffers=6GB + wal_compression=lz4 + VIP QoS
+#    RockOS 6.6.88-win2030 reserves 6 GiB MMZ (25.4 GiB Linux RAM) and lacks
+#    CONFIG_HUGETLBFS -> huge_pages = off & shared_buffers = 6GB empirically beat 8GB
+#    (+1.14% RW / +1.58% RO) with -25% smaller 4K page-table overhead.
 # ------------------------------------------------------------------------------
 WANT_PG="# DREW-V Labs // BrakerBox-P550:BlackDrive PostgreSQL 18.7 io_uring Tuning
-# Target: SiFive HiFive Premier P550 (4x SiFive P550 3-Wide OoO @ 1.4GHz, 4Kn NVMe PCIe Gen3 x4)
+# Target: SiFive HiFive Premier P550 (4x SiFive P550 3-Wide OoO @ 1.80 GHz, RockOS 6.6.88, 4Kn NVMe)
 max_connections = 250
 max_worker_processes = 12
 max_parallel_workers = 4
@@ -349,8 +599,7 @@ max_parallel_workers_per_gather = 3
 max_parallel_maintenance_workers = 2
 
 shared_buffers = ${PG_SHARED_BUFFERS}
-huge_pages = on
-huge_page_size = 2MB
+huge_pages = off
 effective_cache_size = ${PG_EFFECTIVE_CACHE}
 work_mem = ${PG_WORK_MEM}
 maintenance_work_mem = ${PG_MAINT_WORK_MEM}
@@ -364,7 +613,7 @@ io_combine_limit = 256kB
 io_max_combine_limit = 512kB
 track_io_timing = on
 
-# lz4 delivers +15.7% post-checkpoint OLTP TPS over zstd on 1.4GHz scalar P550 with 4.02x WAL reduction
+# lz4 delivers +11.7% post-checkpoint OLTP TPS over zstd on 1.80 GHz scalar P550 with 5.08x WAL reduction
 wal_compression = lz4
 wal_buffers = 64MB
 wal_writer_delay = 20ms
@@ -425,19 +674,19 @@ elif [[ -f "$PG_DROPIN" ]]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 3. Dual-media storage udev rule (NVMe + HS400 eMMC), SN850X APST=0/PS=0,
-#    eMMC root endurance, Btrfs zstd:1 live remount & 64M journald cap
-#    NOTE: On single-L3 ESWIN EIC7700X, NVMe MUST stay rq_affinity=1 (rq_affinity=2
-#    triggers SBI IPI storms regressing 8K randwrite -49.6%). HS400 eMMC performs
-#    +18.7% faster under mq-deadline + ra=128 than none + ra=512.
+# 4. Dual-media storage udev rule (NVMe + HS400 eMMC), SN850X APST=0/PS=0,
+#    eMMC ext4/auto endurance, Btrfs zstd:1 live remount & 64M journald cap
+#    NOTE: On single-L3 ESWIN EIC7700X, NVMe MUST stay rq_affinity=1. On RockOS
+#    6.6.88 HS400 eMMC, scheduler=none cuts mixed 4K read p99 -34.0% and write
+#    p99 -69.6% with zero sequential regression vs mq-deadline.
 #    NOTE: add_random MUST precede read_ahead_kb for Linux 6.12+ forward compatibility.
 # ------------------------------------------------------------------------------
 WANT_STORAGE_UDEV='# DREW-V Labs // BrakerBox-P550:BlackDrive Dual-Media Storage Queue Tuning
 # - NVMe (PCIe Gen3 x4 4Kn behind single 4MB L3): none, rq_affinity=1, add_random=0, ra=256K
-# - eMMC (128GB HS400 sdhci-eswin): mq-deadline, rq_affinity=1, add_random=0, ra=128K
+# - eMMC (128GB HS400 sdhci-eswin): none, rq_affinity=1, add_random=0, ra=128K
 # Order matters on Linux 6.12+: add_random precedes read_ahead_kb.
 ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none", ATTR{queue/rq_affinity}="1", ATTR{queue/add_random}="0", ATTR{queue/read_ahead_kb}="256"
-ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="mq-deadline", ATTR{queue/rq_affinity}="1", ATTR{queue/add_random}="0", ATTR{queue/read_ahead_kb}="128"'
+ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="none", ATTR{queue/rq_affinity}="1", ATTR{queue/add_random}="0", ATTR{queue/read_ahead_kb}="128"'
 
 STORAGE_NEEDS_APPLY="false"
 if ! printf '%s\n' "$WANT_STORAGE_UDEV" | cmp -s - "$STORAGE_UDEV_FILE" 2>/dev/null; then
@@ -462,7 +711,7 @@ else
             _ms="$(cat "${_mmc}/queue/scheduler" 2>/dev/null || true)"
             _mra="$(cat "${_mmc}/queue/read_ahead_kb" 2>/dev/null || true)"
             _mrq="$(cat "${_mmc}/queue/rq_affinity" 2>/dev/null || true)"
-            if [[ "$_ms" != *"[mq-deadline]"* || "$_mra" != "128" || "$_mrq" != "1" ]]; then
+            if [[ "$_ms" != *"[none]"* || "$_mra" != "128" || "$_mrq" != "1" ]]; then
                 STORAGE_NEEDS_APPLY="true"
                 break
             fi
@@ -481,7 +730,7 @@ if [[ "$STORAGE_NEEDS_APPLY" == "true" ]]; then
     for _mmc in /sys/block/mmcblk[0-9]*; do
         [[ -d "${_mmc}/queue" ]] || continue
         [[ "$(basename "$_mmc")" == *boot* || "$(basename "$_mmc")" == *rpmb* ]] && continue
-        [[ -w "${_mmc}/queue/scheduler" ]] && echo mq-deadline > "${_mmc}/queue/scheduler" 2>/dev/null || true
+        [[ -w "${_mmc}/queue/scheduler" ]] && echo none > "${_mmc}/queue/scheduler" 2>/dev/null || true
         [[ -w "${_mmc}/queue/rq_affinity" ]] && echo 1 > "${_mmc}/queue/rq_affinity" 2>/dev/null || true
         [[ -w "${_mmc}/queue/add_random" ]] && echo 0 > "${_mmc}/queue/add_random" 2>/dev/null || true
         [[ -w "${_mmc}/queue/read_ahead_kb" ]] && echo 128 > "${_mmc}/queue/read_ahead_kb" 2>/dev/null || true
@@ -511,20 +760,52 @@ if [[ -n "$_NVME_CTRL" && -c "$_NVME_CTRL" ]] && command -v nvme >/dev/null 2>&1
     fi
 fi
 
-# Remount eMMC-backed ext4 root with noatime,nodiratime,commit=60 for flash endurance
-_root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
-_root_fstype="$(findmnt -no FSTYPE / 2>/dev/null || true)"
-_root_opts="$(findmnt -no OPTIONS / 2>/dev/null || true)"
-if [[ "$_root_src" == /dev/mmcblk* && "$_root_fstype" == "ext4" ]]; then
-    if [[ ",${_root_opts}," != *",noatime,"* || ",${_root_opts}," != *",commit=60,"* ]]; then
-        mount -o remount,noatime,nodiratime,commit=60 / 2>/dev/null || true
-        log_ok "Remounted eMMC root (${_root_src}) with noatime,nodiratime,commit=60"
+# Persist & live-remount eMMC root/boot ext4 (RockOS fstab uses ext4 or auto) with noatime,nodiratime,commit=60
+if [[ -f /etc/fstab ]]; then
+    _fstab_updated="$(python3 - <<'PY'
+from pathlib import Path
+p = Path("/etc/fstab")
+lines = p.read_text(encoding="utf-8").splitlines()
+out = []
+for line in lines:
+    s = line.strip()
+    if not s or s.startswith("#"):
+        out.append(line)
+        continue
+    parts = line.split()
+    if len(parts) >= 4 and parts[1] in ("/", "/boot") and parts[2] in ("ext4", "auto"):
+        opts = [o for o in parts[3].split(",") if o not in ("relatime", "atime", "strictatime")]
+        for req in ("noatime", "nodiratime", "commit=60"):
+            if not any(o == req or (req.startswith("commit=") and o.startswith("commit=")) for o in opts):
+                opts.append(req)
+        parts[3] = ",".join(opts)
+        out.append("\t".join(parts))
+    else:
+        out.append(line)
+print("\n".join(out))
+PY
+)"
+    _emmc_changed="false"
+    if [[ "$_fstab_updated" != "$(cat /etc/fstab)" ]]; then
+        printf '%s\n' "$_fstab_updated" | brak_atomic_write /etc/fstab 0644
+        _emmc_changed="true"
+    fi
+    for _mnt in / /boot; do
+        mountpoint -q "$_mnt" 2>/dev/null || continue
+        _mopts="$(findmnt -no OPTIONS "$_mnt" 2>/dev/null || true)"
+        if [[ ",${_mopts}," != *",noatime,"* || ",${_mopts}," != *",commit=60,"* ]]; then
+            mount -o remount,noatime,nodiratime,commit=60 "$_mnt" 2>/dev/null || true
+            _emmc_changed="true"
+        fi
+    done
+    if [[ "$_emmc_changed" == "true" ]]; then
+        log_ok "Converged HS400 eMMC ext4 mounts (noatime,nodiratime,commit=60)"
     else
-        log_skip "eMMC root mount (${_root_src}) already aligned (noatime,nodiratime,commit=60)"
+        log_skip "HS400 eMMC ext4 mounts already aligned (noatime,nodiratime,commit=60)"
     fi
 fi
 
-# Align /mnt/nfs_vault Btrfs compression to zstd:1 live (boot-persisted via tune service so RVDK's fstab stays [SKIP])
+# Align /mnt/nfs_vault Btrfs compression to zstd:1 live (+5.8% vs zstd:3; boot-persisted via tune service)
 _nfs_opts="$(findmnt -no OPTIONS /mnt/nfs_vault 2>/dev/null || true)"
 if [[ -n "$_nfs_opts" && ",${_nfs_opts}," != *",compress=zstd:1,"* ]]; then
     mount -o remount,compress=zstd:1,noatime,nodiratime /mnt/nfs_vault 2>/dev/null || true
@@ -533,7 +814,8 @@ else
     log_skip "/mnt/nfs_vault Btrfs compression already aligned (zstd:1)"
 fi
 
-WANT_JOURNALD="[Journal]
+WANT_JOURNALD="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
+[Journal]
 Storage=persistent
 SystemMaxUse=64M
 SystemKeepFree=512M
@@ -550,9 +832,10 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 4. Warning-free NFS-Ganesha 4.3 config (RPC_Ioq_ThrdMax=16) + cgroup yield QoS
-#    Leaves /etc/ganesha/ganesha.conf untouched so upstream RVDK stays [SKIP] on Pass 2,
-#    while dynamically inheriting every configured EXPORT block (zero hardcoded subnets).
+# 5. Warning-free NFS-Ganesha 5.9 config (Minor_Versions=0,1 + RPC_Ioq_ThrdMax=16)
+#    CRITICAL: RockOS Ganesha 5.9-5 advertises broken NFSv4.2 READ_PLUS causing EIO
+#    on Linux 6.6+ clients. Setting Minor_Versions = 0, 1 forces clean NFSv4.1
+#    negotiation (1 MiB rsize/wsize) for plain `mount -t nfs4`.
 # ------------------------------------------------------------------------------
 _render_ganesha_v4_exports() {
     local src="$1"
@@ -616,10 +899,11 @@ if systemctl list-unit-files nfs-ganesha.service >/dev/null 2>&1 && [[ -f "$GANE
     _GANESHA_EXPORTS="$(_render_ganesha_v4_exports "$GANESHA_CONF_SRC")"
     if [[ -n "$_GANESHA_EXPORTS" ]]; then
         WANT_GANESHA_CONF="# ==============================================================================
-# DREW-V Labs // BrakerBox-P550:BlackDrive NFS-Ganesha 4.3 Config (FSAL_VFS)
+# DREW-V Labs // BrakerBox-P550:BlackDrive NFS-Ganesha 5.9 Config (FSAL_VFS)
 # Managed by: brakerrak/src/deeptune/brakerbox-p550-blackdrive.sh
 # - Warning-free: drops deprecated Nb_Worker & Chunks_LWMark; explicit CLIENT Protocols=4
-# - RPC_Ioq_ThrdMax=16 (4 threads/hart): +18.1% 4K RandRead & 2.06x FILE_SYNC4 vs thr>=64
+# - Minor_Versions = 0, 1 avoids Ganesha 5.9 READ_PLUS EIO bug on Linux 6.6+ NFSv4.2 clients
+# - RPC_Ioq_ThrdMax=16 (4 threads/hart): +45.1% 1M Write (111.6 MiB/s), +6.2% 4K RR & -30.3% sync p99
 # ==============================================================================
 NFS_CORE_PARAM {
     Protocols = 4;
@@ -631,7 +915,7 @@ NFS_CORE_PARAM {
 
 NFSV4 {
     Graceless = true;
-    Minor_Versions = 1, 2;
+    Minor_Versions = 0, 1;
 }
 
 MDCACHE {
@@ -643,7 +927,7 @@ MDCACHE {
 ${_GANESHA_EXPORTS}"
 
         WANT_GANESHA_DROPIN="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
-# Uses warning-free Ganesha 4.3 config + cgroup yield & MemoryHigh=${GANESHA_MEM_HIGH} (high=0 verified)
+# Uses warning-free Ganesha 5.9 config (NFSv4.1) + cgroup yield & MemoryHigh=${GANESHA_MEM_HIGH} (high=0 verified)
 [Service]
 ExecStart=
 ExecStart=/usr/bin/ganesha.nfsd -C -L /var/log/ganesha/ganesha.log -f ${GANESHA_CONF_ED} -N NIV_EVENT
@@ -664,13 +948,12 @@ MemoryHigh=${GANESHA_MEM_HIGH}"
         if [[ "$GANESHA_DIRTY" == "true" ]]; then
             systemctl daemon-reload
             systemctl is-active --quiet nfs-ganesha.service 2>/dev/null && systemctl restart nfs-ganesha.service || true
-            log_ok "Applied warning-free NFS-Ganesha 4.3 config (RPC_Ioq_ThrdMax=16) & MemoryHigh=${GANESHA_MEM_HIGH} (${GANESHA_CONF_ED})"
+            log_ok "Applied warning-free NFS-Ganesha 5.9 config (Minor_Versions=0,1, RPC_Ioq_ThrdMax=16) & MemoryHigh=${GANESHA_MEM_HIGH} (${GANESHA_CONF_ED})"
         else
-            log_skip "NFS-Ganesha 4.3 BlackDrive config & MemoryHigh=${GANESHA_MEM_HIGH} drop-in already converged"
+            log_skip "NFS-Ganesha 5.9 BlackDrive config & MemoryHigh=${GANESHA_MEM_HIGH} drop-in already converged"
         fi
     fi
 
-    # Mask unused NFSv2/v3 legacy portmapper & NLM statd daemons (strict NFSv4.1/4.2)
     _NFS_LEGACY_MASKED=()
     for _nu in rpcbind.socket rpcbind.service nfs-ganesha-lock.service; do
         _nst="$(systemctl is-enabled "$_nu" 2>/dev/null || true)"
@@ -690,7 +973,7 @@ MemoryHigh=${GANESHA_MEM_HIGH}"
 fi
 
 # ------------------------------------------------------------------------------
-# 5. PigeonCoop tuned batching + GOMEMLIMIT QoS drop-in + redundant pigeoneer guard
+# 6. PigeonCoop tuned batching (16,000 ev/s zero-drop) + GOMEMLIMIT QoS + guard
 # ------------------------------------------------------------------------------
 if systemctl list-unit-files pigeoncoop.service >/dev/null 2>&1; then
     COOP_RESTART="false"
@@ -745,23 +1028,171 @@ MemoryHigh=${COOP_MEM_HIGH}"
 fi
 
 # ------------------------------------------------------------------------------
-# 6. Boot-persistent fusb303b initramfs-bypass cure, 4-hart PLIC IRQ isolation,
-#    st_gmac 1024 rings / 32us RX / 128us TX / RPS=e / RFS=32768 & Layer-4 tc QoS
-#    Ordered AFTER eic7700x-irq-affinity.service so edition IRQ & tc policy wins.
+# 7. Race-Car Bloat & Image Trim (strictly preserves all DataBroker & RVDK pkgs)
 # ------------------------------------------------------------------------------
-WANT_FUSB_MODPROBE="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
-# Suppresses HF106C front-panel Type-C fusb303b IRQ storm (862 IRQs/s on CPU0).
-# Runtime unbind/rmmod is also enforced on boot because fusb303b.ko is inside initrd.img.
-blacklist fusb303b
-install fusb303b /bin/false"
+_apply_racecar_trim() {
+    local want_nodoc="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/groff/*
+path-exclude=/usr/share/lintian/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/en*
+path-include=/usr/share/locale/locale.alias"
 
-if ! printf '%s\n' "$WANT_FUSB_MODPROBE" | cmp -s - "$FUSB_MODPROBE_FILE" 2>/dev/null; then
-    printf '%s\n' "$WANT_FUSB_MODPROBE" | brak_atomic_write "$FUSB_MODPROBE_FILE" 0644
-    log_ok "Installed fusb303b hard modprobe guard (${FUSB_MODPROBE_FILE})"
-else
-    log_skip "fusb303b hard modprobe guard already converged (${FUSB_MODPROBE_FILE})"
-fi
+    if ! printf '%s\n' "$want_nodoc" | cmp -s - "$DPKG_NODOC" 2>/dev/null; then
+        printf '%s\n' "$want_nodoc" | brak_atomic_write "$DPKG_NODOC" 0644
+        log_ok "Installed dpkg nodoc/en-only filter (${DPKG_NODOC})"
+    else
+        log_skip "dpkg nodoc/en-only filter already converged (${DPKG_NODOC})"
+    fi
 
+    # Pin essential DataBroker & RVDK Pass-2 runtime packages before any purge/autoremove
+    if command -v apt-mark >/dev/null 2>&1; then
+        local -a pin_pkgs=(
+            postgresql-18 postgresql-client-18 postgresql-common postgresql-client-common
+            libpq5 liburing2 liblz4-1 libzstd1 libicu72
+            nfs-ganesha nfs-ganesha-vfs nfs-common
+            lvm2 dmeventd xfsprogs btrfs-progs nvme-cli
+            mosquitto mosquitto-clients
+            openssh-server network-manager ethtool pciutils iproute2 nftables
+            git gnupg curl python3 zstd rsync gdisk cloud-guest-utils zerofree
+            linux-perf sudo systemd-timesyncd e2fsprogs parted locales
+            ca-certificates kmod udev procps iputils-ping jq bc btop openssl lz4
+        )
+        local -a installed_pins=()
+        local p st
+        for p in "${pin_pkgs[@]}"; do
+            st="$(dpkg-query -Wf '${Status}' "$p" 2>/dev/null || true)"
+            [[ "$st" == "install ok installed" ]] && installed_pins+=("$p")
+        done
+        if (( ${#installed_pins[@]} > 0 )); then
+            apt-mark manual "${installed_pins[@]}" >/dev/null 2>&1 || true
+        fi
+    fi
+
+    # Surgical installed-only purge list (NEVER touches gcc-14-base, libc-l10n, git-man, gnupg-l10n, btop, or mosquitto-clients)
+    local -a purge_candidates=(
+        es-sdk-npu es-sdk-dsp es-sdk-memory es-sdk-sys es-sdk-common es-sdk-log es-sdk-numa
+        es-hae es-sdk-video-utils es-hw-watcher
+        es-sdk-sample-npu-runtime es-sdk-sample-npu-resnet50 es-sdk-sample-npu-mobilenetv2 es-sdk-sample-npu-rtmpose
+        eswin-eic7x-gpu ap12275-firmware
+        build-essential gcc g++ cpp
+        gcc-14 g++-14 cpp-14
+        gcc-14-riscv64-linux-gnu g++-14-riscv64-linux-gnu cpp-14-riscv64-linux-gnu
+        binutils binutils-common binutils-riscv64-linux-gnu libbinutils libgprofng0
+        make autoconf automake autotools-dev libtool m4 bison flex
+        dpkg-dev debhelper po-debconf autopoint gettext gettext-base
+        docbook-xsl docbook-xml sgml-data xsltproc
+        gdb icu-devtools postgresql-common-dev
+        libasan8 libtsan2 liblsan0 libubsan1 libtcl8.6
+        fio iperf3 sysstat librados2 librbd1 libglusterfs0 libgfapi0 libgfrpc0 libgfxdr0
+        man-db manpages manpages-dev groff-base fastfetch
+        libjs-jquery libjs-underscore xdg-user-dirs
+        cron bluez alsa-utils
+        linux-headers-6.6.88-win2030 linux-headers-generic
+    )
+    local devpkg
+    while IFS= read -r devpkg; do
+        [[ -n "$devpkg" ]] && purge_candidates+=("$devpkg")
+    done < <(dpkg-query -Wf '${Package}\n' 2>/dev/null | grep -E -- '-dev$' || true)
+
+    local -a to_purge=()
+    local -A seen_p=()
+    local pkg pst
+    for pkg in "${purge_candidates[@]}"; do
+        [[ -n "${seen_p[$pkg]:-}" ]] && continue
+        seen_p[$pkg]=1
+        pst="$(dpkg-query -Wf '${Status}' "$pkg" 2>/dev/null || true)"
+        [[ "$pst" == "install ok installed" ]] && to_purge+=("$pkg")
+    done
+
+    if (( ${#to_purge[@]} > 0 )) && command -v apt-get >/dev/null 2>&1; then
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y "${to_purge[@]}" >/dev/null
+        DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y >/dev/null
+        apt-get clean >/dev/null 2>&1 || true
+        rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb /var/cache/man/* /opt/eswin 2>/dev/null || true
+        log_ok "Race-car purged ${#to_purge[@]} bloat/build/NPU packages + orphan dependencies"
+    else
+        log_skip "Race-car package footprint already converged"
+    fi
+
+    # Strip non-copyright docs, manpages, non-EN locales, unused NPU/DSP/WiFi firmware & build tree
+    local stripped="false"
+    if [[ -d /usr/share/man ]] && [[ -n "$(find /usr/share/man -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]]; then
+        rm -rf /usr/share/man/* /usr/share/info/* /usr/share/groff/* /usr/share/lintian/* 2>/dev/null || true
+        stripped="true"
+    fi
+    if [[ -d /usr/share/locale ]] && [[ -n "$(find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'locale.alias' 2>/dev/null | head -n 1)" ]]; then
+        find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en*' ! -name 'locale.alias' -exec rm -rf {} + 2>/dev/null || true
+        stripped="true"
+    fi
+    if [[ -d /usr/share/doc ]] && [[ -n "$(find /usr/share/doc -mindepth 2 -type f ! -name copyright 2>/dev/null | head -n 1)" ]]; then
+        find /usr/share/doc -depth -mindepth 2 -type f ! -name copyright -delete 2>/dev/null || true
+        stripped="true"
+    fi
+    local fw
+    for fw in /lib/firmware/dsp_kernels /lib/firmware/eic7700_* /lib/firmware/*bcm43752* /lib/firmware/nvram_ap12275* /var/lib/rvdk/pgdg-riscv64/build; do
+        if [[ -e "$fw" ]]; then
+            rm -rf "$fw" 2>/dev/null || true
+            stripped="true"
+        fi
+    done
+    if [[ -d /var/lib/postgresql/18/main ]] && mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -f /mnt/nvme_pgdata/postgresql/18/main/PG_VERSION ]]; then
+        rm -rf /var/lib/postgresql/18/main
+        stripped="true"
+    fi
+    if [[ "$stripped" == "true" ]]; then
+        log_ok "Stripped docs, manpages, non-EN locales & unused NPU/WiFi firmware"
+    else
+        log_skip "Docs, manpages, non-EN locales & unused firmware already trimmed"
+    fi
+
+    local -a mask_units=(
+        bluetooth.service cron.service firstboot.service
+        dpkg-db-backup.timer apt-daily.timer apt-daily-upgrade.timer
+        man-db.timer e2scrub_all.timer fstrim.timer xfs_scrub_all.timer sysstat-rotate.timer
+    )
+    local masked_cnt=0 u st_u
+    for u in "${mask_units[@]}"; do
+        st_u="$(systemctl is-enabled "$u" 2>/dev/null || true)"
+        if [[ "$st_u" == "disabled" && -f "/etc/systemd/system/${u}" && ! -L "/etc/systemd/system/${u}" ]]; then
+            continue
+        fi
+        if [[ "$st_u" != "masked" && "$st_u" != "not-found" && -n "$st_u" ]]; then
+            systemctl disable --now "$u" >/dev/null 2>&1 || true
+            systemctl mask "$u" >/dev/null 2>&1 || true
+            masked_cnt=$((masked_cnt + 1))
+        fi
+    done
+    if (( masked_cnt > 0 )); then
+        log_ok "Disabled & masked ${masked_cnt} non-BlackDrive services/timers"
+    else
+        log_skip "Non-BlackDrive background services/timers already masked"
+    fi
+
+    # Mask systemd-gpt-auto-generator so RockOS's unformatted GPT swap partition (mmcblk0p2)
+    # does not generate a failed .swap unit and degrade `systemctl is-system-running` on cold boot.
+    local gpt_gen="/etc/systemd/system-generators/systemd-gpt-auto-generator"
+    if [[ ! -L "$gpt_gen" || "$(readlink "$gpt_gen" 2>/dev/null || true)" != "/dev/null" ]]; then
+        mkdir -p /etc/systemd/system-generators
+        ln -sf /dev/null "$gpt_gen"
+        log_ok "Masked systemd-gpt-auto-generator (prevents unformatted mmcblk0p2 swap unit failure)"
+    else
+        log_skip "systemd-gpt-auto-generator already masked"
+    fi
+}
+
+_apply_racecar_trim
+
+# ------------------------------------------------------------------------------
+# 8. Boot-persistent runtime tuning script & systemd unit
+#    Ordered AFTER eic7700x-cpufreq-performance, eic7700x-irq-affinity & rvdk-p550-fusb-off
+#    (no multi-user.target dependency cycle!) so BlackDrive's 1.80 GHz, pwm1=60%,
+#    4-hart PLIC IRQ map & st_gmac bond0 RPS=0xc policy always wins cleanly on cold boot.
+# ------------------------------------------------------------------------------
 if ! command -v ethtool >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
     if DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ethtool >/dev/null 2>&1; then
         log_ok "Installed runtime NIC tuning utility (ethtool)"
@@ -772,17 +1203,25 @@ fi
 
 read -r -d '' WANT_TUNE_SH <<'EOF' || true
 #!/usr/bin/env bash
-# DREW-V Labs // BrakerBox-P550:BlackDrive Boot-Persistent Hardware, IRQ, NIC & L4 QoS Tune
-set -euo pipefail
+# DREW-V Labs // BrakerBox-P550:BlackDrive Boot-Persistent 1.80 GHz, Thermal, IRQ & bond0 Tune
+set -Eeuo pipefail
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-# 1. Lock all 4x SiFive P550 OoO harts to 1.4 GHz performance governor
+# 1. Lock all 4x SiFive P550 OoO harts to unlocked 1.80 GHz performance governor
 for gov in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do
-    [[ -w "$gov" ]] && echo performance > "$gov" 2>/dev/null || true
+    [[ -w "$gov" ]] && printf 'performance' > "$gov" 2>/dev/null || true
 done
 
-# 2. Cure initramfs-loaded HF106C fusb303b IRQ storm (862 IRQs/s -> 0, -53.7% idle cycles, -91.1% ctx-sw)
+# 2. Set active cooling floor pwm1=60% (~4,160 RPM; <=39.9 C across 42m compile & Triple-Play)
+for h in /sys/class/hwmon/hwmon*; do
+    [[ -r "${h}/name" ]] || continue
+    if [[ "$(cat "${h}/name" 2>/dev/null || true)" == "eswin_fan_control" && -w "${h}/pwm1" ]]; then
+        printf '60' > "${h}/pwm1" 2>/dev/null || true
+    fi
+done
+
+# 3. Cure initramfs-loaded HF106C fusb303b IRQ storm & unload NPU/DSP/GPU if loaded
 for drv_dir in /sys/bus/i2c/drivers/typec_fusb303b /sys/bus/i2c/drivers/fusb303b; do
     [[ -d "$drv_dir" ]] || continue
     for dev_link in "${drv_dir}"/[0-9]*-*; do
@@ -791,11 +1230,13 @@ for drv_dir in /sys/bus/i2c/drivers/typec_fusb303b /sys/bus/i2c/drivers/fusb303b
         [[ -w "${drv_dir}/unbind" ]] && printf '%s' "$dev_id" > "${drv_dir}/unbind" 2>/dev/null || true
     done
 done
-if awk '$1 == "fusb303b" {found=1} END {exit !found}' /proc/modules 2>/dev/null; then
-    modprobe -r fusb303b 2>/dev/null || rmmod fusb303b 2>/dev/null || true
-fi
+for mod in fusb303b eic7700_npu eic7700_dsp pvrsrvkm; do
+    if awk -v m="$mod" '$1 == m {found=1} END {exit !found}' /proc/modules 2>/dev/null; then
+        modprobe -r "$mod" 2>/dev/null || rmmod "$mod" 2>/dev/null || true
+    fi
+done
 
-# 3. Disable NVMe APST & lock Power State 0 (SN850X ships APST=Enabled -> PS4)
+# 4. Disable NVMe APST & lock Power State 0 (SN850X ships APST=Enabled -> PS4)
 [[ -w /sys/module/nvme_core/parameters/default_ps_max_latency_us ]] && echo 0 > /sys/module/nvme_core/parameters/default_ps_max_latency_us 2>/dev/null || true
 if command -v nvme >/dev/null 2>&1; then
     for ctrl in /dev/nvme[0-9]*; do
@@ -805,12 +1246,12 @@ if command -v nvme >/dev/null 2>&1; then
     done
 fi
 
-# 4. Enforce eMMC root endurance, Btrfs zstd:1 vault & dual-media queue sysfs (read_ahead_kb LAST for Linux 6.12+)
-root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
-root_fstype="$(findmnt -no FSTYPE / 2>/dev/null || true)"
-if [[ "$root_src" == /dev/mmcblk* && "$root_fstype" == "ext4" ]]; then
-    mount -o remount,noatime,nodiratime,commit=60 / 2>/dev/null || true
-fi
+# 5. Enforce eMMC ext4 endurance, Btrfs zstd:1 vault & dual-media queue sysfs (read_ahead_kb LAST)
+for mnt in / /boot; do
+    mountpoint -q "$mnt" 2>/dev/null || continue
+    [[ "$(findmnt -no FSTYPE "$mnt" 2>/dev/null || true)" == "ext4" ]] || continue
+    mount -o remount,noatime,nodiratime,commit=60 "$mnt" 2>/dev/null || true
+done
 if mountpoint -q /mnt/nfs_vault 2>/dev/null && [[ "$(findmnt -no FSTYPE /mnt/nfs_vault 2>/dev/null || true)" == "btrfs" ]]; then
     mount -o remount,compress=zstd:1,noatime,nodiratime /mnt/nfs_vault 2>/dev/null || true
 fi
@@ -824,118 +1265,67 @@ done
 for mmc in /sys/block/mmcblk[0-9]*; do
     [[ -d "${mmc}/queue" ]] || continue
     [[ "$(basename "$mmc")" == *boot* || "$(basename "$mmc")" == *rpmb* ]] && continue
-    [[ -w "${mmc}/queue/scheduler" ]] && echo mq-deadline > "${mmc}/queue/scheduler" 2>/dev/null || true
+    [[ -w "${mmc}/queue/scheduler" ]] && echo none > "${mmc}/queue/scheduler" 2>/dev/null || true
     [[ -w "${mmc}/queue/rq_affinity" ]] && echo 1 > "${mmc}/queue/rq_affinity" 2>/dev/null || true
     [[ -w "${mmc}/queue/add_random" ]] && echo 0 > "${mmc}/queue/add_random" 2>/dev/null || true
     [[ -w "${mmc}/queue/read_ahead_kb" ]] && echo 128 > "${mmc}/queue/read_ahead_kb" 2>/dev/null || true
 done
 
-# 5. 4-Hart SiFive PLIC IRQ Isolation (CPU 0 strictly dedicated to nvme0q0..q4 PCI-MSI):
-#    CPU 1 = mmc0 eMMC + xhci-hcd:usb3 | CPU 1-3 = ttyS2 (es-bmcd) | CPU 2 = end0 | CPU 3 = end1 + xhci-hcd:usb1
+# 6. 4-Hart SiFive PLIC IRQ Isolation (CPU 0 strictly dedicated to nvme0q0..q4 PCI-MSI):
+#    CPU 1 = mmc0 + 51838000.i2c + fan_control + pvt + xhci-hcd:usb3 | CPU 1-3 = ttyS2
+#    CPU 2 = end0 (bond0 slave 0) | CPU 3 = end1 (bond0 slave 1) + xhci-hcd:usb1
 pin_irq() {
     local pat="$1" cpus="$2" irq
     while IFS= read -r irq; do
         [[ -n "$irq" && -w "/proc/irq/${irq}/smp_affinity_list" ]] || continue
         printf '%s' "$cpus" > "/proc/irq/${irq}/smp_affinity_list" 2>/dev/null || true
-    done < <(awk -v p="$pat" '$0 ~ p {sub(/:/,"",$1); print $1}' /proc/interrupts 2>/dev/null || true)
+    done < <(awk -v p="$pat" '$0 ~ p {sub(/:/,"",$1); if ($1 ~ /^[0-9]+$/) print $1}' /proc/interrupts 2>/dev/null || true)
 }
-pin_irq "mmc0" "1"
-pin_irq "xhci-hcd:usb3" "1"
-pin_irq "ttyS2" "1-3"
-pin_irq "xhci-hcd:usb1" "3"
+pin_irq 'mmc0' '1'
+pin_irq '51838000\.i2c' '1'
+pin_irq 'fan_control' '1'
+pin_irq 'pvt' '1'
+pin_irq 'xhci-hcd:usb3' '1'
+pin_irq 'ttyS2' '1-3'
+pin_irq 'end0' '2'
+pin_irq 'end1' '3'
+pin_irq 'xhci-hcd:usb1' '3'
 
-# Wait briefly for primary NIC link UP
-PRIMARY_NIC=""
+# 7. Tune both st_gmac bond0 slaves: 1024/1024 rings, rx=32us / tx=128us / tx-frames=16,
+#    GRO on, RPS=0xc (CPUs 2-3 ONLY: 3.5x fewer retrs than 0xe, keeps CPU 0/1 clean), RFS=32768
 for _ in $(seq 1 15); do
-    PRIMARY_NIC="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)"
-    if [[ -z "$PRIMARY_NIC" ]]; then
-        for cand in end0 eth0; do
-            if [[ -d "/sys/class/net/${cand}" ]]; then
-                PRIMARY_NIC="$cand"
-                break
-            fi
-        done
-    fi
-    if [[ -n "$PRIMARY_NIC" && -r "/sys/class/net/${PRIMARY_NIC}/operstate" ]] && [[ "$(cat "/sys/class/net/${PRIMARY_NIC}/operstate" 2>/dev/null || true)" == "up" ]]; then
+    if [[ -r /sys/class/net/bond0/operstate && "$(cat /sys/class/net/bond0/operstate 2>/dev/null || true)" == "up" ]] || \
+       [[ -r /sys/class/net/end0/operstate && "$(cat /sys/class/net/end0/operstate 2>/dev/null || true)" == "up" ]]; then
         break
     fi
     sleep 1
 done
 
-# Collect physical st_gmac NICs to tune (end0 + optional end1 if present and UP)
-NICS=()
-if [[ -n "$PRIMARY_NIC" && -d "/sys/class/net/${PRIMARY_NIC}/device" ]]; then
-    NICS+=("$PRIMARY_NIC")
-fi
-for cand in end0 end1; do
-    [[ -d "/sys/class/net/${cand}" ]] || continue
-    [[ "$(cat "/sys/class/net/${cand}/operstate" 2>/dev/null || true)" == "up" ]] || continue
-    _seen="false"
-    for existing in "${NICS[@]}"; do
-        [[ "$existing" == "$cand" ]] && _seen="true"
-    done
-    [[ "$_seen" == "false" ]] && NICS+=("$cand")
+for m in bonding tcp_bbr; do
+    modprobe "$m" 2>/dev/null || true
 done
-
-pin_irq "end0" "2"
-pin_irq "end1" "3"
-
-modprobe tcp_bbr sch_fq sch_htb sch_fq_codel cls_flower 2>/dev/null || true
 sysctl -w net.core.rps_sock_flow_entries=32768 >/dev/null 2>&1 || true
 
-for nic in "${NICS[@]}"; do
-    # 6. st_gmac 1024-entry rings, HW-floor coalescing (32us RX / 128us TX / 16 frames) & RPS=e / RFS=32768
+for nic in end0 end1; do
+    [[ -d "/sys/class/net/${nic}" ]] || continue
     if command -v ethtool >/dev/null 2>&1; then
-        ethtool -G "$nic" rx 1024 tx 1024 2>/dev/null || true
-        ethtool -C "$nic" rx-usecs 32 tx-usecs 128 tx-frames 16 2>/dev/null || true
+        ethtool -G "$nic" rx 1024 tx 1024 >/dev/null 2>&1 || true
+        ethtool -C "$nic" rx-usecs 32 tx-usecs 128 tx-frames 16 >/dev/null 2>&1 || true
+        ethtool -K "$nic" gro on >/dev/null 2>&1 || true
     fi
     for rxq in /sys/class/net/"$nic"/queues/rx-*; do
         [[ -d "$rxq" ]] || continue
-        [[ -w "${rxq}/rps_cpus" ]] && echo e > "${rxq}/rps_cpus" 2>/dev/null || true
+        [[ -w "${rxq}/rps_cpus" ]] && echo c > "${rxq}/rps_cpus" 2>/dev/null || true
         [[ -w "${rxq}/rps_flow_cnt" ]] && echo 32768 > "${rxq}/rps_flow_cnt" 2>/dev/null || true
     done
-
-    # 7. Warning-free Layer-4 tc htb (985mbit, r2q 1000) + fq_codel + cls_flower QoS
-    #    Guarantees 0 VIP drops for PG18 (:5432), PigeonCoop (:1884), MQTT (:1883) & SSH (:22)
-    #    while preserving full 1GbE bulk NFSv4.2 (:2049) egress throughput.
-    if command -v tc >/dev/null 2>&1; then
-        tc qdisc del dev "$nic" root 2>/dev/null || true
-        if tc qdisc add dev "$nic" root handle 1: htb default 20 r2q 1000 2>/dev/null; then
-            tc class add dev "$nic" parent 1: classid 1:1 htb rate 985mbit ceil 985mbit burst 128k cburst 128k quantum 60000 2>/dev/null || true
-            tc class add dev "$nic" parent 1:1 classid 1:10 htb rate 650mbit ceil 985mbit prio 0 burst 64k cburst 64k quantum 40000 2>/dev/null || true
-            tc qdisc add dev "$nic" parent 1:10 handle 10: fq_codel target 2ms interval 20ms noecn 2>/dev/null || true
-            tc class add dev "$nic" parent 1:1 classid 1:20 htb rate 335mbit ceil 985mbit prio 2 burst 64k cburst 64k quantum 20000 2>/dev/null || true
-            tc qdisc add dev "$nic" parent 1:20 handle 20: fq_codel target 5ms interval 50ms noecn 2>/dev/null || true
-            for port in 5432 1884 1883 22; do
-                tc filter add dev "$nic" parent 1: protocol ip prio 1 flower ip_proto tcp src_port "$port" flowid 1:10 2>/dev/null || true
-                tc filter add dev "$nic" parent 1: protocol ip prio 2 flower ip_proto tcp dst_port "$port" flowid 1:10 2>/dev/null || true
-            done
-            tc filter add dev "$nic" parent 1: protocol ip prio 10 flower ip_proto tcp src_port 2049 flowid 1:20 2>/dev/null || true
-            tc filter add dev "$nic" parent 1: protocol ip prio 11 flower ip_proto tcp dst_port 2049 flowid 1:20 2>/dev/null || true
-        fi
-    fi
 done
+
+# 8. Re-apply BlackDrive sysctls last (wins over any lower-numbered drop-in)
+[[ -f /etc/sysctl.d/96-brakerbox-p550-blackdrive.conf ]] && sysctl -e -p /etc/sysctl.d/96-brakerbox-p550-blackdrive.conf >/dev/null 2>&1 || true
 EOF
 
-WANT_NM_WAIT="# Managed by BrakerRak (brakerbox-p550-blackdrive.sh)
-# Prevents an unconfigured secondary NIC (end1) from stalling network-online.target,
-# multi-user.target, PigeonCoop & IRQ tuning for 90+ seconds on cold reboot.
-[Service]
-ExecStart=
-ExecStart=/usr/bin/nm-online -q -t 15"
-
-if systemctl list-unit-files NetworkManager-wait-online.service >/dev/null 2>&1; then
-    if ! printf '%s\n' "$WANT_NM_WAIT" | cmp -s - "$NM_WAIT_DROPIN" 2>/dev/null; then
-        printf '%s\n' "$WANT_NM_WAIT" | brak_atomic_write "$NM_WAIT_DROPIN" 0644
-        systemctl daemon-reload
-        log_ok "Applied fast NetworkManager-wait-online drop-in (${NM_WAIT_DROPIN}; prevents dual-NIC boot stall)"
-    else
-        log_skip "Fast NetworkManager-wait-online drop-in already converged (${NM_WAIT_DROPIN})"
-    fi
-fi
-
 WANT_TUNE_UNIT="[Unit]
-Description=DREW-V Labs BrakerBox-P550:BlackDrive FUSB303B, PLIC IRQ, st_gmac & L4 QoS Tune
+Description=DREW-V Labs BrakerBox-P550:BlackDrive 1.80 GHz, Thermal, PLIC IRQ & bond0 Tune
 After=network-online.target local-fs.target
 Wants=network-online.target
 
@@ -961,9 +1351,9 @@ fi
 
 if [[ "$TUNE_CHANGED" == "true" ]] || ! systemctl is-active --quiet brakerbox-p550-blackdrive-tune.service 2>/dev/null; then
     systemctl restart brakerbox-p550-blackdrive-tune.service
-    log_ok "Applied boot-persistent P550:BlackDrive FUSB303B, PLIC IRQ, st_gmac & L4 tc QoS tune (${TUNE_SERVICE})"
+    log_ok "Applied boot-persistent P550:BlackDrive 1.80 GHz, thermal, PLIC IRQ & bond0 tune (${TUNE_SERVICE})"
 else
-    log_skip "Boot-persistent P550:BlackDrive FUSB303B, PLIC IRQ, st_gmac & L4 tc QoS tune already converged"
+    log_skip "Boot-persistent P550:BlackDrive 1.80 GHz, thermal, PLIC IRQ & bond0 tune already converged"
 fi
 
 log_brak "BrakerBox-P550:BlackDrive Edition DeepTune Complete!"

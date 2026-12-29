@@ -16,7 +16,7 @@
 #     nfs-ganesha.service & /etc/ganesha/ganesha.conf present
 #
 # Applied Tuning Layers (100% idempotent [OK] / [SKIP], zero Pass-2 RVDK drift):
-#   1. Clean transition guard (strips stale Slonik/RockDrive/RockVault/BlackDrive drop-ins
+#   1. Clean transition guard (strips stale Slonik/BlackDrive/BlackVault drop-ins
 #      & unblocks btrfs), Pure-Ganesha kernel modules (bonding, tcp_bbr, btrfs, dm_mod —
 #      no xfs auto-load), Race-Car blacklist (eic7700_npu/dsp, pvrsrvkm, fusb303b, ALSA,
 #      BT/WiFi), 512M/2048M @ 500/3000cs VM writeback (-11.1% 4-lane soak SeqW p99 vs 256M)
@@ -317,44 +317,55 @@ else
 fi
 
 # ------------------------------------------------------------------------------
-# 1. Clean transition guard (Slonik/RockDrive/RockVault/BlackDrive -> Ganesha),
+# 1. Clean transition guard (Slonik/BlackDrive/BlackVault -> Ganesha),
 #    Pure-Ganesha kernel modules, Race-Car blacklist & VM / L3-matched BBR TCP
 # ------------------------------------------------------------------------------
 _STALE_ED=(
     /etc/modules-load.d/96-brakerbox-p550-slonik-net.conf
-    /etc/modules-load.d/96-brakerbox-p550-rockdrive-net.conf
-    /etc/modules-load.d/96-brakerbox-p550-rockvault-net.conf
+    /etc/modules-load.d/96-brakerbox-p550-slonik18-net.conf
+    /etc/modules-load.d/96-brakerbox-p550-slonik19-net.conf
+    /etc/modules-load.d/96-brakerbox-p550-blackdrive-net.conf
+    /etc/modules-load.d/96-brakerbox-p550-blackvault-net.conf
     /etc/modprobe.d/95-brakerbox-p550-slonik-blacklist.conf
-    /etc/modprobe.d/95-brakerbox-p550-rockdrive-blacklist.conf
-    /etc/modprobe.d/95-brakerbox-p550-rockvault-blacklist.conf
+    /etc/modprobe.d/95-brakerbox-p550-slonik18-blacklist.conf
+    /etc/modprobe.d/95-brakerbox-p550-slonik19-blacklist.conf
+    /etc/modprobe.d/95-brakerbox-p550-blackdrive-blacklist.conf
+    /etc/modprobe.d/95-brakerbox-p550-blackvault-blacklist.conf
     /etc/sysctl.d/96-brakerbox-p550-slonik.conf
-    /etc/sysctl.d/96-brakerbox-p550-rockdrive.conf
-    /etc/sysctl.d/96-brakerbox-p550-rockvault.conf
+    /etc/sysctl.d/96-brakerbox-p550-slonik18.conf
+    /etc/sysctl.d/96-brakerbox-p550-slonik19.conf
     /etc/sysctl.d/96-brakerbox-p550-blackdrive.conf
+    /etc/sysctl.d/96-brakerbox-p550-blackvault.conf
     /etc/udev/rules.d/61-brakerbox-p550-slonik-storage.rules
-    /etc/udev/rules.d/61-brakerbox-p550-rockdrive-storage.rules
-    /etc/udev/rules.d/61-brakerbox-p550-rockvault-storage.rules
+    /etc/udev/rules.d/61-brakerbox-p550-slonik18-storage.rules
+    /etc/udev/rules.d/61-brakerbox-p550-slonik19-storage.rules
     /etc/udev/rules.d/61-brakerbox-p550-blackdrive-storage.rules
+    /etc/udev/rules.d/61-brakerbox-p550-blackvault-storage.rules
     /etc/systemd/journald.conf.d/96-brakerbox-p550-slonik.conf
-    /etc/systemd/journald.conf.d/96-brakerbox-p550-rockdrive.conf
-    /etc/systemd/journald.conf.d/96-brakerbox-p550-rockvault.conf
+    /etc/systemd/journald.conf.d/96-brakerbox-p550-slonik18.conf
+    /etc/systemd/journald.conf.d/96-brakerbox-p550-slonik19.conf
+    /etc/systemd/journald.conf.d/96-brakerbox-p550-blackdrive.conf
+    /etc/systemd/journald.conf.d/96-brakerbox-p550-blackvault.conf
     /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-slonik.conf
-    /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-rockdrive.conf
-    /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-rockvault.conf
+    /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-slonik18.conf
+    /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-slonik19.conf
+    /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-blackdrive.conf
+    /etc/systemd/system/NetworkManager-wait-online.service.d/95-brakerbox-p550-blackvault.conf
     /etc/systemd/system/brakerbox-p550-slonik-tune.service
     /usr/local/sbin/brakerbox-p550-slonik-tune.sh
-    /etc/systemd/system/brakerbox-p550-rockdrive-tune.service
-    /usr/local/sbin/brakerbox-p550-rockdrive-tune.sh
-    /etc/systemd/system/brakerbox-p550-rockvault-tune.service
-    /usr/local/sbin/brakerbox-p550-rockvault-tune.sh
+    /etc/systemd/system/brakerbox-p550-slonik18-tune.service
+    /usr/local/sbin/brakerbox-p550-slonik18-tune.sh
+    /etc/systemd/system/brakerbox-p550-slonik19-tune.service
+    /usr/local/sbin/brakerbox-p550-slonik19-tune.sh
     /etc/systemd/system/brakerbox-p550-blackdrive-tune.service
     /usr/local/sbin/brakerbox-p550-blackdrive-tune.sh
-    /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-p550-rockdrive.conf
-    /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-p550-rockvault.conf
+    /etc/systemd/system/brakerbox-p550-blackvault-tune.service
+    /usr/local/sbin/brakerbox-p550-blackvault-tune.sh
+    /etc/systemd/system/eic7700x-irq-affinity.service.d/95-brakerbox-p550-blackvault.conf
     /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-p550-blackdrive.conf
-    /etc/ganesha/ganesha-rockdrive.conf
-    /etc/ganesha/ganesha-rockvault.conf
+    /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-p550-blackvault.conf
     /etc/ganesha/ganesha-blackdrive.conf
+    /etc/ganesha/ganesha-blackvault.conf
 )
 _CLEANED_STALE="false"
 for _f in "${_STALE_ED[@]}"; do
@@ -369,7 +380,7 @@ for _f in "${_STALE_ED[@]}"; do
 done
 if [[ "$_CLEANED_STALE" == "true" ]]; then
     systemctl daemon-reload >/dev/null 2>&1 || true
-    log_ok "Removed legacy P550 Slonik/RockDrive/RockVault/BlackDrive drop-ins during transition to Ganesha"
+    log_ok "Removed legacy P550 Slonik/BlackDrive/BlackVault drop-ins during transition to Ganesha"
 fi
 
 WANT_NET_MODS="# Managed by BrakerRak (brakerbox-p550-ganesha.sh)
@@ -1006,11 +1017,14 @@ fi
 _CLEANED_AUX_PATHS="false"
 for _ap in \
     /etc/postgresql /var/lib/postgresql /var/log/postgresql \
-    /var/lib/rvdk/pgdg-riscv64 /etc/apt/sources.list.d/pgdg.list /etc/apt/sources.list.d/rvdk-local-pgdg.list \
+    /var/lib/rvdk/pgdg-riscv64 /etc/apt/sources.list.d/pgdg.list /etc/apt/sources.list.d/rvdk-local-pgdg.list /etc/apt/sources.list.d/rvdk-local-pgdg-19.list \
     /etc/security/limits.d/95-brakerbox-p550-slonik-postgres.conf \
-    /etc/security/limits.d/95-brakerbox-p550-rockdrive-postgres.conf \
-    /etc/security/limits.d/95-brakerbox-p550-rockvault-postgres.conf \
+    /etc/security/limits.d/95-brakerbox-p550-slonik18-postgres.conf \
+    /etc/security/limits.d/95-brakerbox-p550-slonik19-postgres.conf \
+    /etc/security/limits.d/95-brakerbox-p550-blackdrive-postgres.conf \
+    /etc/security/limits.d/95-brakerbox-p550-blackvault-postgres.conf \
     /etc/systemd/system/postgresql@18-main.service.d \
+    /etc/systemd/system/postgresql@19-main.service.d \
     /usr/local/bin/pigeoncoop /usr/local/bin/pigeoneer /etc/pigeoncoop /var/lib/pigeoncoop \
     /etc/systemd/system/pigeoncoop.service /etc/systemd/system/pigeoncoop.service.d \
     /etc/mosquitto /var/lib/mosquitto /var/log/mosquitto; do

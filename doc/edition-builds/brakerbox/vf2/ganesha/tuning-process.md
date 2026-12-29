@@ -38,7 +38,7 @@ This document is the complete bare-metal engineering record behind the compiled 
 | **Primary NIC (`eth0`)** | `starfive-dwmac` (`stmmac` + `YT8531` PHY), `PLIC IRQ 15–17` | Stock `512/512` rings (max `1024/1024`), stock `rx-usecs=206 / tx-usecs=5000 / tx-frames=25`, `IRQ → CPU 0` |
 
 ### 2.2 Clean Pure-Ganesha Stock RVDK Baseline (Before Phase 1 DeepTune)
-After removing prior `Slonik` artifacts (`postgresql-18`, `lv_pgdata`, `95-brakerbox-vf2-slonik-blacklist.conf`, `vm.nr_hugepages=2176` → `0`), provisioning Single-LV `85%VG` `vg_braker/lv_nfsvault` (`4Kn Btrfs`, stock `compress=zstd:3`), and starting stock RVDK `nfs-ganesha 6.5-5` (`Nb_Worker=16`, `Entries_HWMark=16384`, `CPUWeight=30/IOWeight=25/Nice=5`, stock `eth0` `512/512` `206/5000/25` on `CPU 0`, stock VM `10%/20%`), we captured the clean Stock RVDK baseline (`nconnect=4`):
+After removing prior `Slonik18` artifacts (`postgresql-18`, `lv_pgdata`, `95-brakerbox-vf2-slonik18-blacklist.conf`, `vm.nr_hugepages=2176` → `0`), provisioning Single-LV `85%VG` `vg_braker/lv_nfsvault` (`4Kn Btrfs`, stock `compress=zstd:3`), and starting stock RVDK `nfs-ganesha 6.5-5` (`Nb_Worker=16`, `Entries_HWMark=16384`, `CPUWeight=30/IOWeight=25/Nice=5`, stock `eth0` `512/512` `206/5000/25` on `CPU 0`, stock VM `10%/20%`), we captured the clean Stock RVDK baseline (`nconnect=4`):
 * **Network:** Ping `0.309 / 0.329 / 0.381 / 0.017 ms` (`0.293 / 0.309 / 0.362 ms` initial); 1-stream `IN 940.95 (0r)` / `OUT 939.64 Mbps (0r)`; 4-stream bidir `928.9 (718r) / 926.8 (700r) = 1,855.7 Mbps` (`+1,017` GMAC RX overflows).
 * **Single-Lane NFSv4.2:**
   * `1 MiB` Seq Write (50% comp, `--fallocate=none`, `zstd:3`): **`54.46 MiB/s` (`p99 1,518.3 ms`)**
@@ -73,7 +73,7 @@ Using `--fallocate=none --end_fsync=1` on freshly created files (exposing genuin
 | NVMe `read_ahead_kb` | Cold `1 MiB` Seq Read (`p99`) | Cold `4 KiB` RandRead (`p99`) | Verdict |
 | :--- | :--- | :--- | :--- |
 | `128 KiB` (Linux 6.12 default) | `111.55 MiB/s` (`p99 459.3 ms`) | `10,345.8 IOPS` (`22.15 ms`) | Baseline |
-| `256 KiB` (`VF2:Slonik` setting) | `111.59 MiB/s` (`p99 501.2 ms`) | `10,274.3 IOPS` (`20.84 ms`) | Slightly elevated read p99 |
+| `256 KiB` (`VF2:Slonik18` setting) | `111.59 MiB/s` (`p99 501.2 ms`) | `10,274.3 IOPS` (`20.84 ms`) | Slightly elevated read p99 |
 | **`512 KiB` (PURE-NFS WINNER)** | **`111.73 MiB/s` (`p99 400.6 ms`, `-20.1%` vs `256K`!)** | **`10,356.5 IOPS` (`21.10 ms`)** | **Lowest cold seq read p99 & best cold 4K IOPS** |
 | `1024 KiB` *(REJECTED)* | **`91.12 MiB/s` (`-18.4%`!), `p99 17,112.8 ms` cliff!** | `10,652.2 IOPS` (`21.89 ms`) | Overruns SN770 `32 MiB` HMB / `MDTS=1 MiB` pipeline |
 
@@ -89,7 +89,7 @@ With 3-Way PLIC IRQ isolation active (`nvme → CPU 0`, `CPU 1` zero-IRQ, `dw-mc
 | `N5: 50(49)/250/16, RPS=0, 4M` *(REJECTED)* | `0.162 ms` | `1,858.7` (`485/488` / `451`) | **`15,431 (-7.4%)`** | `993 / 2,172 / 1,073` | `66.3 / 96.5 / 162.74` | **`11,941 (+17.4%!)`** | Exceeds `2 MiB` L2, inflates soak overflows |
 
 ### 3.3 Ablation 3 & 4C — Kernel VM Dirty Writeback (`V0..V3` + `C4`)
-Unlike `VF2:Slonik` (where PostgreSQL `32M/128M` matched SN770's `32 MiB` HMB for small `8 KiB` WAL/table flushes), NFS-Ganesha writes `1 MiB` streaming chunks through Linux VFS page cache onto Btrfs `lzo`:
+Unlike `VF2:Slonik18` (where PostgreSQL `32M/128M` matched SN770's `32 MiB` HMB for small `8 KiB` WAL/table flushes), NFS-Ganesha writes `1 MiB` streaming chunks through Linux VFS page cache onto Btrfs `lzo`:
 
 | VM Writeback Profile | Buffered Write (`p99`) | `1M` Comp50 (`p99`) | `64K` 70/30 | 25 s 4-Lane Soak (`W` / `Duplex`, `meta p99`) | Verdict |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -141,7 +141,7 @@ Only after all Phase 1 ablations and both 45 s & 60 s converged soaks passed did
 ### Footprint Reduction & Post-Trim Zero-Regression Parity Proof
 | Metric | Stock / Pre-Trim | Post-Trim Phase 2 (`VF2:Ganesha`) | Delta |
 | :--- | :--- | :--- | :--- |
-| **Clean Rootfs Used (`mmcblk1p4`)** | `2,813 MiB` | **`666 MiB`** *(compacted ext4 `653.2 MiB`)* | **`-76.3%` (`-2,147 MiB`; `30 MiB` < `VF2:Slonik`)** |
+| **Clean Rootfs Used (`mmcblk1p4`)** | `2,813 MiB` | **`666 MiB`** *(compacted ext4 `653.2 MiB`)* | **`-76.3%` (`-2,147 MiB`; `30 MiB` < `VF2:Slonik18`)** |
 | **Installed Debian Packages** | `570` | **`387`** | **`-32.1%` (`-183` pkgs)** |
 | **Loaded Kernel Modules / Open Ports** | `11+` / `:22, :111, :2049` | **`7` (`dm_mod` + `btrfs` stack) / `:22, :2049` TCP only** | Strictly pure-TCP NFSv4.2 kernel/network surface |
 | **Running Services / 10 s Idle Cycles** | `20` / `951.5M` | **`10` (`9` headless) / `930.1M`** (`sfctemp 36.20 °C`) | Lean quiescent footprint, `0` background churn |

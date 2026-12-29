@@ -38,7 +38,7 @@ flowchart LR
 ## 2. Phase 0 — Clean Single-LV Btrfs Foundation & Quiescent Baseline Profiling
 
 Starting from unlocked `1.80 GHz` RockOS (`Debian trixie/sid`, `Linux 6.6.88-win2030`) on `DevBox-P550`:
-1. **Clean Pure-Ganesha Transition & Storage Re-Provisioning:** Stopped/disabled PostgreSQL 18, stripped prior `Slonik` drop-ins (unblocking `btrfs`), installed `btrfs-progs 6.6.3-1.2+b1`, `nfs-ganesha 5.9-5`, `nfs-ganesha-vfs 5.9-5`, `nfs-common 1:2.7.1-3`, `rpcbind 1.2.6-8.1`, `fio 3.37-1`, `iperf3 3.17.1-1`, and `sysstat`, and provisioned `/dev/nvme0n1` (`1 TB WD_BLACK SN850X`, native `4Kn` `4096 B` LBA) via `rvdk mods/nvme-4kn --fs btrfs --pct 85%VG --force-wipe --yes` into Single-LV **`vg_braker/lv_nfsvault = 791.78 GiB`** (`850,168,643,584 B`, Btrfs `compress=zstd:3,ssd,discard=async,space_cache=v2`, `Data=single`, `Metadata=DUP`, `/mnt/nfs_vault`) + **`139.73 GiB` (`15%VG`)** online elastic reserve, followed by stock `rvdk mods/nfs-vault --backend ganesha`.
+1. **Clean Pure-Ganesha Transition & Storage Re-Provisioning:** Stopped/disabled PostgreSQL 18, stripped prior `Slonik18` drop-ins (unblocking `btrfs`), installed `btrfs-progs 6.6.3-1.2+b1`, `nfs-ganesha 5.9-5`, `nfs-ganesha-vfs 5.9-5`, `nfs-common 1:2.7.1-3`, `rpcbind 1.2.6-8.1`, `fio 3.37-1`, `iperf3 3.17.1-1`, and `sysstat`, and provisioned `/dev/nvme0n1` (`1 TB WD_BLACK SN850X`, native `4Kn` `4096 B` LBA) via `rvdk mods/nvme-4kn --fs btrfs --pct 85%VG --force-wipe --yes` into Single-LV **`vg_braker/lv_nfsvault = 791.78 GiB`** (`850,168,643,584 B`, Btrfs `compress=zstd:3,ssd,discard=async,space_cache=v2`, `Data=single`, `Metadata=DUP`, `/mnt/nfs_vault`) + **`139.73 GiB` (`15%VG`)** online elastic reserve, followed by stock `rvdk mods/nfs-vault --backend ganesha`.
 2. **Stock RVDK Observations:** Stock Ganesha `5.9-5` opened both TCP and UDP `:2049`, emitted three startup warnings (`Deprecated parameter (Nb_Worker)`, `CLIENT` protocol mismatch, `Cannot register NFS V4 on UDP`), ran under RVDK's background yield drop-in (`CPUWeight=30`, `IOWeight=25`, `Nice=5`, `FD limit = 524,288`), and **failed every default `mount -t nfs4` read with `Input/output error (EIO)`** (Postmortem #1).
 3. **Quiescent `1.80 GHz` Baseline (`pwm1 = 60%`, `4,173 RPM`):**
    * **Thermals & Power:** `PVT0 = 35.69 °C`, `PVT1 = 35.45 °C`, `NVMe = 26 °C`, `INA226 = 12.000 W` (`12.421 V`, `965 mA`), `PAC1934 SoM = 3.95 W / SoC = 2.71 W / CPU = 0.48 W`.
@@ -105,7 +105,7 @@ Using quiet-wire guarded `ping` + 4-stream bidirectional `iperf3` + live NFSv4.1
    | NVMe `read_ahead_kb` | Cold `1 GiB` Seq Read (`MiB/s / p99`) | Cold `4K` RandRead (`IOPS / p99`) | Verdict |
    | ---: | :--- | :--- | :--- |
    | **`128 KiB` (Winner)** | **`111.9 MiB/s` (`86.5 ms`)** | **`18,343 IOPS` (`4.55 ms`, #1!)** | **Matched 1:1 to `max_hw_sectors_kb=128`: `+20.8%` IOPS, `-21.6%` p99!** |
-   | `256 KiB` *(Slonik/RD)* | `111.8 MiB/s` (`84.4 ms`) | `15,184 IOPS` (`5.80 ms`) | 2× SMMU DMA split + over-fetch penalty |
+   | `256 KiB` *(Slonik18/RD)* | `111.8 MiB/s` (`84.4 ms`) | `15,184 IOPS` (`5.80 ms`) | 2× SMMU DMA split + over-fetch penalty |
    | `512 KiB` | `112.0 MiB/s` (`85.5 ms`) | `15,354 IOPS` (`5.41 ms`) | 4× SMMU DMA split |
    | `1024 KiB` | `111.9 MiB/s` (`87.6 ms`) | `15,340 IOPS` (`5.34 ms`) | 8× SMMU DMA split |
    | `2048 KiB` | `111.8 MiB/s` (`102.2 ms`) | `15,358 IOPS` (`5.34 ms`) | `+18.2%` Seq1G p99 regression |
@@ -146,10 +146,10 @@ Executed strictly after Phase 1 completed:
 1. **Explicit Runtime Pinning (`45` packages):** Pinned `nfs-ganesha`, `nfs-ganesha-vfs`, `nfs-common`, `rpcbind`, `libntirpc5.8`, `libnfsidmap1`, `keyutils`, `btrfs-progs`, `liblzo2-2`, `lvm2`, `dmeventd`, `xfsprogs`, `nvme-cli`, `network-manager`, `ethtool`, `pciutils`, `nftables`, `git`, `gnupg`, `btop`, `locales`, `gdisk`, `cloud-guest-utils`, `zerofree`, `linux-perf`, and core CLI utilities.
 2. **Pure-Ganesha Surgical Purge (`33` packages removed in Phase 2; `207` net vs. stock RockOS):** Purged `postgresql-18`, `postgresql-client-18`, `postgresql-common`, `postgresql-client-common`, `libpq5`, `liburing2`, `ssl-cert`, `fio`, `iperf3`, `sysstat`, `librados2`, `librbd1`, `libglusterfs0`, `libgfapi0`, `libgfrpc0`, `libgfxdr0`, `libibverbs1`, `librdmacm1t64`, `libnbd0`, `libboost-*`, `libfmt9`, `libsensors*`, plus 7 orphaned libraries (`libjson-xs-perl`, `libnl-3-200`, `libxslt1.1`, etc.); removed `/var/lib/rvdk/pgdg-riscv64`, `/etc/postgresql`, `/etc/mosquitto`, `/etc/pigeoncoop`, `/usr/local/bin/{pigeoncoop,pigeoneer}`, docs/man/non-EN locales, and unused firmware; unloaded idle `xfs`.
 
-| Metric | Stock RockOS | `P550:RockDrive` | `P550:Slonik` | **`P550:Ganesha` Post-Trim & Post-Reboot** | Delta vs. Stock |
+| Metric | Stock RockOS | `P550:BlackDrive` | `P550:Slonik18` | **`P550:Ganesha` Post-Trim & Post-Reboot** | Delta vs. Stock |
 | :--- | ---: | ---: | ---: | ---: | :--- |
 | **Installed Packages (`dpkg`)** | `524` | `335` | `317` | **`317`** | **`-39.5%`** |
-| **Clean Root Filesystem (`/`)** | `2,386 MiB` | `936 MiB` | `804 MiB` | **`775 MiB`** (`-29 MiB` vs. `Slonik`) | **`-67.5%`** |
+| **Clean Root Filesystem (`/`)** | `2,386 MiB` | `936 MiB` | `804 MiB` | **`775 MiB`** (`-29 MiB` vs. `Slonik18`) | **`-67.5%`** |
 | **Loaded Kernel Modules (`lsmod`)** | `24+` | `14` | `10` | **`13`** (`xfs`/NPU/DSP/GPU/`fusb` absent) | Pure-Btrfs/NFS minimal |
 | **Open Listening Ports** | Multi-service | `:22,:1883,:2049,:5432` | `:22,:5432` | **Strictly TCP `:22` & `:2049`** (`UDP :2049`, `:111` closed) | Zero auxiliary surface |
 | **Post-Reboot Idle RAM Used** | `~2.2 GiB` | `872 MiB` | `887 MiB` | **`589 MiB`** (`25,392 MiB` / `24.80 GiB` avail!) | Maximum VFS page cache |

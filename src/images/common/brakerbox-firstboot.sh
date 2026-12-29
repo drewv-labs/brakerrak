@@ -224,17 +224,37 @@ cat <<'BANNER'
 BANNER
 EOF
     chmod 0755 "$MOTD_PENDING"
-elif [[ "$_FB_EDITION" == "slonik" ]] && ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
+elif [[ "$_FB_EDITION" == "slonik18" ]] && ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
     cat > "$MOTD_PENDING" <<'EOF'
 #!/usr/bin/env bash
 cat <<'BANNER'
 
 ======================================================================
- BrakerBox:Slonik Pure PostgreSQL 18.7 Appliance — Setup Pending
+ BrakerBox:Slonik18 Pure PostgreSQL 18.7 Appliance — Setup Pending
    1. Change the default password if still active:
         passwd
    2. Initialize your dedicated 4Kn NVMe payload drive (Single-LV
       vg_braker/lv_pgdata 85%VG XFS + fresh PG 18.7 io_uring cluster):
+        sudo brakerrak init-payload
+   3. Verify Edition DeepTune & Day-1 Operational Readiness:
+        sudo brakerrak deeptune --role brakerbox --tune slonik18 status
+        sudo brakerrak ort --stage day1-post-forge
+======================================================================
+
+BANNER
+EOF
+    chmod 0755 "$MOTD_PENDING"
+elif [[ "$_FB_EDITION" == "slonik19" || "$_FB_EDITION" == "slonik" ]] && ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null && [[ -d /etc/update-motd.d ]]; then
+    cat > "$MOTD_PENDING" <<'EOF'
+#!/usr/bin/env bash
+cat <<'BANNER'
+
+======================================================================
+ BrakerBox:Slonik19 Pure PostgreSQL 19.0 Appliance — Setup Pending
+   1. Change the default password if still active:
+        passwd
+   2. Initialize your dedicated 4Kn NVMe payload drive (Single-LV
+      vg_braker/lv_pgdata 85%VG + fresh PostgreSQL 19.0 cluster):
         sudo brakerrak init-payload
    3. Verify Edition DeepTune & Day-1 Operational Readiness:
         sudo brakerrak deeptune --role brakerbox --tune slonik status

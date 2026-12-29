@@ -303,11 +303,14 @@ _STALE_CLEANED="false"
 for _old_unit in \
     blaisebox-rv2-hailo8-tune.service \
     brakerbox-rv2-slonik-tune.service \
+    brakerbox-rv2-slonik18-tune.service \
+    brakerbox-rv2-slonik19-tune.service \
     brakerbox-rv2-net-tune.service \
     pigeoncoop.service \
     mosquitto.service \
     postgresql.service \
     postgresql@18-main.service \
+    postgresql@19-main.service \
     nfs-server.service \
     nfs-kernel-server.service; do
     if systemctl is-active --quiet "$_old_unit" 2>/dev/null || systemctl is-enabled --quiet "$_old_unit" 2>/dev/null; then
@@ -320,6 +323,10 @@ for _old_file in \
     /usr/local/sbin/blaisebox-rv2-hailo8-tune.sh \
     /etc/systemd/system/brakerbox-rv2-slonik-tune.service \
     /usr/local/sbin/brakerbox-rv2-slonik-tune.sh \
+    /etc/systemd/system/brakerbox-rv2-slonik18-tune.service \
+    /usr/local/sbin/brakerbox-rv2-slonik18-tune.sh \
+    /etc/systemd/system/brakerbox-rv2-slonik19-tune.service \
+    /usr/local/sbin/brakerbox-rv2-slonik19-tune.sh \
     /etc/systemd/system/brakerbox-rv2-net-tune.service \
     /usr/local/sbin/brakerbox-rv2-net-tune.sh \
     /etc/systemd/system/pigeoncoop.service \
@@ -328,13 +335,19 @@ for _old_file in \
     /etc/modprobe.d/95-brakerbox-rv2-hailo-disable.conf \
     /etc/modprobe.d/95-brakerbox-rv2-hailo-mask.conf \
     /etc/modprobe.d/95-brakerbox-rv2-slonik-blacklist.conf \
+    /etc/modprobe.d/95-brakerbox-rv2-slonik18-blacklist.conf \
+    /etc/modprobe.d/95-brakerbox-rv2-slonik19-blacklist.conf \
     /etc/sysctl.d/90-rvdk-pg18-hugepages.conf \
     /etc/sysctl.d/96-blaisebox-rv2-hailo8.conf \
     /etc/sysctl.d/96-brakerbox-rv2-blackdrive.conf \
     /etc/sysctl.d/96-brakerbox-rv2-slonik.conf \
+    /etc/sysctl.d/96-brakerbox-rv2-slonik18.conf \
+    /etc/sysctl.d/96-brakerbox-rv2-slonik19.conf \
     /etc/udev/rules.d/61-blaisebox-rv2-sd-tune.rules \
     /etc/udev/rules.d/60-brakerbox-nvme-tune.rules \
     /etc/udev/rules.d/60-brakerbox-rv2-slonik-storage.rules \
+    /etc/udev/rules.d/60-brakerbox-rv2-slonik18-storage.rules \
+    /etc/udev/rules.d/60-brakerbox-rv2-slonik19-storage.rules \
     /etc/udev/rules.d/51-hailo-udev.rules \
     /etc/modules-load.d/rvdk-hailo.conf \
     /etc/profile.d/95-blaisebox-hailo8.sh \
@@ -342,10 +355,15 @@ for _old_file in \
     /etc/systemd/journald.conf.d/96-blaisebox-rv2-hailo8.conf \
     /etc/systemd/journald.conf.d/96-brakerbox-rv2-blackdrive.conf \
     /etc/systemd/journald.conf.d/96-brakerbox-rv2-slonik.conf \
+    /etc/systemd/journald.conf.d/96-brakerbox-rv2-slonik18.conf \
+    /etc/systemd/journald.conf.d/96-brakerbox-rv2-slonik19.conf \
     /etc/dpkg/dpkg.cfg.d/01-blaisebox-nodoc \
     /etc/security/limits.d/95-brakerbox-rv2-slonik-postgres.conf \
+    /etc/security/limits.d/95-brakerbox-rv2-slonik18-postgres.conf \
+    /etc/security/limits.d/95-brakerbox-rv2-slonik19-postgres.conf \
     /etc/apt/sources.list.d/pgdg.list \
     /etc/apt/sources.list.d/rvdk-local-pgdg.list \
+    /etc/apt/sources.list.d/rvdk-local-pgdg-19.list \
     /etc/ganesha/ganesha-blackdrive.conf; do
     if [[ -e "$_old_file" || -L "$_old_file" ]]; then
         rm -f "$_old_file"
@@ -355,6 +373,7 @@ done
 for _old_dir in \
     /etc/systemd/system/pigeoncoop.service.d \
     /etc/systemd/system/postgresql@18-main.service.d \
+    /etc/systemd/system/postgresql@19-main.service.d \
     /etc/pigeoncoop \
     /etc/postgresql \
     /var/lib/postgresql \

@@ -282,11 +282,24 @@ if [[ -r "$NODE_ENV_PRE" ]]; then
 fi
 PURE_POSTGRES_MODE="false"
 PURE_NFS_MODE="false"
-if [[ "$APPLIANCE_EDITION" == "slonik" || ( "$APPLIANCE_ENABLE_PG" == "true" && "$APPLIANCE_ENABLE_NFS" == "false" ) ]]; then
+if [[ "$APPLIANCE_EDITION" == "slonik18" || "$APPLIANCE_EDITION" == "slonik19" || "$APPLIANCE_EDITION" == "slonik" || ( "$APPLIANCE_ENABLE_PG" == "true" && "$APPLIANCE_ENABLE_NFS" == "false" ) ]]; then
     PURE_POSTGRES_MODE="true"
 elif [[ "$APPLIANCE_EDITION" == "ganesha" || ( "$APPLIANCE_ENABLE_PG" == "false" && "$APPLIANCE_ENABLE_NFS" == "true" ) ]]; then
     PURE_NFS_MODE="true"
 fi
+
+PG_MAJOR="18"
+if [[ "$APPLIANCE_EDITION" == "slonik19" || "$APPLIANCE_EDITION" == "slonik" ]]; then
+    PG_MAJOR="19"
+elif [[ "$APPLIANCE_EDITION" == "slonik18" ]]; then
+    PG_MAJOR="18"
+elif [[ -d /etc/postgresql/19 || -d /usr/lib/postgresql/19 ]] && [[ ! -d /usr/lib/postgresql/18 ]]; then
+    PG_MAJOR="19"
+fi
+PG_VER_LABEL="PostgreSQL 18.7 io_uring"
+[[ "$PG_MAJOR" == "19" ]] && PG_VER_LABEL="PostgreSQL 19.0"
+SLONIK_TUNE_HINT="slonik18"
+[[ "$PG_MAJOR" == "19" ]] && SLONIK_TUNE_HINT="slonik"
 
 PURE_NFS_FS="btrfs"
 PURE_NFS_FS_LABEL="Btrfs"
@@ -314,7 +327,7 @@ fi
 log_brak "  LAN CIDR     : ${LAB_SUBNET}"
 log_brak "  Hostname     : ${ACTIVE_HOSTNAME}"
 if [[ "$PURE_POSTGRES_MODE" == "true" ]]; then
-    log_brak "  Services     : Pure PostgreSQL 18.7 io_uring (NFS-Ganesha & PigeonCoop disabled)"
+    log_brak "  Services     : Pure ${PG_VER_LABEL} (NFS-Ganesha & PigeonCoop disabled)"
 elif [[ "$PURE_NFS_MODE" == "true" ]]; then
     log_brak "  Services     : Pure NFS-Ganesha TCP :2049 (PostgreSQL, MQTT & PigeonCoop disabled)"
 else
@@ -333,7 +346,7 @@ if [[ "$SKIP_CONFIRM" != "true" ]]; then
     if [[ "$SINGLE_DRIVE" == "true" ]]; then
         printf "\nType 'YES' to initialize local single-NVMe BlackDrive PG18 + NFS-Ganesha + PigeonCoop services: "
     elif [[ "$PURE_POSTGRES_MODE" == "true" ]]; then
-        printf "\nType 'YES' to initialize %s as BrakerBox 4Kn Single-LV Slonik (Pure PG18) payload storage: " "$NVME_DEV"
+        printf "\nType 'YES' to initialize %s as BrakerBox 4Kn Single-LV Slonik (Pure PG%s) payload storage: " "$NVME_DEV" "$PG_MAJOR"
     elif [[ "$PURE_NFS_MODE" == "true" ]]; then
         printf "\nType 'YES' to initialize %s as BrakerBox 4Kn Single-LV Ganesha (Pure NFSv4.2 %s) payload storage: " "$NVME_DEV" "$PURE_NFS_FS_LABEL"
     else
@@ -460,38 +473,38 @@ else
     log_ok "Provisioned 4Kn Dual-LVM payload storage on ${NVME_DEV}"
 fi
 
-# 4. Initialize fresh PostgreSQL 18 cluster (skipped on pure-NFS Ganesha builds)
+# 4. Initialize fresh PostgreSQL cluster (skipped on pure-NFS Ganesha builds)
 if [[ "$PURE_NFS_MODE" != "true" ]]; then
     if [[ "$SINGLE_DRIVE" == "true" ]]; then
-        PG_DATA_DIR="/var/lib/postgresql/18/main"
+        PG_DATA_DIR="/var/lib/postgresql/${PG_MAJOR}/main"
     else
-        PG_DATA_DIR="/mnt/nvme_pgdata/postgresql/18/main"
+        PG_DATA_DIR="/mnt/nvme_pgdata/postgresql/${PG_MAJOR}/main"
     fi
     if [[ -f "${PG_DATA_DIR}/PG_VERSION" ]]; then
-        log_skip "PostgreSQL 18 cluster already initialized at ${PG_DATA_DIR}."
+        log_skip "PostgreSQL ${PG_MAJOR} cluster already initialized at ${PG_DATA_DIR}."
     else
         install -d -m 0750 -o postgres -g postgres "$(dirname "$PG_DATA_DIR")"
-        if command -v pg_dropcluster >/dev/null 2>&1 && [[ -d /etc/postgresql/18/main ]]; then
-            # Preserve BlackDrive/BiDrive drop-in tuning files across fresh cluster creation
+        if command -v pg_dropcluster >/dev/null 2>&1 && [[ -d "/etc/postgresql/${PG_MAJOR}/main" ]]; then
+            # Preserve BlackDrive/BiDrive/Slonik drop-in tuning files across fresh cluster creation
             _pg_conf_bak="$(mktemp -d /tmp/brak-pgconf.XXXXXX)"
-            if [[ -d /etc/postgresql/18/main/conf.d ]]; then
-                cp -a /etc/postgresql/18/main/conf.d/. "${_pg_conf_bak}/" 2>/dev/null || true
+            if [[ -d "/etc/postgresql/${PG_MAJOR}/main/conf.d" ]]; then
+                cp -a "/etc/postgresql/${PG_MAJOR}/main/conf.d/." "${_pg_conf_bak}/" 2>/dev/null || true
             fi
-            pg_dropcluster --stop 18 main >/dev/null 2>&1 || true
-            pg_createcluster 18 main -d "$PG_DATA_DIR" --start-conf auto
-            mkdir -p /etc/postgresql/18/main/conf.d
-            cp -a "${_pg_conf_bak}/." /etc/postgresql/18/main/conf.d/ 2>/dev/null || true
-            chown -R postgres:postgres /etc/postgresql/18/main/conf.d
+            pg_dropcluster --stop "$PG_MAJOR" main >/dev/null 2>&1 || true
+            pg_createcluster "$PG_MAJOR" main -d "$PG_DATA_DIR" --start-conf auto
+            mkdir -p "/etc/postgresql/${PG_MAJOR}/main/conf.d"
+            cp -a "${_pg_conf_bak}/." "/etc/postgresql/${PG_MAJOR}/main/conf.d/" 2>/dev/null || true
+            chown -R postgres:postgres "/etc/postgresql/${PG_MAJOR}/main/conf.d"
             rm -rf "$_pg_conf_bak"
         elif command -v pg_createcluster >/dev/null 2>&1; then
-            pg_createcluster 18 main -d "$PG_DATA_DIR" --start-conf auto
+            pg_createcluster "$PG_MAJOR" main -d "$PG_DATA_DIR" --start-conf auto
         else
-            log_fatal "pg_createcluster not found; ensure PostgreSQL 18 is installed."
+            log_fatal "pg_createcluster not found; ensure PostgreSQL ${PG_MAJOR} is installed."
         fi
-        log_ok "Initialized fresh PostgreSQL 18 cluster at ${PG_DATA_DIR}"
+        log_ok "Initialized fresh PostgreSQL ${PG_MAJOR} cluster at ${PG_DATA_DIR}"
     fi
 
-    PG_HBA="/etc/postgresql/18/main/pg_hba.conf"
+    PG_HBA="/etc/postgresql/${PG_MAJOR}/main/pg_hba.conf"
     if [[ -f "$PG_HBA" && "$LAB_SUBNET" != "127.0.0.1/32" ]]; then
         sed -i '/# BRAKERRAK-MANAGED-CIDR$/d' "$PG_HBA"
         printf 'host\tall\t\tall\t\t%s\t\tscram-sha-256 # BRAKERRAK-MANAGED-CIDR\n' "$LAB_SUBNET" >> "$PG_HBA"
@@ -499,8 +512,8 @@ if [[ "$PURE_NFS_MODE" != "true" ]]; then
         chmod 0640 "$PG_HBA"
     fi
 
-    systemctl enable --now postgresql@18-main postgresql.service
-    log_ok "Started postgresql@18-main & postgresql.service"
+    systemctl enable --now "postgresql@${PG_MAJOR}-main" postgresql.service
+    log_ok "Started postgresql@${PG_MAJOR}-main & postgresql.service"
 fi
 
 # 5. Configure NFS-Ganesha LAN export & start (skipped on pure-PostgreSQL Slonik builds)
@@ -517,9 +530,9 @@ if [[ "$PURE_POSTGRES_MODE" != "true" ]]; then
     elif [[ -f /etc/ganesha/ganesha-vf2-ganesha.conf.tmpl || -f /etc/ganesha/ganesha-vf2-ganesha.conf ]]; then
         GANESHA_CONF="/etc/ganesha/ganesha-vf2-ganesha.conf"
         GANESHA_EXPORT_DIR="/mnt/nfs_vault"
-    elif [[ -f /etc/ganesha/ganesha-rockdrive.conf.tmpl || -f /etc/ganesha/ganesha-rockdrive.conf ]]; then
-        GANESHA_CONF="/etc/ganesha/ganesha-rockdrive.conf"
-        GANESHA_EXPORT_DIR="/mnt/nfs_vault"
+    elif [[ -f /etc/ganesha/ganesha-blackvault.conf.tmpl || -f /etc/ganesha/ganesha-blackvault.conf ]]; then
+        GANESHA_CONF="/etc/ganesha/ganesha-blackvault.conf"
+        GANESHA_EXPORT_DIR="/mnt/warm_vault"
     elif [[ -f /etc/ganesha/ganesha-blackdrive.conf.tmpl || -f /etc/ganesha/ganesha-blackdrive.conf ]]; then
         GANESHA_CONF="/etc/ganesha/ganesha-blackdrive.conf"
         GANESHA_EXPORT_DIR="/mnt/nfs_vault"
@@ -528,7 +541,7 @@ if [[ "$PURE_POSTGRES_MODE" != "true" ]]; then
         GANESHA_EXPORT_DIR="/mnt/nfs_vault"
     fi
     GANESHA_CLIENTS="$LAB_SUBNET"
-    if [[ ( "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-rockdrive.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-p550-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-vf2-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-rv2-ganesha.conf" ) && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
+    if [[ ( "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackvault.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-p550-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-vf2-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-rv2-ganesha.conf" ) && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
         GANESHA_CLIENTS="${LAB_SUBNET}, 127.0.0.1"
     fi
     for _gc in "$GANESHA_CONF" /etc/ganesha/ganesha.conf; do
@@ -710,7 +723,7 @@ log_ok "BrakerBox payload initialization complete."
 printf "\nNext recommended steps:\n"
 printf "  1. Verify Day-1 readiness: sudo brakerrak ort --stage day1-post-forge\n"
 if [[ "$PURE_POSTGRES_MODE" == "true" ]]; then
-    printf "  2. Verify Edition DeepTune: sudo brakerrak deeptune --role brakerbox --tune slonik status\n"
+    printf "  2. Verify Edition DeepTune: sudo brakerrak deeptune --role brakerbox --tune %s status\n" "$SLONIK_TUNE_HINT"
 elif [[ "$PURE_NFS_MODE" == "true" ]]; then
     printf "  2. Verify Edition DeepTune: sudo brakerrak deeptune --role brakerbox --tune ganesha status\n"
     printf "  3. Mount from any LAN client: sudo mount -t nfs4 -o vers=4.2,proto=tcp,nconnect=4,rsize=1048576,wsize=1048576 <node-ip>:/mnt/nfs_vault /mnt/vault\n"

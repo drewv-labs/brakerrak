@@ -739,7 +739,12 @@ restore_pg_gucs() {
     local backup_failed="false"
     if wait_for_postgres_ready 30; then
         restore_one_guc "io_method" "${AUTO_IO_METHOD:-}"
-        restore_one_guc "io_workers" "${AUTO_IO_WORKERS:-}"
+        if [[ "${HAS_IO_WORKERS_GUC:-1}" == "1" ]]; then
+            restore_one_guc "io_workers" "${AUTO_IO_WORKERS:-}"
+        elif [[ "${HAS_IO_MAX_WORKERS_GUC:-0}" == "1" ]]; then
+            restore_one_guc "io_min_workers" "${AUTO_IO_MIN_WORKERS:-}"
+            restore_one_guc "io_max_workers" "${AUTO_IO_MAX_WORKERS:-}"
+        fi
         restore_one_guc "effective_io_concurrency" "${AUTO_EIC:-}"
         restore_one_guc "track_io_timing" "${AUTO_TRACK_IO_TIMING:-}"
         if [[ "${WITH_DIRECT_IO:-false}" == "true" ]]; then
@@ -1284,6 +1289,16 @@ for req_bin in systemctl psql sudo; do
 done
 
 if ! systemctl is-active --quiet "$PG_SERVICE"; then
+    if [[ "$PG_SERVICE" == "postgresql" ]]; then
+        for _pg_cand in postgresql@19-main postgresql@18-main; do
+            if systemctl is-active --quiet "$_pg_cand"; then
+                PG_SERVICE="$_pg_cand"
+                break
+            fi
+        done
+    fi
+fi
+if ! systemctl is-active --quiet "$PG_SERVICE"; then
     log_fatal "PostgreSQL service '${PG_SERVICE}' is not active. Start PostgreSQL before running showdown."
 fi
 wait_for_postgres
@@ -1333,15 +1348,41 @@ query_auto_guc() {
     " 2>/dev/null || true
 }
 
+HAS_IO_WORKERS_GUC="$(run_psql "$DB_NAME" -tAc "SELECT count(*) FROM pg_settings WHERE name = 'io_workers';" 2>/dev/null || echo "0")"
+HAS_IO_MAX_WORKERS_GUC="$(run_psql "$DB_NAME" -tAc "SELECT count(*) FROM pg_settings WHERE name = 'io_max_workers';" 2>/dev/null || echo "0")"
+if [[ "$HAS_IO_WORKERS_GUC" == "0" && "$HAS_IO_MAX_WORKERS_GUC" == "1" ]] && (( IO_WORKERS > 32 )); then
+    IO_WORKERS=32
+fi
+
 INIT_IO_METHOD="$(run_psql "$DB_NAME" -tAc "SHOW io_method;")"
-INIT_IO_WORKERS="$(run_psql "$DB_NAME" -tAc "SHOW io_workers;")"
+if [[ "$HAS_IO_WORKERS_GUC" == "1" ]]; then
+    INIT_IO_WORKERS="$(run_psql "$DB_NAME" -tAc "SHOW io_workers;")"
+    AUTO_IO_WORKERS="$(query_auto_guc "io_workers")"
+    INIT_IO_MIN_WORKERS=""
+    INIT_IO_MAX_WORKERS=""
+    AUTO_IO_MIN_WORKERS=""
+    AUTO_IO_MAX_WORKERS=""
+elif [[ "$HAS_IO_MAX_WORKERS_GUC" == "1" ]]; then
+    INIT_IO_MIN_WORKERS="$(run_psql "$DB_NAME" -tAc "SHOW io_min_workers;")"
+    INIT_IO_MAX_WORKERS="$(run_psql "$DB_NAME" -tAc "SHOW io_max_workers;")"
+    INIT_IO_WORKERS="${INIT_IO_MIN_WORKERS}:${INIT_IO_MAX_WORKERS}"
+    AUTO_IO_MIN_WORKERS="$(query_auto_guc "io_min_workers")"
+    AUTO_IO_MAX_WORKERS="$(query_auto_guc "io_max_workers")"
+    AUTO_IO_WORKERS=""
+else
+    INIT_IO_WORKERS=""
+    AUTO_IO_WORKERS=""
+    INIT_IO_MIN_WORKERS=""
+    INIT_IO_MAX_WORKERS=""
+    AUTO_IO_MIN_WORKERS=""
+    AUTO_IO_MAX_WORKERS=""
+fi
 INIT_EIC="$(run_psql "$DB_NAME" -tAc "SHOW effective_io_concurrency;")"
 INIT_TRACK_IO_TIMING="$(run_psql "$DB_NAME" -tAc "SHOW track_io_timing;")"
 INIT_DEBUG_IO_DIRECT="$(run_psql "$DB_NAME" -tAc "SHOW debug_io_direct;" 2>/dev/null || echo "")"
 INIT_WORK_MEM="$(run_psql "$DB_NAME" -tAc "SHOW work_mem;" 2>/dev/null || echo "unknown")"
 
 AUTO_IO_METHOD="$(query_auto_guc "io_method")"
-AUTO_IO_WORKERS="$(query_auto_guc "io_workers")"
 AUTO_EIC="$(query_auto_guc "effective_io_concurrency")"
 AUTO_TRACK_IO_TIMING="$(query_auto_guc "track_io_timing")"
 AUTO_DEBUG_IO_DIRECT="$(query_auto_guc "debug_io_direct")"
@@ -1670,7 +1711,12 @@ configure_pg_gucs() {
     local concurrency="$2"
     GUC_MUTATED="true"
     run_psql postgres -q -c "ALTER SYSTEM SET io_method = '${method}';"
-    run_psql postgres -q -c "ALTER SYSTEM SET io_workers = ${IO_WORKERS};"
+    if [[ "${HAS_IO_WORKERS_GUC:-1}" == "1" ]]; then
+        run_psql postgres -q -c "ALTER SYSTEM SET io_workers = ${IO_WORKERS};"
+    elif [[ "${HAS_IO_MAX_WORKERS_GUC:-0}" == "1" ]]; then
+        run_psql postgres -q -c "ALTER SYSTEM SET io_min_workers = ${IO_WORKERS};"
+        run_psql postgres -q -c "ALTER SYSTEM SET io_max_workers = ${IO_WORKERS};"
+    fi
     run_psql postgres -q -c "ALTER SYSTEM SET effective_io_concurrency = ${concurrency};"
     run_psql postgres -q -c "ALTER SYSTEM SET track_io_timing = on;"
     if [[ "$WITH_DIRECT_IO" == "true" ]]; then
@@ -1684,23 +1730,37 @@ assert_pg_gucs_active() {
     local pending_method pending_workers active_method active_workers active_conc active_timing
 
     pending_method="$(run_psql "$DB_NAME" -tAc "SELECT pending_restart FROM pg_settings WHERE name = 'io_method';")"
-    pending_workers="$(run_psql "$DB_NAME" -tAc "SELECT pending_restart FROM pg_settings WHERE name = 'io_workers';")"
     active_method="$(run_psql "$DB_NAME" -tAc "SHOW io_method;")"
-    active_workers="$(run_psql "$DB_NAME" -tAc "SHOW io_workers;")"
     active_conc="$(run_psql "$DB_NAME" -tAc "SHOW effective_io_concurrency;")"
     active_timing="$(run_psql "$DB_NAME" -tAc "SHOW track_io_timing;")"
 
     if [[ "$pending_method" != "f" ]]; then
         log_fatal "PostgreSQL io_method still has pending_restart='${pending_method}' after restart."
     fi
-    if [[ "$pending_workers" != "f" ]]; then
-        log_fatal "PostgreSQL io_workers still has pending_restart='${pending_workers}' after restart."
-    fi
     if [[ "$active_method" != "$expected_method" ]]; then
         log_fatal "Expected active io_method='${expected_method}', got '${active_method}'."
     fi
-    if [[ "$active_workers" != "$IO_WORKERS" ]]; then
-        log_fatal "Expected active io_workers='${IO_WORKERS}', got '${active_workers}'."
+    if [[ "${HAS_IO_WORKERS_GUC:-1}" == "1" ]]; then
+        pending_workers="$(run_psql "$DB_NAME" -tAc "SELECT pending_restart FROM pg_settings WHERE name = 'io_workers';")"
+        active_workers="$(run_psql "$DB_NAME" -tAc "SHOW io_workers;")"
+        if [[ "$pending_workers" != "f" ]]; then
+            log_fatal "PostgreSQL io_workers still has pending_restart='${pending_workers}' after restart."
+        fi
+        if [[ "$active_workers" != "$IO_WORKERS" ]]; then
+            log_fatal "Expected active io_workers='${IO_WORKERS}', got '${active_workers}'."
+        fi
+    elif [[ "${HAS_IO_MAX_WORKERS_GUC:-0}" == "1" ]]; then
+        local pending_min_workers pending_max_workers active_min_workers active_max_workers
+        pending_min_workers="$(run_psql "$DB_NAME" -tAc "SELECT pending_restart FROM pg_settings WHERE name = 'io_min_workers';")"
+        pending_max_workers="$(run_psql "$DB_NAME" -tAc "SELECT pending_restart FROM pg_settings WHERE name = 'io_max_workers';")"
+        active_min_workers="$(run_psql "$DB_NAME" -tAc "SHOW io_min_workers;")"
+        active_max_workers="$(run_psql "$DB_NAME" -tAc "SHOW io_max_workers;")"
+        if [[ "$pending_min_workers" != "f" || "$pending_max_workers" != "f" ]]; then
+            log_fatal "PostgreSQL io_min_workers/io_max_workers still has pending_restart='${pending_min_workers}/${pending_max_workers}' after restart."
+        fi
+        if [[ "$active_min_workers" != "$IO_WORKERS" || "$active_max_workers" != "$IO_WORKERS" ]]; then
+            log_fatal "Expected active io_min_workers/io_max_workers='${IO_WORKERS}/${IO_WORKERS}', got '${active_min_workers}/${active_max_workers}'."
+        fi
     fi
     if [[ "$active_conc" != "$expected_conc" ]]; then
         log_fatal "Expected effective_io_concurrency='${expected_conc}', got '${active_conc}'."

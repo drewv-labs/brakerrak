@@ -89,29 +89,35 @@ _normalize_build_slug() {
         p550-blackdrive|brakerbox-p550-blackdrive|p550:blackdrive|brakerbox-p550:blackdrive|blackdrive-p550|brakerbox/p550-blackdrive)
             printf 'brakerbox/p550-blackdrive\n'
             ;;
-        p550-rockdrive|brakerbox-p550-rockdrive|p550:rockdrive|brakerbox-p550:rockdrive|rockdrive-p550|brakerbox/p550-rockdrive)
-            printf 'brakerbox/p550-rockdrive\n'
+        p550-blackvault|brakerbox-p550-blackvault|p550:blackvault|brakerbox-p550:blackvault|blackvault-p550|brakerbox/p550-blackvault)
+            printf 'brakerbox/p550-blackvault\n'
             ;;
-        p550-slonik|brakerbox-p550-slonik|p550:slonik|brakerbox-p550:slonik|slonik-p550|brakerbox/p550-slonik)
-            printf 'brakerbox/p550-slonik\n'
+        p550-slonik18|brakerbox-p550-slonik18|p550:slonik18|brakerbox-p550:slonik18|slonik18-p550|brakerbox/p550-slonik18)
+            printf 'brakerbox/p550-slonik18\n'
+            ;;
+        p550-slonik19|brakerbox-p550-slonik19|p550:slonik19|brakerbox-p550:slonik19|slonik19-p550|brakerbox/p550-slonik19|p550-slonik|brakerbox-p550-slonik|p550:slonik|brakerbox-p550:slonik|slonik-p550|brakerbox/p550-slonik)
+            printf 'brakerbox/p550-slonik19\n'
             ;;
         p550-ganesha|brakerbox-p550-ganesha|p550:ganesha|brakerbox-p550:ganesha|ganesha-p550|brakerbox/p550-ganesha)
             printf 'brakerbox/p550-ganesha\n'
             ;;
-        p550-rockvault|brakerbox-p550-rockvault|p550:rockvault|brakerbox-p550:rockvault|rockvault-p550|brakerbox/p550-rockvault)
-            printf 'brakerbox/p550-rockvault\n'
-            ;;
         rv2-blackdrive|brakerbox-rv2-blackdrive|rv2:blackdrive|brakerbox-rv2:blackdrive|blackdrive-rv2|brakerbox/rv2-blackdrive)
             printf 'brakerbox/rv2-blackdrive\n'
             ;;
-        rv2-slonik|brakerbox-rv2-slonik|rv2:slonik|brakerbox-rv2:slonik|slonik-rv2|brakerbox/rv2-slonik)
-            printf 'brakerbox/rv2-slonik\n'
+        rv2-slonik18|brakerbox-rv2-slonik18|rv2:slonik18|brakerbox-rv2:slonik18|slonik18-rv2|brakerbox/rv2-slonik18)
+            printf 'brakerbox/rv2-slonik18\n'
+            ;;
+        rv2-slonik19|brakerbox-rv2-slonik19|rv2:slonik19|brakerbox-rv2:slonik19|slonik19-rv2|brakerbox/rv2-slonik19|rv2-slonik|brakerbox-rv2-slonik|rv2:slonik|brakerbox-rv2:slonik|slonik-rv2|brakerbox/rv2-slonik)
+            printf 'brakerbox/rv2-slonik19\n'
             ;;
         rv2-ganesha|brakerbox-rv2-ganesha|rv2:ganesha|brakerbox-rv2:ganesha|ganesha-rv2|brakerbox/rv2-ganesha)
             printf 'brakerbox/rv2-ganesha\n'
             ;;
-        vf2-slonik|brakerbox-vf2-slonik|vf2:slonik|brakerbox-vf2:slonik|slonik-vf2|brakerbox/vf2-slonik)
-            printf 'brakerbox/vf2-slonik\n'
+        vf2-slonik18|brakerbox-vf2-slonik18|vf2:slonik18|brakerbox-vf2:slonik18|slonik18-vf2|brakerbox/vf2-slonik18)
+            printf 'brakerbox/vf2-slonik18\n'
+            ;;
+        vf2-slonik19|brakerbox-vf2-slonik19|vf2:slonik19|brakerbox-vf2:slonik19|slonik19-vf2|brakerbox/vf2-slonik19|vf2-slonik|brakerbox-vf2-slonik|vf2:slonik|brakerbox-vf2:slonik|slonik-vf2|brakerbox/vf2-slonik)
+            printf 'brakerbox/vf2-slonik19\n'
             ;;
         vf2-ganesha|brakerbox-vf2-ganesha|vf2:ganesha|brakerbox-vf2:ganesha|ganesha-vf2|brakerbox/vf2-ganesha)
             printf 'brakerbox/vf2-ganesha\n'

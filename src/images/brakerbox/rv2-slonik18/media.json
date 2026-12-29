@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/rv2-slonik18",
+  "tag": "rv2-slonik18",
+  "name": "BrakerBox-RV2:Slonik18 (Orange Pi RV2 SpacemiT K1 Pure PostgreSQL 18.7 Edge DB)",
+  "role": "brakerbox",
+  "variant": "slonik18",
+  "soc": "spacemit/k1",
+  "arch": "riscv64",
+  "default_os": "debian-13",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "sd": {
+      "mode": "raw",
+      "description": "BrakerBox-RV2:Slonik18 race-car microSD image (Debian 13 Trixie, Linux 6.6.63-ky, pure PG 18.7 io_uring + 3GB Sv39 HugePages + 512kB io_combine_limit + lz4 WAL, 3-way Dual-Cluster IRQ + GRO=off pure fq_codel, Hailo inactive, 822 MiB rootfs)",
+      "image": "drewvlabs-brakerbox-rv2-slonik18-debian-13-riscv64.img.zst",
+      "sha256": "02912d32c6a068b595fd1cd59d6483937b3df107b7b9b1dfc220ff58c0c64f11",
+      "root_part": "auto",
+      "root_label": "rvdk_sd_root",
+      "require_512b_sector": false,
+      "gpt_fixup": false,
+      "min_size_gib": 8,
+      "max_safe_gib": 512,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-RV2:Slonik18 (Orange Pi RV2 SpacemiT K1 / Ky X1) Bring-Up:",
+        "   1. Insert the flashed microSD card into Orange Pi RV2 alongside a",
+        "      dedicated M.2 NVMe payload SSD (e.g. 1TB WD_BLACK SN7100).",
+        "      Any secondary Hailo-8/8L M.2 NPU module stays strictly inactive.",
+        "   2. Connect 1GbE (end0) or debug UART (115200 8N1 on ttyS0) and power on.",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands the root ext4 partition to fill the microSD.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - With '--ssh-key auto': ssh braker@<rv2-ip> (key-only SSH).",
+        "      - Without '--ssh-key':   ssh braker@<rv2-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the dedicated M.2 NVMe (4Kn Single-LV vg_braker/lv_pgdata",
+        "      85%VG XFS + fresh PostgreSQL 18.7 io_uring cluster with 3GB Sv39",
+        "      HugePages & 512kB io_combine_limit):",
+        "      sudo brakerrak init-payload",
+        "   6. Validate live DeepTune & Day-1 readiness (11/11 [PASS]):",
+        "      sudo brakerrak deeptune --role brakerbox --tune slonik18 status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

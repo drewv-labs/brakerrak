@@ -296,34 +296,50 @@ fi
 _STALE_ED=(
     /etc/sysctl.d/96-brakerbox-vf2-blackdrive.conf
     /etc/sysctl.d/96-brakerbox-vf2-slonik.conf
+    /etc/sysctl.d/96-brakerbox-vf2-slonik18.conf
+    /etc/sysctl.d/96-brakerbox-vf2-slonik19.conf
     /etc/sysctl.d/90-rvdk-pg18-hugepages.conf
     /etc/modprobe.d/95-brakerbox-vf2-slonik-blacklist.conf
+    /etc/modprobe.d/95-brakerbox-vf2-slonik18-blacklist.conf
+    /etc/modprobe.d/95-brakerbox-vf2-slonik19-blacklist.conf
     /etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-blackdrive.conf
     /etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-slonik.conf
+    /etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-slonik18.conf
+    /etc/postgresql/19/main/conf.d/99-z-brakerbox-vf2-slonik19.conf
     /etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-vf2-blackdrive.conf
     /etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-vf2-slonik.conf
+    /etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-vf2-slonik18.conf
+    /etc/systemd/system/postgresql@19-main.service.d/95-brakerbox-vf2-slonik19.conf
     /etc/security/limits.d/95-brakerbox-vf2-blackdrive-postgres.conf
     /etc/security/limits.d/95-brakerbox-vf2-slonik-postgres.conf
+    /etc/security/limits.d/95-brakerbox-vf2-slonik18-postgres.conf
+    /etc/security/limits.d/95-brakerbox-vf2-slonik19-postgres.conf
     /etc/udev/rules.d/61-brakerbox-vf2-blackdrive-storage.rules
     /etc/udev/rules.d/61-brakerbox-vf2-slonik-storage.rules
+    /etc/udev/rules.d/61-brakerbox-vf2-slonik18-storage.rules
+    /etc/udev/rules.d/61-brakerbox-vf2-slonik19-storage.rules
     /etc/systemd/system/brakerbox-vf2-blackdrive-tune.service
     /usr/local/sbin/brakerbox-vf2-blackdrive-tune.sh
     /etc/systemd/system/brakerbox-vf2-slonik-tune.service
     /usr/local/sbin/brakerbox-vf2-slonik-tune.sh
+    /etc/systemd/system/brakerbox-vf2-slonik18-tune.service
+    /usr/local/sbin/brakerbox-vf2-slonik18-tune.sh
+    /etc/systemd/system/brakerbox-vf2-slonik19-tune.service
+    /usr/local/sbin/brakerbox-vf2-slonik19-tune.sh
     /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-vf2-blackdrive.conf
     /etc/ganesha/ganesha-blackdrive.conf
     /etc/systemd/system/pigeoncoop.service.d/90-brakerbox-vf2-blackdrive.conf
     /etc/systemd/journald.conf.d/96-brakerbox-vf2-blackdrive.conf
     /etc/systemd/journald.conf.d/96-brakerbox-vf2-slonik.conf
+    /etc/systemd/journald.conf.d/96-brakerbox-vf2-slonik18.conf
+    /etc/systemd/journald.conf.d/96-brakerbox-vf2-slonik19.conf
 )
 _CLEANED_STALE="false"
 for _f in "${_STALE_ED[@]}"; do
     if [[ -e "$_f" ]]; then
         case "$_f" in
-            *brakerbox-vf2-blackdrive-tune.service)
-                systemctl disable --now brakerbox-vf2-blackdrive-tune.service >/dev/null 2>&1 || true ;;
-            *brakerbox-vf2-slonik-tune.service)
-                systemctl disable --now brakerbox-vf2-slonik-tune.service >/dev/null 2>&1 || true ;;
+            *brakerbox-vf2-*-tune.service)
+                systemctl disable --now "$(basename "$_f")" >/dev/null 2>&1 || true ;;
         esac
         rm -f "$_f"
         _CLEANED_STALE="true"

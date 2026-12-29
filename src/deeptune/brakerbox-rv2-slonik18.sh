@@ -1,0 +1,1139 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# DREW-V Labs // BrakerRak Edition DeepTune: BrakerBox-RV2:Slonik18 (Pure PG18)
+# Path: brakerrak/src/deeptune/brakerbox-rv2-slonik18.sh
+#
+# Usage:
+#   bash src/deeptune/brakerbox-rv2-slonik18.sh check [--pre-forge]
+#   sudo bash src/deeptune/brakerbox-rv2-slonik18.sh apply
+#   bash src/deeptune/brakerbox-rv2-slonik18.sh status
+#
+# Preconditions (fail-fast):
+#   • Orange Pi RV2 (SpacemiT K1 / Ky X1, 8x X60 harts @ 1.6 GHz, >= 6 GiB RAM)
+#   • Dedicated non-OS M.2 payload NVMe (/dev/nvme*n1; OS on microSD/eMMC)
+#   • Secondary Hailo-8/8L M.2 NPU (if present) is strictly masked/unbound
+#   • (post-forge) Native 4Kn (4096B) single-LV XFS payload at /mnt/nvme_pgdata
+#     (vg_braker/lv_pgdata, 85%VG + 15%VG reserve) and PostgreSQL 18 installed
+#
+# Applied Tuning Layers (100% idempotent [OK] / [SKIP], zero Pass-2 drift):
+#   1. Race-Car kernel module blacklist (Hailo-8/8L strict inactivity + IMG GPU
+#      pvrsrvkm /bin/false + unused Btrfs, wireless/BT, ALSA, camera) +
+#      byte-bounded VM writeback & 8 MiB cubic/fq_codel TCP sysctls
+#      (96-brakerbox-rv2-slonik18.conf)
+#   2. Dual-media storage udev rule (4Kn NVMe: none, rq_affinity=2, add_random=0,
+#      ra=256K; SDR104 microSD: none, rq_affinity=2, add_random=0, ra=512K with
+#      Linux 6.12+ add_random-before-read_ahead_kb order), WD_BLACK SN7100
+#      APST=0/PS0 lock, microSD ext4 noatime,nodiratime (preserving RVDK
+#      data=ordered + commit=5 durability), LVM QSPI mtdblock global_filter
+#      guard & 64M microSD-safe journald cap
+#   3. Pure-DB Mixed-Pipeline PostgreSQL 18.7 io_uring drop-in
+#      (99-z-brakerbox-rv2-slonik18.conf): shared_buffers=3GB (+31.0% S250 RO vs
+#      2GB) backed by exact Sv39 2MB HugePages (1,695 pages = 3.31 GiB, matching
+#      RVDK's +3% + 8 headroom formula), io_combine_limit=512kB (SN7100 MDTS=7
+#      ceiling, #1 Seq & Bitmap), max_parallel_workers_per_gather=6 (-16.6% Seq
+#      Scan leaving CPU7 for NIC), wal_compression=lz4 (+18.6% TPS vs zstd,
+#      3.72x WAL reduction), wal_buffers=64MB, aggressive bgwriter (25ms/600/4.0:
+#      -98.2% worker & -97.9% client eviction writes), pipeline autovacuum & VIP
+#      cgroup QoS
+#   4. Race-car appliance trim: purge HailoRT/firmware/bundles, disable/remove
+#      non-Slonik18 brokers (NFS-Ganesha, PigeonCoop, Mosquitto), dpkg nodoc
+#      policy, pin core PG18/LVM/XFS/RVDK packages, purge bloat/toolchain/fio/
+#      iperf3/Ceph/Gluster/binutils, strip non-EN locales, docs, factory junk,
+#      stale microSD PG cluster & non-RV2 firmware (preserving esos.elf), and
+#      mask unused services/timers (keeping lvm2-monitor, fstrim, logrotate)
+#   5. Boot-persistent 3-way Dual-Cluster isolation (CPU0=NVMe MSI, CPU4=mmc0,
+#      CPU7=end0 GRO=off + intra-Cluster-1 RPS=60 [CPUs 5-6] + RFS=32768 +
+#      pure fq_codel target=2ms ecn [no HTB jitter]), SN7100 APST=0/PS0, Hailo
+#      PCI unbind, and 1.6 GHz performance governor ordered strictly AFTER
+#      spacemit-k1-irq-affinity.service (brakerbox-rv2-slonik18-tune.service)
+# ==============================================================================
+
+set -Eeuo pipefail
+
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+_SCRIPT_DIR=""
+if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]]; then
+    _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
+_REPO_ROOT=""
+[[ -n "$_SCRIPT_DIR" ]] && _REPO_ROOT="$(cd "${_SCRIPT_DIR}/../.." && pwd)"
+
+if [[ -n "$_REPO_ROOT" && -f "${_REPO_ROOT}/src/scripts/lib-common.sh" ]]; then
+    # shellcheck disable=SC1091
+    source "${_REPO_ROOT}/src/scripts/lib-common.sh"
+    brak_log_init "BRAKERRAK:RV2-SLONIK18"
+else
+    log_brak()  { printf "\033[1;35m[BRAKERRAK:RV2-SLONIK18]\033[0m %s\n" "$1"; }
+    log_ok()    { printf "\033[1;32m  [OK]\033[0m %s\n" "$1"; }
+    log_skip()  { printf "\033[1;33m[SKIP]\033[0m %s\n" "$1"; }
+    log_warn()  { printf "\033[1;33m[WARN]\033[0m %s\n" "$1" >&2; }
+    log_fatal() { printf "\033[1;31m[BRAKERRAK:FATAL]\033[0m %s\n" "$1" >&2; exit 1; }
+    brak_atomic_write() {
+        local _dst="$1" _mode="${2:-0644}" _owner="${3:-}" _tmp
+        mkdir -p "$(dirname "$_dst")"
+        _tmp="$(mktemp "$(dirname "$_dst")/.$(basename "$_dst").brak.XXXXXX")"
+        cat > "$_tmp"
+        chmod "$_mode" "$_tmp"
+        [[ -n "$_owner" ]] && chown "$_owner" "$_tmp"
+        mv -f "$_tmp" "$_dst"
+    }
+fi
+
+ACTION="apply"
+PRE_FORGE="false"
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        check|apply|status) ACTION="$1"; shift ;;
+        --pre-forge) PRE_FORGE="true"; shift ;;
+        -h|--help)
+            cat <<'EOF'
+Usage:
+  brakerbox-rv2-slonik18.sh check [--pre-forge]
+  sudo brakerbox-rv2-slonik18.sh apply
+  brakerbox-rv2-slonik18.sh status
+EOF
+            exit 0
+            ;;
+        *)
+            log_fatal "Unknown argument: $1 (expected: check | apply | status)"
+            ;;
+    esac
+done
+
+BLACKLIST_FILE="/etc/modprobe.d/95-brakerbox-rv2-slonik18-blacklist.conf"
+SYSCTL_FILE="/etc/sysctl.d/96-brakerbox-rv2-slonik18.conf"
+HUGEPAGES_FILE="/etc/sysctl.d/90-rvdk-pg18-hugepages.conf"
+STORAGE_UDEV_FILE="/etc/udev/rules.d/60-brakerbox-rv2-slonik18-storage.rules"
+PG_DROPIN="/etc/postgresql/18/main/conf.d/99-z-brakerbox-rv2-slonik18.conf"
+PG_SVC_DROPIN="/etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-rv2-slonik18.conf"
+PG_LIMITS_FILE="/etc/security/limits.d/95-brakerbox-rv2-slonik18-postgres.conf"
+NODOC_DPKG="/etc/dpkg/dpkg.cfg.d/01-brakerbox-nodoc"
+JOURNALD_DROPIN="/etc/systemd/journald.conf.d/96-brakerbox-rv2-slonik18.conf"
+TUNE_SCRIPT="/usr/local/sbin/brakerbox-rv2-slonik18-tune.sh"
+TUNE_SERVICE="/etc/systemd/system/brakerbox-rv2-slonik18-tune.service"
+
+_detect_payload_nvme() {
+    local dev_root="${BRAKERRAK_DEV_ROOT:-/dev}"
+    dev_root="${dev_root%/}"
+    local root_src="" os_pk="" d base
+    if [[ "$dev_root" == "/dev" ]]; then
+        root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
+        if [[ -n "$root_src" && -b "$root_src" ]]; then
+            os_pk="$(lsblk -no PKNAME "$root_src" 2>/dev/null | head -n 1 | tr -d '[:space:]' || true)"
+        fi
+    fi
+    for d in "${dev_root}"/nvme*n1; do
+        [[ -e "$d" ]] || continue
+        if [[ "$dev_root" == "/dev" && ! -b "$d" ]]; then
+            continue
+        fi
+        base="$(basename "$d")"
+        [[ -n "$os_pk" && "$base" == "$os_pk" ]] && continue
+        printf '%s\n' "$d"
+        return 0
+    done
+    printf ''
+}
+
+_detect_unbound_nvme_pci() {
+    local sysfs="${BRAKERRAK_SYSFS_ROOT:-/sys}"
+    sysfs="${sysfs%/}"
+    local pdev cls
+    for pdev in "${sysfs}"/bus/pci/devices/*; do
+        [[ -r "${pdev}/class" ]] || continue
+        cls="$(tr -d '[:space:]' < "${pdev}/class" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)"
+        if [[ "$cls" == "0x010802" && ! -L "${pdev}/driver" ]]; then
+            basename "$pdev"
+            return 0
+        fi
+    done
+    printf ''
+}
+
+_check_preconditions() {
+    local -a missing=()
+
+    # 1. Orange Pi RV2 / SpacemiT K1 (Ky X1) silicon & 8GB RAM floor
+    local dt_root="${BRAKERRAK_DT_ROOT:-/proc/device-tree}"
+    local dt_model="" dt_compat=""
+    [[ -r "${dt_root%/}/model" ]] && dt_model="$(tr -cd '[:print:]' < "${dt_root%/}/model" 2>/dev/null || true)"
+    [[ -r "${dt_root%/}/compatible" ]] && dt_compat="$(tr '\0' ' ' < "${dt_root%/}/compatible" 2>/dev/null || true)"
+    if [[ -z "$dt_model" && -z "$dt_compat" ]]; then
+        missing+=("Device-Tree model absent (${dt_root%/}/model): BrakerBox-RV2:Slonik18 requires bare-metal Orange Pi RV2 (SpacemiT K1 / Ky X1)")
+    elif ! grep -qiE 'orangepi.*rv2|ky.*x1.*rv2|spacemit.*k1|rv2' <<< "${dt_model} ${dt_compat}"; then
+        missing+=("Board mismatch: detected '${dt_model:-unknown}' (BrakerBox-RV2:Slonik18 requires Orange Pi RV2 / SpacemiT K1)")
+    fi
+
+    local harts mem_gb
+    harts="$(nproc 2>/dev/null || echo 0)"
+    mem_gb="$(awk '/^MemTotal:/ {printf "%d", $2/1048576; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    if (( harts < 8 )); then
+        missing+=("CPU harts=${harts} < 8 (SpacemiT K1 / Ky X1 requires 8x X60 harts)")
+    fi
+    if (( mem_gb < 6 )); then
+        missing+=("Usable RAM=${mem_gb} GiB < 6 GiB (Slonik18 requires the 8GB Orange Pi RV2 to reserve 3.26 GiB Sv39 HugePages + OS page cache)")
+    fi
+
+    # 2. Dedicated M.2 payload NVMe presence (not backing root OS)
+    local payload_dev unbound_bdf
+    payload_dev="$(_detect_payload_nvme)"
+    if [[ -z "$payload_dev" ]]; then
+        unbound_bdf="$(_detect_unbound_nvme_pci)"
+        if [[ -n "$unbound_bdf" ]]; then
+            missing+=("Dedicated payload NVMe PCIe controller ${unbound_bdf} is present but unbound from 'nvme' (transitioning off BlaiseBox? Re-bind via: echo ${unbound_bdf} | sudo tee /sys/bus/pci/drivers/nvme/bind)")
+        else
+            missing+=("Dedicated payload NVMe missing: no non-OS /dev/nvme*n1 drive detected (BrakerBox-RV2:Slonik18 requires an M.2 NVMe payload drive alongside microSD/eMMC OS)")
+        fi
+    fi
+
+    # 3. Post-forge runtime criteria (skipped under --pre-forge before Stage 2/3 runs)
+    if [[ "$PRE_FORGE" != "true" ]]; then
+        local sysfs="${BRAKERRAK_SYSFS_ROOT:-/sys}"
+        sysfs="${sysfs%/}"
+        if [[ -n "$payload_dev" ]]; then
+            local pbase lba_sz
+            pbase="$(basename "$payload_dev")"
+            lba_sz="$(cat "${sysfs}/block/${pbase}/queue/logical_block_size" 2>/dev/null || echo 0)"
+            if [[ "$lba_sz" != "4096" ]]; then
+                missing+=("Payload NVMe ${payload_dev} logical_block_size=${lba_sz} (expected native 4Kn 4096B; run 'sudo brakerrak init-payload' or 'sudo brakerrak --role brakerbox --tune slonik18')")
+            fi
+        fi
+        if ! mountpoint -q /mnt/nvme_pgdata 2>/dev/null; then
+            missing+=("Tier 0 PostgreSQL mount /mnt/nvme_pgdata is not mounted (vg_braker/lv_pgdata XFS required)")
+        fi
+        if [[ ! -d /etc/postgresql/18/main ]]; then
+            missing+=("PostgreSQL 18 cluster config (/etc/postgresql/18/main) not found")
+        fi
+    fi
+
+    if (( ${#missing[@]} > 0 )); then
+        printf "\033[1;31m[BRAKERRAK:EDITION-CHECK:FAILED]\033[0m Missing criteria for BrakerBox-RV2:Slonik18:\n" >&2
+        local m
+        for m in "${missing[@]}"; do
+            printf "  • %s\n" "$m" >&2
+        done
+        return 1
+    fi
+    log_ok "All BrakerBox-RV2:Slonik18 preconditions satisfied (payload=${payload_dev:-ok}, harts=${harts}, ram=${mem_gb} GiB)"
+    return 0
+}
+
+if [[ "$ACTION" == "check" ]]; then
+    _check_preconditions
+    exit $?
+fi
+
+if [[ "$ACTION" == "status" ]]; then
+    log_brak "Edition DeepTune Status: BrakerBox-RV2:Slonik18 (Pure PG18)"
+    _pdev="$(_detect_payload_nvme)"
+    _pbase=""
+    _nvme_ctrl=""
+    [[ -n "$_pdev" ]] && _pbase="$(basename "$_pdev")"
+    [[ -n "$_pdev" ]] && _nvme_ctrl="${_pdev%n*}"
+    _nvme_lba="n/a"; _nvme_sched="n/a"; _nvme_rqa="n/a"; _nvme_ra="n/a"; _apst="n/a"; _ps="n/a"
+    if [[ -n "$_pbase" && -d "/sys/block/${_pbase}/queue" ]]; then
+        _nvme_lba="$(cat "/sys/block/${_pbase}/queue/logical_block_size" 2>/dev/null || echo n/a)"
+        _nvme_sched="$(cat "/sys/block/${_pbase}/queue/scheduler" 2>/dev/null || echo n/a)"
+        _nvme_rqa="$(cat "/sys/block/${_pbase}/queue/rq_affinity" 2>/dev/null || echo n/a)"
+        _nvme_ra="$(cat "/sys/block/${_pbase}/queue/read_ahead_kb" 2>/dev/null || echo n/a)"
+    fi
+    if [[ -n "$_nvme_ctrl" && -c "$_nvme_ctrl" ]] && command -v nvme >/dev/null 2>&1; then
+        _apst="$(nvme get-feature "$_nvme_ctrl" -f 0x0c </dev/null 2>/dev/null | head -n 1 | awk -F'value:' 'NF>1 {gsub(/[[:space:]]/,"",$2); print $2}' || echo n/a)"
+        _ps="$(nvme get-feature "$_nvme_ctrl" -f 0x02 </dev/null 2>/dev/null | head -n 1 | awk -F'value:' 'NF>1 {gsub(/[[:space:]]/,"",$2); print $2}' || echo n/a)"
+    fi
+    _sd_sched="$(cat /sys/block/mmcblk0/queue/scheduler 2>/dev/null || echo n/a)"
+    _sd_ra="$(cat /sys/block/mmcblk0/queue/read_ahead_kb 2>/dev/null || echo n/a)"
+    _cpu_mhz="$(( $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null || echo 0) / 1000 ))"
+    _cpu_gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo n/a)"
+    _gro="$(ethtool -k end0 2>/dev/null | awk '/generic-receive-offload:/ {print $2; exit}' || echo n/a)"
+    _rps="$(cat /sys/class/net/end0/queues/rx-0/rps_cpus 2>/dev/null || echo n/a)"
+    _hp="$(cat /proc/sys/vm/nr_hugepages 2>/dev/null || echo 0)"
+    _hailo_st="inactive"
+    if grep -qE '^hailo(_|1x_)pci ' /proc/modules 2>/dev/null || [[ -c /dev/hailo0 ]]; then
+        _hailo_st="ACTIVE (violation!)"
+    fi
+    _kmod_cnt="$(awk 'NF>0 {n++} END {print n+0}' /proc/modules 2>/dev/null || echo n/a)"
+    _svc_cnt="$(systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null | wc -l | tr -d ' ' || echo n/a)"
+    _pkg_cnt="$(dpkg-query -Wf '${Status}\n' 2>/dev/null | grep -c 'install ok installed' || echo n/a)"
+    printf "  • CPU Clock         : %s MHz (%s)\n" "$_cpu_mhz" "$_cpu_gov"
+    printf "  • Payload NVMe      : %s (lbs=%sB, sched=%s, rqa=%s, ra=%s KiB, APST=%s, PS=%s)\n" "${_pdev:-missing}" "$_nvme_lba" "$_nvme_sched" "$_nvme_rqa" "$_nvme_ra" "${_apst:-n/a}" "${_ps:-n/a}"
+    printf "  • microSD Queue     : sched=%s, ra=%s KiB\n" "$_sd_sched" "$_sd_ra"
+    printf "  • Hailo-8/8L Guard  : %s (%s)\n" "$_hailo_st" "$([[ -f "$BLACKLIST_FILE" ]] && echo converged || echo missing)"
+    printf "  • Sv39 HugePages    : %s x 2MB (%s)\n" "$_hp" "$([[ -f "$HUGEPAGES_FILE" ]] && echo converged || echo missing)"
+    printf "  • Kernel Sysctl     : %s\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged (${SYSCTL_FILE})" || echo "missing")"
+    printf "  • Storage Udev Rule : %s\n" "$([[ -f "$STORAGE_UDEV_FILE" ]] && echo "converged (${STORAGE_UDEV_FILE})" || echo "missing")"
+    printf "  • PG 18.7 Drop-In   : %s\n" "$([[ -f "$PG_DROPIN" ]] && echo "converged (${PG_DROPIN})" || echo "missing")"
+    printf "  • x1_emac / Cluster : gro=%s | rps_cpus=%s (CPUs 5-6) | qdisc=%s\n" "$_gro" "$_rps" "$(tc qdisc show dev end0 2>/dev/null | awk 'NR==1{print $2}' || echo n/a)"
+    printf "  • Race-Car Footprint: running_svcs=%s | loaded_kmods=%s | installed_pkgs=%s | nodoc=%s\n" "$_svc_cnt" "$_kmod_cnt" "$_pkg_cnt" "$([[ -f "$NODOC_DPKG" ]] && echo active || echo absent)"
+    printf "  • Boot Tune Service : %s\n" "$(systemctl is-enabled brakerbox-rv2-slonik18-tune.service 2>/dev/null || echo disabled)"
+    exit 0
+fi
+
+if [[ "$ACTION" != "apply" ]]; then
+    log_fatal "Unknown action '${ACTION}' (expected: check | apply | status)"
+fi
+
+if [[ $EUID -ne 0 ]]; then
+    log_fatal "Root privileges required for 'brakerbox-rv2-slonik18.sh apply'."
+fi
+
+_check_preconditions
+
+# ------------------------------------------------------------------------------
+# 0. Scrub stale cross-edition artifacts (BlaiseBox-RV2 / RV2:BlackDrive / bench)
+# ------------------------------------------------------------------------------
+_STALE_CLEANED="false"
+for _old_unit in blaisebox-rv2-hailo8-tune.service brakerbox-rv2-net-tune.service pigeoncoop.service nfs-ganesha.service mosquitto.service; do
+    if systemctl is-active --quiet "$_old_unit" 2>/dev/null || systemctl is-enabled --quiet "$_old_unit" 2>/dev/null; then
+        systemctl disable --now "$_old_unit" >/dev/null 2>&1 || true
+        _STALE_CLEANED="true"
+    fi
+done
+for _old_file in \
+    /etc/systemd/system/blaisebox-rv2-hailo8-tune.service \
+    /usr/local/sbin/blaisebox-rv2-hailo8-tune.sh \
+    /etc/systemd/system/brakerbox-rv2-net-tune.service \
+    /usr/local/sbin/brakerbox-rv2-net-tune.sh \
+    /etc/systemd/system/pigeoncoop.service \
+    /etc/modprobe.d/95-blaisebox-rv2-hailo8.conf \
+    /etc/modprobe.d/95-blaisebox-rv2-racecar-blacklist.conf \
+    /etc/modprobe.d/95-brakerbox-rv2-hailo-disable.conf \
+    /etc/sysctl.d/96-blaisebox-rv2-hailo8.conf \
+    /etc/sysctl.d/96-brakerbox-rv2-blackdrive.conf \
+    /etc/udev/rules.d/61-blaisebox-rv2-sd-tune.rules \
+    /etc/udev/rules.d/60-brakerbox-nvme-tune.rules \
+    /etc/udev/rules.d/51-hailo-udev.rules \
+    /etc/modules-load.d/rvdk-hailo.conf \
+    /etc/profile.d/95-blaisebox-hailo8.sh \
+    /etc/environment.d/95-blaisebox-hailo8.conf \
+    /etc/systemd/journald.conf.d/96-blaisebox-rv2-hailo8.conf \
+    /etc/systemd/journald.conf.d/96-brakerbox-rv2-blackdrive.conf \
+    /etc/dpkg/dpkg.cfg.d/01-blaisebox-nodoc \
+    /etc/postgresql/18/main/conf.d/99-z-brakerbox-rv2-blackdrive.conf \
+    /etc/postgresql/18/main/conf.d/99-z-slonik18-ablate.conf; do
+    if [[ -e "$_old_file" || -L "$_old_file" ]]; then
+        rm -f "$_old_file"
+        _STALE_CLEANED="true"
+    fi
+done
+for _old_dir in \
+    /etc/systemd/system/pigeoncoop.service.d \
+    /etc/systemd/system/nfs-ganesha.service.d \
+    /etc/pigeoncoop \
+    /etc/ganesha; do
+    if [[ -d "$_old_dir" ]]; then
+        rm -rf "$_old_dir"
+        _STALE_CLEANED="true"
+    fi
+done
+if [[ "$_STALE_CLEANED" == "true" ]]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+    log_ok "Cleaned stale cross-edition (BlaiseBox / BlackDrive / non-Slonik18) artifacts"
+else
+    log_skip "Cross-edition artifact hygiene already clean"
+fi
+
+# ------------------------------------------------------------------------------
+# 1. Race-Car Kernel Module Blacklist (Hailo-8/8L strict inactivity + GPU/Btrfs/
+#    wireless/BT/ALSA/camera) & Byte-Bounded VM / 8 MiB cubic+fq_codel Sysctls
+# ------------------------------------------------------------------------------
+WANT_BLACKLIST="# Managed by BrakerRak (brakerbox-rv2-slonik18.sh | Race Car)
+# Keeps secondary Hailo-8/8L M.2 NPU strictly inactive and drops unused IMG GPU,
+# Btrfs (~14 MiB kernel RAM), wireless/BT, audio, and camera modules.
+blacklist hailo_pci
+blacklist hailo1x_pci
+install hailo_pci /bin/false
+install hailo1x_pci /bin/false
+blacklist pvrsrvkm
+install pvrsrvkm /bin/false
+blacklist btrfs
+blacklist bcmdhd
+blacklist dhd_static_buf
+blacklist bluetooth
+blacklist btusb
+blacklist btbcm
+blacklist btrtl
+blacklist btintel
+blacklist hci_uart
+blacklist cfg80211
+blacklist mac80211
+blacklist snd
+blacklist snd_pcm
+blacklist snd_timer
+blacklist snd_soc_hdmi_codec
+blacklist snd_soc_simple_card
+blacklist snd_soc_simple_card_utils
+blacklist snd_soc_audio_graph_card
+blacklist uvcvideo"
+
+BL_CHANGED="false"
+if ! printf '%s\n' "$WANT_BLACKLIST" | cmp -s - "$BLACKLIST_FILE" 2>/dev/null; then
+    printf '%s\n' "$WANT_BLACKLIST" | brak_atomic_write "$BLACKLIST_FILE" 0644
+    BL_CHANGED="true"
+fi
+
+# Unbind any enumerated Hailo PCI device (vendor 0x1e60) and unload blocked modules live
+for _pdev in /sys/bus/pci/devices/*; do
+    [[ -r "${_pdev}/vendor" ]] || continue
+    if [[ "$(tr -d '[:space:]' < "${_pdev}/vendor" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)" == "0x1e60" ]]; then
+        if [[ -w "${_pdev}/driver/unbind" ]]; then
+            basename "$_pdev" > "${_pdev}/driver/unbind" 2>/dev/null && BL_CHANGED="true" || true
+        fi
+    fi
+done
+for _kmod in hailo_pci hailo1x_pci pvrsrvkm btrfs blake2b_generic cls_flower sch_htb; do
+    if [[ -d "/sys/module/${_kmod}" ]]; then
+        _kref="$(cat "/sys/module/${_kmod}/refcnt" 2>/dev/null || echo 1)"
+        if [[ "$_kref" == "0" ]]; then
+            rmmod "$_kmod" 2>/dev/null && BL_CHANGED="true" || true
+        fi
+    fi
+done
+if [[ "$BL_CHANGED" == "true" ]]; then
+    log_ok "Converged Slonik18 kernel blacklist & enforced Hailo-8/8L inactivity (${BLACKLIST_FILE})"
+else
+    log_skip "Slonik18 kernel blacklist & Hailo-8/8L inactivity already converged (${BLACKLIST_FILE})"
+fi
+
+WANT_SYSCTL="# DREW-V Labs // BrakerBox-RV2:Slonik18 Pure-PG18 Kernel VM & Network Tuning
+# Target: Orange Pi RV2 (SpacemiT K1 / Ky X1, 8x X60 @ 1.6GHz, 8GB LPDDR4X, SD + 4Kn SN7100)
+# Kernel 6.6.63-ky omits CONFIG_TCP_CONG_BBR; cubic + pure fq_codel + 8 MiB TCP buffers
+# + intra-Cluster-1 RPS (0x60) delivers 0.137 ms LAN RTT, 935 Mbps RX & 1,269 Mbps bidir.
+net.core.default_qdisc = fq_codel
+net.ipv4.tcp_congestion_control = cubic
+net.core.rmem_max = 8388608
+net.core.wmem_max = 8388608
+net.core.rmem_default = 524288
+net.core.wmem_default = 524288
+net.ipv4.tcp_rmem = 4096 262144 8388608
+net.ipv4.tcp_wmem = 4096 262144 8388608
+net.core.netdev_max_backlog = 8192
+net.core.netdev_budget = 600
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_slow_start_after_idle = 0
+net.core.rps_sock_flow_entries = 32768
+vm.dirty_background_bytes = 33554432
+vm.dirty_bytes = 134217728
+vm.dirty_writeback_centisecs = 100
+vm.dirty_expire_centisecs = 500
+vm.vfs_cache_pressure = 50
+vm.min_free_kbytes = 65536
+vm.swappiness = 1"
+
+if ! printf '%s\n' "$WANT_SYSCTL" | cmp -s - "$SYSCTL_FILE" 2>/dev/null; then
+    printf '%s\n' "$WANT_SYSCTL" | brak_atomic_write "$SYSCTL_FILE" 0644
+    sysctl -e -p "$SYSCTL_FILE" >/dev/null 2>&1 || sysctl -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
+    log_ok "Applied RV2:Slonik18 kernel VM & pure-PG TCP sysctls (${SYSCTL_FILE})"
+else
+    _cur_rfs="$(sysctl -n net.core.rps_sock_flow_entries 2>/dev/null || echo 0)"
+    _cur_rmem="$(sysctl -n net.core.rmem_max 2>/dev/null || echo 0)"
+    if [[ "$_cur_rfs" != "32768" || "$_cur_rmem" != "8388608" ]]; then
+        sysctl -e -p "$SYSCTL_FILE" >/dev/null 2>&1 || sysctl -p "$SYSCTL_FILE" >/dev/null 2>&1 || true
+    fi
+    log_skip "RV2:Slonik18 kernel VM & TCP sysctls already converged (${SYSCTL_FILE})"
+fi
+
+# ------------------------------------------------------------------------------
+# 2. Dual-Media Storage Udev Rule (NVMe + SDR104 microSD), SN7100 APST=0 / PS0,
+#    microSD ext4 Endurance, LVM QSPI mtdblock Guard & 64M Journald Cap
+#    NOTE: add_random precedes read_ahead_kb for Linux 6.12+ forward compatibility.
+# ------------------------------------------------------------------------------
+WANT_STORAGE_UDEV='# DREW-V Labs // BrakerBox-RV2:Slonik18 Dual-Media Storage Queue Tuning
+# - NVMe (4Kn WD_BLACK SN7100): none, rq_affinity=2 (cluster L2 locality), add_random=0, ra=256K
+# - microSD (SDR104 OS): none (+21.9% mixed IOPS, -63.7% R / -68.8% W p99), rq_affinity=2, add_random=0, ra=512K
+# Order matters on Linux 6.12+: add_random precedes read_ahead_kb.
+ACTION=="add|change", KERNEL=="nvme[0-9]*n[0-9]*", ATTR{queue/scheduler}="none", ATTR{queue/rq_affinity}="2", ATTR{queue/add_random}="0", ATTR{queue/read_ahead_kb}="256"
+ACTION=="add|change", KERNEL=="mmcblk[0-9]*", ATTR{queue/scheduler}="none", ATTR{queue/rq_affinity}="2", ATTR{queue/add_random}="0", ATTR{queue/read_ahead_kb}="512"'
+
+STORAGE_NEEDS_APPLY="false"
+if ! printf '%s\n' "$WANT_STORAGE_UDEV" | cmp -s - "$STORAGE_UDEV_FILE" 2>/dev/null; then
+    printf '%s\n' "$WANT_STORAGE_UDEV" | brak_atomic_write "$STORAGE_UDEV_FILE" 0644
+    udevadm control --reload-rules 2>/dev/null || true
+    STORAGE_NEEDS_APPLY="true"
+else
+    for _nv in /sys/block/nvme[0-9]*n[0-9]*; do
+        [[ -d "${_nv}/queue" ]] || continue
+        _ns="$(cat "${_nv}/queue/scheduler" 2>/dev/null || true)"
+        _nra="$(cat "${_nv}/queue/read_ahead_kb" 2>/dev/null || true)"
+        _nrq="$(cat "${_nv}/queue/rq_affinity" 2>/dev/null || true)"
+        if [[ "$_ns" != *"[none]"* || "$_nra" != "256" || "$_nrq" != "2" ]]; then
+            STORAGE_NEEDS_APPLY="true"
+            break
+        fi
+    done
+    if [[ "$STORAGE_NEEDS_APPLY" == "false" ]]; then
+        for _mmc in /sys/block/mmcblk[0-9]*; do
+            [[ -d "${_mmc}/queue" ]] || continue
+            [[ "$(basename "$_mmc")" == *boot* || "$(basename "$_mmc")" == *rpmb* ]] && continue
+            _ms="$(cat "${_mmc}/queue/scheduler" 2>/dev/null || true)"
+            _mra="$(cat "${_mmc}/queue/read_ahead_kb" 2>/dev/null || true)"
+            _mrq="$(cat "${_mmc}/queue/rq_affinity" 2>/dev/null || true)"
+            if [[ "$_ms" != *"[none]"* || "$_mra" != "512" || "$_mrq" != "2" ]]; then
+                STORAGE_NEEDS_APPLY="true"
+                break
+            fi
+        done
+    fi
+fi
+
+if [[ "$STORAGE_NEEDS_APPLY" == "true" ]]; then
+    for _nv in /sys/block/nvme[0-9]*n[0-9]*; do
+        [[ -d "${_nv}/queue" ]] || continue
+        [[ -w "${_nv}/queue/scheduler" ]] && printf 'none' > "${_nv}/queue/scheduler" 2>/dev/null || true
+        [[ -w "${_nv}/queue/rq_affinity" ]] && printf '2' > "${_nv}/queue/rq_affinity" 2>/dev/null || true
+        [[ -w "${_nv}/queue/add_random" ]] && printf '0' > "${_nv}/queue/add_random" 2>/dev/null || true
+        [[ -w "${_nv}/queue/read_ahead_kb" ]] && printf '256' > "${_nv}/queue/read_ahead_kb" 2>/dev/null || true
+    done
+    for _mmc in /sys/block/mmcblk[0-9]*; do
+        [[ -d "${_mmc}/queue" ]] || continue
+        [[ "$(basename "$_mmc")" == *boot* || "$(basename "$_mmc")" == *rpmb* ]] && continue
+        [[ -w "${_mmc}/queue/scheduler" ]] && printf 'none' > "${_mmc}/queue/scheduler" 2>/dev/null || true
+        [[ -w "${_mmc}/queue/rq_affinity" ]] && printf '2' > "${_mmc}/queue/rq_affinity" 2>/dev/null || true
+        [[ -w "${_mmc}/queue/add_random" ]] && printf '0' > "${_mmc}/queue/add_random" 2>/dev/null || true
+        [[ -w "${_mmc}/queue/read_ahead_kb" ]] && printf '512' > "${_mmc}/queue/read_ahead_kb" 2>/dev/null || true
+    done
+    log_ok "Applied dual-media NVMe & SDR104 microSD udev rules & live sysfs (${STORAGE_UDEV_FILE})"
+else
+    log_skip "Dual-media NVMe & SDR104 microSD udev rules & live sysfs already converged (${STORAGE_UDEV_FILE})"
+fi
+
+# Disable SN7100 APST & lock Power State 0 live (+4.1% 4K psync IOPS, eliminates PS3/PS4 3-12ms wake spikes)
+_PDEV_CUR="$(_detect_payload_nvme)"
+_NVME_CTRL=""
+[[ -n "$_PDEV_CUR" ]] && _NVME_CTRL="${_PDEV_CUR%n*}"
+if [[ -n "$_NVME_CTRL" && -c "$_NVME_CTRL" ]] && command -v nvme >/dev/null 2>&1; then
+    _apst_val="$(nvme get-feature "$_NVME_CTRL" -f 0x0c </dev/null 2>/dev/null | head -n 1 | awk -F'value:' 'NF>1 {gsub(/[[:space:]]/,"",$2); print $2}' || true)"
+    _ps_val="$(nvme get-feature "$_NVME_CTRL" -f 0x02 </dev/null 2>/dev/null | head -n 1 | awk -F'value:' 'NF>1 {gsub(/[[:space:]]/,"",$2); print $2}' || true)"
+    _cur_ps_lat="$(cat /sys/module/nvme_core/parameters/default_ps_max_latency_us 2>/dev/null || echo "")"
+    if [[ "$_apst_val" != "0x00000000" && "$_apst_val" != "00000000" ]] || [[ "$_ps_val" != "0x00000000" && "$_ps_val" != "00000000" ]] || [[ "$_cur_ps_lat" != "0" ]]; then
+        nvme set-feature "$_NVME_CTRL" -f 0x0c -v 0 -l 256 -d /dev/zero </dev/null >/dev/null 2>&1 || true
+        nvme set-feature "$_NVME_CTRL" -f 0x02 -v 0 </dev/null >/dev/null 2>&1 || true
+        [[ -w /sys/module/nvme_core/parameters/default_ps_max_latency_us ]] && printf '0' > /sys/module/nvme_core/parameters/default_ps_max_latency_us 2>/dev/null || true
+        log_ok "Disabled NVMe APST & locked Power State 0 on ${_NVME_CTRL}"
+    else
+        log_skip "NVMe APST=0 & Power State 0 already converged on ${_NVME_CTRL}"
+    fi
+fi
+
+# Persist & live-remount microSD root ext4 with noatime,nodiratime (preserves RVDK data=ordered & commit=5 durability)
+_root_src="$(findmnt -no SOURCE / 2>/dev/null || true)"
+_root_fstype="$(findmnt -no FSTYPE / 2>/dev/null || true)"
+if [[ "$_root_src" == /dev/mmcblk* && "$_root_fstype" == "ext4" && -f /etc/fstab ]]; then
+    _fstab_updated="$(python3 - <<'PY'
+from pathlib import Path
+p = Path("/etc/fstab")
+lines = p.read_text(encoding="utf-8").splitlines()
+out = []
+for line in lines:
+    s = line.strip()
+    if not s or s.startswith("#"):
+        out.append(line)
+        continue
+    parts = line.split()
+    if len(parts) >= 4 and parts[1] == "/" and parts[2] in ("ext4", "auto"):
+        opts = [
+            o for o in parts[3].split(",")
+            if o not in ("relatime", "atime", "strictatime") and not o.startswith("commit=")
+        ]
+        for req in ("noatime", "nodiratime"):
+            if req not in opts:
+                opts.append(req)
+        parts[3] = ",".join(opts)
+        out.append("\t".join(parts))
+    else:
+        out.append(line)
+print("\n".join(out))
+PY
+)"
+    _sd_ext4_changed="false"
+    if [[ "$_fstab_updated" != "$(cat /etc/fstab)" ]]; then
+        printf '%s\n' "$_fstab_updated" | brak_atomic_write /etc/fstab 0644
+        _sd_ext4_changed="true"
+    fi
+    _root_opts="$(findmnt -no OPTIONS / 2>/dev/null || true)"
+    if [[ ",${_root_opts}," != *",noatime,"* || ",${_root_opts}," != *",nodiratime,"* || ",${_root_opts}," == *",commit=60"* ]]; then
+        mount -o remount,noatime,nodiratime,commit=5 / 2>/dev/null || true
+        _sd_ext4_changed="true"
+    fi
+    if [[ "$_sd_ext4_changed" == "true" ]]; then
+        log_ok "Hardened microSD root ext4 with noatime,nodiratime (data=ordered, commit=5 durability)"
+    else
+        log_skip "microSD root ext4 endurance options already converged (noatime,nodiratime)"
+    fi
+fi
+
+# Guard LVM from scanning /dev/mtdblock* (eliminates x1_qspi >16MiB map-size I/O errors)
+if [[ -f /etc/lvm/lvm.conf ]]; then
+    if ! grep -qE '^[[:space:]]*global_filter[[:space:]]*=.*mtdblock' /etc/lvm/lvm.conf 2>/dev/null; then
+        if grep -qE '^[[:space:]]*#[[:space:]]*global_filter[[:space:]]*=' /etc/lvm/lvm.conf 2>/dev/null; then
+            sed -i '0,/^[[:space:]]*#[[:space:]]*global_filter[[:space:]]*=.*/s@@\tglobal_filter = [ "r|^/dev/mtdblock.*|", "a|.*|" ]@' /etc/lvm/lvm.conf
+            log_ok "Configured LVM global_filter to exclude /dev/mtdblock* QSPI probes"
+        fi
+    else
+        log_skip "LVM mtdblock QSPI global_filter already converged (/etc/lvm/lvm.conf)"
+    fi
+fi
+
+# MicroSD-safe persistent journald cap (64M max)
+WANT_JOURNALD="[Journal]
+Storage=persistent
+SystemMaxUse=64M
+SystemKeepFree=512M
+RuntimeMaxUse=32M
+SyncIntervalSec=30s"
+if ! printf '%s\n' "$WANT_JOURNALD" | cmp -s - "$JOURNALD_DROPIN" 2>/dev/null; then
+    printf '%s\n' "$WANT_JOURNALD" | brak_atomic_write "$JOURNALD_DROPIN" 0644
+    systemctl restart systemd-journald.service 2>/dev/null || true
+    journalctl --vacuum-size=32M >/dev/null 2>&1 || true
+    log_ok "Tightened microSD-safe journald cap to 64M (${JOURNALD_DROPIN})"
+else
+    log_skip "MicroSD-safe journald 64M cap already converged"
+fi
+
+# ------------------------------------------------------------------------------
+# 3. Pure-DB Mixed-Pipeline PostgreSQL 18.7 io_uring Drop-In + Exact Sv39 2MB
+#    HugePages (3GB shared_buffers -> 1,637 exact + 3% + 8 = 1,695 pages = 3.31 GiB,
+#    aligned with RVDK's formula for zero Pass-2 drift) + VIP Cgroup QoS & Memlock
+# ------------------------------------------------------------------------------
+WANT_PG="# DREW-V Labs // BrakerBox-RV2:Slonik18 Pure-PostgreSQL 18.7 io_uring Mixed-Pipeline Tuning
+# Target: Orange Pi RV2 (8x SpacemiT X60 2-Wide In-Order @ 1.6GHz, 8GB LPDDR4X, 4Kn SN7100)
+# 100% of CPU, RAM, HugePages, NVMe & 1GbE dedicated exclusively to PostgreSQL 18.7.
+max_connections = 200
+max_worker_processes = 16
+max_parallel_workers = 8
+max_parallel_workers_per_gather = 6
+max_parallel_maintenance_workers = 4
+
+# 3GB HugePages-backed shared_buffers wins #1 Cold RW & +31.0% S250 RO vs 2GB while keeping ~3.8-4.0 GiB free
+shared_buffers = 3GB
+huge_pages = on
+huge_page_size = 2MB
+effective_cache_size = 6GB
+work_mem = 32MB
+hash_mem_multiplier = 2.0
+maintenance_work_mem = 512MB
+
+# io_combine_limit=512kB matches SN7100 MDTS=7 ceiling (#1 on both 50M Seq & Bitmap scans)
+io_method = io_uring
+io_workers = 6
+io_max_concurrency = 64
+effective_io_concurrency = 64
+maintenance_io_concurrency = 32
+io_combine_limit = 512kB
+io_max_combine_limit = 512kB
+track_io_timing = on
+
+# lz4 beats zstd by +18.6% post-checkpoint OLTP TPS with 3.72x WAL reduction; wal_buffers=64MB adds +2.9%
+wal_compression = lz4
+wal_buffers = 64MB
+wal_writer_delay = 20ms
+wal_writer_flush_after = 1MB
+min_wal_size = 2GB
+max_wal_size = 8GB
+checkpoint_timeout = 15min
+checkpoint_completion_target = 0.9
+
+# Aggressive background writer cuts mixed-pipeline worker/client dirty eviction writes by -98.2% / -97.9%
+bgwriter_delay = 25ms
+bgwriter_lru_maxpages = 600
+bgwriter_lru_multiplier = 4.0
+
+# Pipeline-grade autovacuum for high-churn ETL COPY + OLTP tables
+autovacuum_max_workers = 4
+autovacuum_naptime = 30s
+autovacuum_vacuum_cost_limit = 1000
+autovacuum_vacuum_cost_delay = 2ms
+autovacuum_vacuum_scale_factor = 0.05
+autovacuum_analyze_scale_factor = 0.02
+
+random_page_cost = 1.1
+seq_page_cost = 1.0
+default_statistics_target = 200
+jit = off"
+
+PG_NEEDS_RESTART="false"
+if [[ -d /etc/postgresql/18/main/conf.d ]]; then
+    if ! printf '%s\n' "$WANT_PG" | cmp -s - "$PG_DROPIN" 2>/dev/null; then
+        printf '%s\n' "$WANT_PG" | brak_atomic_write "$PG_DROPIN" 0644 "postgres:postgres"
+        PG_NEEDS_RESTART="true"
+    fi
+fi
+
+# Compute exact Sv39 2MB HugePages aligned with RVDK's +3% + 8 headroom formula (fallback 1695)
+HP_WANT="1695"
+if [[ -x /usr/lib/postgresql/18/bin/postgres && -f /etc/postgresql/18/main/postgresql.conf && -d /mnt/nvme_pgdata/postgresql/18/main ]]; then
+    _hp_exact="$(su - postgres -c "/usr/lib/postgresql/18/bin/postgres -D /mnt/nvme_pgdata/postgresql/18/main -c config_file=/etc/postgresql/18/main/postgresql.conf -C shared_memory_size_in_huge_pages" 2>/dev/null | tr -dc '0-9' || true)"
+    if [[ "$_hp_exact" =~ ^[0-9]+$ ]] && (( _hp_exact >= 1000 && _hp_exact <= 2400 )); then
+        HP_WANT="$(( _hp_exact + (_hp_exact * 3 + 99) / 100 + 8 ))"
+    fi
+fi
+
+PG_GID="$(id -g postgres 2>/dev/null || echo "")"
+if [[ -n "$PG_GID" ]]; then
+    WANT_HP="vm.nr_hugepages = ${HP_WANT}
+vm.hugetlb_shm_group = ${PG_GID}"
+else
+    WANT_HP="vm.nr_hugepages = ${HP_WANT}"
+fi
+
+_cur_hp="$(cat /proc/sys/vm/nr_hugepages 2>/dev/null || echo 0)"
+if ! printf '%s\n' "$WANT_HP" | cmp -s - "$HUGEPAGES_FILE" 2>/dev/null || (( _cur_hp < HP_WANT )); then
+    printf '%s\n' "$WANT_HP" | brak_atomic_write "$HUGEPAGES_FILE" 0644
+    if (( _cur_hp < HP_WANT )); then
+        # Stop PG briefly + compact memory so contiguous 2MB HugePages allocate deterministically
+        if systemctl is-active --quiet postgresql@18-main 2>/dev/null; then
+            systemctl stop postgresql@18-main 2>/dev/null || true
+            PG_NEEDS_RESTART="true"
+        fi
+        sync
+        echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
+        echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true
+    fi
+    sysctl -p "$HUGEPAGES_FILE" >/dev/null 2>&1 || true
+    log_ok "Converged exact Sv39 2MB HugePages reservation (vm.nr_hugepages=${HP_WANT}, live=$(cat /proc/sys/vm/nr_hugepages 2>/dev/null || echo 0))"
+else
+    log_skip "Sv39 2MB HugePages reservation already converged (${HP_WANT} pages)"
+fi
+
+WANT_PG_SVC="# Managed by BrakerRak (brakerbox-rv2-slonik18.sh)
+# Guarantees PostgreSQL 18 VIP CPU/IO scheduling priority and unlimited memlock for io_uring rings
+[Service]
+CPUWeight=200
+IOWeight=500
+Nice=-5
+LimitMEMLOCK=infinity
+LimitNOFILE=1048576"
+
+WANT_PG_LIMITS="# Managed by BrakerRak (brakerbox-rv2-slonik18.sh)
+postgres soft memlock unlimited
+postgres hard memlock unlimited"
+
+PG_UNIT_CHANGED="false"
+if ! printf '%s\n' "$WANT_PG_SVC" | cmp -s - "$PG_SVC_DROPIN" 2>/dev/null; then
+    printf '%s\n' "$WANT_PG_SVC" | brak_atomic_write "$PG_SVC_DROPIN" 0644
+    PG_UNIT_CHANGED="true"
+fi
+if ! printf '%s\n' "$WANT_PG_LIMITS" | cmp -s - "$PG_LIMITS_FILE" 2>/dev/null; then
+    printf '%s\n' "$WANT_PG_LIMITS" | brak_atomic_write "$PG_LIMITS_FILE" 0644
+    PG_UNIT_CHANGED="true"
+fi
+if [[ "$PG_UNIT_CHANGED" == "true" ]]; then
+    systemctl daemon-reload
+    PG_NEEDS_RESTART="true"
+fi
+
+if [[ "$PG_NEEDS_RESTART" == "true" ]] && [[ -f "$PG_DROPIN" ]]; then
+    systemctl restart postgresql@18-main 2>/dev/null || true
+    log_ok "Applied RV2:Slonik18 PostgreSQL 18.7 drop-in (${PG_DROPIN}) & VIP QoS and restarted cluster"
+elif [[ -f "$PG_DROPIN" ]]; then
+    if ! systemctl is-active --quiet postgresql@18-main 2>/dev/null; then
+        systemctl start postgresql@18-main 2>/dev/null || true
+    fi
+    log_skip "RV2:Slonik18 PostgreSQL 18.7 drop-in & VIP QoS already converged (${PG_DROPIN})"
+fi
+
+# ------------------------------------------------------------------------------
+# 4. Race-Car Appliance Trim: HailoRT & Non-Slonik18 Broker Purge + Service/Timer
+#    Hygiene + Package/Doc/Locale/Firmware Strip (Strictly Preserving esos.elf)
+# ------------------------------------------------------------------------------
+HAILO_PURGED="false"
+HAILO_LIBS_REMOVED="false"
+for _stale_hailo in \
+    /usr/bin/hailortcli \
+    /usr/local/bin/hailortcli \
+    /usr/local/lib/libhailort.so* \
+    /usr/local/include/hailo \
+    /usr/local/lib/cmake/HailoRT* \
+    /usr/lib/firmware/hailo \
+    /var/lib/rvdk/hailo-riscv64 \
+    /usr/local/bin/pigeoncoop; do
+    if [[ -e "$_stale_hailo" || -L "$_stale_hailo" ]]; then
+        [[ "$_stale_hailo" == /usr/local/lib/* ]] && HAILO_LIBS_REMOVED="true"
+        rm -rf "$_stale_hailo"
+        HAILO_PURGED="true"
+    fi
+done
+[[ "$HAILO_LIBS_REMOVED" == "true" ]] && ldconfig 2>/dev/null || true
+if [[ "$HAILO_PURGED" == "true" ]]; then
+    log_ok "Purged HailoRT artifacts & non-Slonik18 PigeonCoop binary"
+else
+    log_skip "HailoRT & non-Slonik18 broker binaries already purged"
+fi
+
+# Ensure LVM & maintenance timers/sockets are unmasked and active (recovering from BlaiseBox flips)
+_ensure_unmasked=(lvm2-monitor.service dm-event.socket lvm2-lvmpolld.socket fstrim.timer logrotate.timer)
+_unmasked_now=()
+for _eu in "${_ensure_unmasked[@]}"; do
+    _eu_st="$(systemctl is-enabled "$_eu" 2>/dev/null || true)"
+    if [[ "$_eu_st" == "masked" || "$_eu_st" == "masked-runtime" ]]; then
+        systemctl unmask "$_eu" >/dev/null 2>&1 || true
+        systemctl enable "$_eu" >/dev/null 2>&1 || true
+        _unmasked_now+=("$_eu")
+    fi
+done
+if (( ${#_unmasked_now[@]} > 0 )); then
+    log_ok "Unmasked & enabled required storage/maintenance units: ${_unmasked_now[*]}"
+fi
+
+# Mask non-Slonik18 daemons, sockets & timers (strictly preserves NetworkManager, ssh, serial-getty@ttyS0, postgresql@18-main)
+_race_mask_units=(
+    dnsmasq.service
+    hostapd.service
+    rpcbind.socket
+    rpcbind.service
+    nfs-ganesha-lock.service
+    orangepi-hardware-optimize.service
+    orangepi-hardware-monitor.service
+    orangepi-firstrun-config.service
+    bootsplash-hide-when-booted.service
+    bootsplash-show-on-shutdown.service
+    bootsplash-ask-password-console.path
+    console-setup.service
+    keyboard-setup.service
+    lm-sensors.service
+    systemd-pstore.service
+    blk-availability.service
+    getty@tty1.service
+    cron.service
+    dpkg-db-backup.timer
+    sysstat-rotate.timer
+    xfs_scrub_all.timer
+)
+_masked_now=()
+for _unit in "${_race_mask_units[@]}"; do
+    _unit_state="$(systemctl is-enabled "$_unit" 2>/dev/null || true)"
+    if [[ "$_unit_state" != "masked" && "$_unit_state" != "masked-runtime" ]]; then
+        if systemctl list-unit-files "$_unit" >/dev/null 2>&1 || systemctl cat "$_unit" >/dev/null 2>&1; then
+            systemctl stop "$_unit" >/dev/null 2>&1 || true
+            systemctl mask "$_unit" >/dev/null 2>&1 || true
+            _masked_now+=("$_unit")
+        fi
+    fi
+done
+if (( ${#_masked_now[@]} > 0 )); then
+    log_ok "Masked non-Slonik18 units (${#_masked_now[@]}): ${_masked_now[*]}"
+else
+    log_skip "Non-Slonik18 services & timers already masked"
+fi
+
+# Dpkg nodoc policy + required firstboot tools + bloat package purge
+WANT_NODOC='# Managed by BrakerRak (brakerbox-rv2-slonik18.sh)
+# Race-car appliance policy: omit docs, manpages, info, and non-English locales on microSD
+path-exclude=/usr/share/doc/*
+path-include=/usr/share/doc/*/copyright
+path-exclude=/usr/share/man/*
+path-exclude=/usr/share/groff/*
+path-exclude=/usr/share/info/*
+path-exclude=/usr/share/lintian/*
+path-exclude=/usr/share/linda/*
+path-exclude=/usr/share/locale/*
+path-include=/usr/share/locale/en*
+path-include=/usr/share/locale/C*
+path-include=/usr/share/locale/locale.alias'
+
+if ! printf '%s\n' "$WANT_NODOC" | cmp -s - "$NODOC_DPKG" 2>/dev/null; then
+    printf '%s\n' "$WANT_NODOC" | brak_atomic_write "$NODOC_DPKG" 0644
+    log_ok "Installed dpkg race-car nodoc/locale policy (${NODOC_DPKG})"
+else
+    log_skip "Dpkg race-car nodoc/locale policy already converged (${NODOC_DPKG})"
+fi
+
+if command -v dpkg-query >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+    _missing_rt=()
+    command -v growpart >/dev/null 2>&1 || _missing_rt+=(cloud-guest-utils)
+    command -v sgdisk >/dev/null 2>&1 || _missing_rt+=(gdisk)
+    command -v zerofree >/dev/null 2>&1 || _missing_rt+=(zerofree)
+    if (( ${#_missing_rt[@]} > 0 )); then
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq >/dev/null 2>&1 || true
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends -o DPkg::Lock::Timeout=120 "${_missing_rt[@]}" >/dev/null 2>&1 || true
+        log_ok "Installed required appliance/firstboot tools (${_missing_rt[*]})"
+    else
+        log_skip "Required appliance/firstboot tools (growpart, sgdisk, zerofree) already installed"
+    fi
+
+    _race_purge=(
+        nfs-ganesha nfs-ganesha-vfs nfs-common rpcbind btrfs-progs
+        mosquitto mosquitto-clients
+        v4l-utils hostapd dnsmasq wireless-tools isc-dhcp-client
+        python3-pip man-db groff-base gettext
+        console-setup console-setup-linux keyboard-configuration xkb-data
+        lm-sensors apparmor sysstat
+        fio iperf3 libiperf0
+        librados2 librbd1 libglusterfs0 libgfapi0 libgfrpc0 libgfxdr0 libnfs14 libnbd0
+        binutils binutils-common binutils-riscv64-linux-gnu
+    )
+    _has_dkms="false"
+    if command -v dkms >/dev/null 2>&1 && [[ -n "$(dkms status 2>/dev/null || true)" ]]; then
+        _has_dkms="true"
+    fi
+    if [[ "$_has_dkms" == "false" ]]; then
+        _krel="$(uname -r 2>/dev/null || true)"
+        _race_purge+=(build-essential g++ gcc dpkg-dev fakeroot cmake cmake-data ninja-build)
+        [[ -n "$_krel" ]] && _race_purge+=("linux-headers-${_krel}")
+    fi
+
+    _installed_purge=()
+    for _p in "${_race_purge[@]}"; do
+        if [[ "$(dpkg-query -W -f='${Status}' "$_p" 2>/dev/null || true)" == "install ok installed" ]]; then
+            _installed_purge+=("$_p")
+        fi
+    done
+    if (( ${#_installed_purge[@]} > 0 )); then
+        if command -v apt-mark >/dev/null 2>&1; then
+            _to_pin=()
+            for _pin in \
+                openssh-server network-manager systemd-resolved nftables \
+                postgresql-18 postgresql-client-18 postgresql-common \
+                libpq5 liburing2 liblz4-1 libzstd1 \
+                lvm2 xfsprogs nvme-cli ethtool iproute2 pciutils \
+                git curl python3 zstd rsync gdisk cloud-guest-utils zerofree \
+                linux-perf smartmontools btop gnupg locales bc; do
+                if [[ "$(dpkg-query -W -f='${Status}' "$_pin" 2>/dev/null || true)" == "install ok installed" ]]; then
+                    _to_pin+=("$_pin")
+                fi
+            done
+            (( ${#_to_pin[@]} > 0 )) && apt-mark manual "${_to_pin[@]}" >/dev/null 2>&1 || true
+        fi
+        DEBIAN_FRONTEND=noninteractive apt-get purge -y -o DPkg::Lock::Timeout=120 "${_installed_purge[@]}" >/dev/null
+        DEBIAN_FRONTEND=noninteractive apt-get autoremove -y -o DPkg::Lock::Timeout=120 --purge >/dev/null
+        mapfile -t _rc_pkgs < <(dpkg-query -W -f='${Status}\t${Package}\n' 2>/dev/null | awk -F'\t' '$1=="deinstall ok config-files"{print $2}')
+        if (( ${#_rc_pkgs[@]} > 0 )); then
+            dpkg --purge "${_rc_pkgs[@]}" >/dev/null 2>&1 || true
+        fi
+        apt-get clean >/dev/null 2>&1 || true
+        log_ok "Purged non-Slonik18 race-car bloat packages (${#_installed_purge[@]}): ${_installed_purge[*]}"
+    else
+        log_skip "Non-Slonik18 race-car bloat packages & toolchain already purged"
+    fi
+fi
+
+# Strip non-English locales, docs/manpages, factory junk, stale microSD PG cluster & non-RV2 firmware
+_trim_changed="false"
+if [[ -d /usr/share/locale ]]; then
+    while IFS= read -r _loc; do
+        [[ -n "$_loc" ]] || continue
+        rm -rf "$_loc"
+        _trim_changed="true"
+    done < <(find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name 'en' ! -name 'en_*' ! -name 'C' ! -name 'C.*' ! -name 'locale.alias' 2>/dev/null || true)
+fi
+if [[ -d /usr/share/man ]] && [[ -n "$(find /usr/share/man -mindepth 1 -maxdepth 2 -type f 2>/dev/null | head -n 1)" ]]; then
+    find /usr/share/man -type f -delete 2>/dev/null || true
+    _trim_changed="true"
+fi
+if [[ -d /usr/share/info ]] && [[ -n "$(find /usr/share/info -mindepth 1 -maxdepth 2 -type f 2>/dev/null | head -n 1)" ]]; then
+    find /usr/share/info -type f -delete 2>/dev/null || true
+    _trim_changed="true"
+fi
+if [[ -d /usr/share/doc ]] && [[ -n "$(find /usr/share/doc -type f ! -name 'copyright' 2>/dev/null | head -n 1)" ]]; then
+    find /usr/share/doc -type f ! -name 'copyright' -delete 2>/dev/null || true
+    _trim_changed="true"
+fi
+
+for _junk in \
+    /usr/local/test.mp4 \
+    /opt/linux-headers-current-ky_*.deb \
+    /opt/openwebui_*.deb \
+    /boot/boot.bmp \
+    /boot/logo.bmp \
+    /usr/src/wiringOP \
+    /usr/src/wiringOP-Python \
+    /usr/src/hello \
+    /usr/local/bin/create_ap \
+    /usr/local/bin/blink_all_gpio \
+    /usr/local/bin/test_pwm.sh \
+    /usr/local/bin/spidev_test \
+    /usr/local/bin/w25q64_test \
+    /usr/local/bin/watchdog_test \
+    /usr/local/bin/stressapptest \
+    /usr/local/bin/memtester \
+    /usr/local/bin/auto_login_cli.sh \
+    /usr/local/bin/reset_ssh.sh \
+    /etc/cron.d/orangepi-updates \
+    /etc/cron.d/orangepi-truncate-logs \
+    /etc/cron.daily/orangepi-ram-logging \
+    /root/.debug \
+    /var/cache/man; do
+    if [[ -e "$_junk" ]]; then
+        rm -rf "$_junk"
+        _trim_changed="true"
+    fi
+done
+
+if [[ -d /var/lib/postgresql/18/main ]]; then
+    _live_pgdata="$(su - postgres -c "psql -At -c 'SHOW data_directory;'" 2>/dev/null || true)"
+    if [[ "$_live_pgdata" == /mnt/nvme_pgdata/* ]]; then
+        rm -rf /var/lib/postgresql/18/main
+        _trim_changed="true"
+    fi
+fi
+
+# Prune non-RV2 wireless/BT/VPU/x86/other-SoC firmware; strictly preserve esos.elf, rtl_nic, regulatory.db*
+if [[ -d /usr/lib/firmware ]]; then
+    for _fw in \
+        aic8800d80 ap6210 ap6212 ap6275p arm aw87xxx_acf.bin \
+        BCM4345C0.hcd BCM4345C5.hcd bootsplash.orangepi brcm \
+        bt_configure_pskey.ini bt_configure_rf.ini clm_syn43711a0.blob \
+        dvb-* edid ene-ub6250 fw_bcm* fw_syn* hailo imx intel iwlwifi-* \
+        mediatek meson mt76* nvram_ap* rkwifi rockchip rt2870.bin \
+        RTL8192SU rtl_bt rtlbt rtlwifi rtw88 rtw89 s5p-mfc-v8.fw sdma \
+        SYN43711A0.hcd ti-connectivity uwe5621ds v4l-coda960-* vpu \
+        wcnmodem.bin wifi_* xr819; do
+        for _fw_path in /usr/lib/firmware/${_fw}; do
+            if [[ -e "$_fw_path" || -L "$_fw_path" ]]; then
+                rm -rf "$_fw_path"
+                _trim_changed="true"
+            fi
+        done
+    done
+fi
+if [[ -d /var/cache/apt/archives ]] && compgen -G "/var/cache/apt/archives/*.deb" >/dev/null 2>&1; then
+    rm -f /var/cache/apt/archives/*.deb 2>/dev/null || true
+    _trim_changed="true"
+fi
+
+if [[ "$_trim_changed" == "true" ]]; then
+    log_ok "Completed race-car disk trim (locales, docs, manpages, factory junk, non-RV2 firmware; esos.elf preserved)"
+else
+    log_skip "Race-car disk trim (locales, docs, factory junk, non-RV2 firmware) already converged"
+fi
+
+# ------------------------------------------------------------------------------
+# 5. Boot-Persistent 3-Way Dual-Cluster Isolation, SN7100 APST=0/PS0, Hailo
+#    PCI Unbind, x1_emac GRO=off + Intra-Cluster-1 RPS=60 + Pure fq_codel
+#    Ordered strictly AFTER spacemit-k1-irq-affinity.service so our 3-way layout
+#    survives every cold reboot cleanly!
+# ------------------------------------------------------------------------------
+read -r -d '' WANT_TUNE_SH <<'EOF' || true
+#!/usr/bin/env bash
+# DREW-V Labs // BrakerBox-RV2:Slonik18 Boot-Persistent CPU, NVMe APST, Hailo Mask, 3-Way IRQ & x1_emac Tune
+set -euo pipefail
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+# 1. Lock all 8x SpacemiT X60 harts to 1.6 GHz performance governor
+for gov in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do
+    [[ -w "$gov" ]] && printf 'performance' > "$gov" 2>/dev/null || true
+done
+
+# 2. Enforce secondary Hailo-8/8L PCIe (0x1e60) strict inactivity
+for pdev in /sys/bus/pci/devices/*; do
+    [[ -r "${pdev}/vendor" ]] || continue
+    if [[ "$(tr -d '[:space:]' < "${pdev}/vendor" 2>/dev/null | tr '[:upper:]' '[:lower:]' || true)" == "0x1e60" ]]; then
+        [[ -w "${pdev}/driver/unbind" ]] && basename "$pdev" > "${pdev}/driver/unbind" 2>/dev/null || true
+    fi
+done
+
+# 3. Disable NVMe APST & lock Power State 0 + dual-media block queue tuning
+if [[ -w /sys/module/nvme_core/parameters/default_ps_max_latency_us ]]; then
+    printf '0' > /sys/module/nvme_core/parameters/default_ps_max_latency_us 2>/dev/null || true
+fi
+if command -v nvme >/dev/null 2>&1; then
+    for ctrl in /dev/nvme[0-9]*; do
+        [[ -c "$ctrl" ]] || continue
+        nvme set-feature "$ctrl" -f 0x0c -v 0 -l 256 -d /dev/zero </dev/null >/dev/null 2>&1 || true
+        nvme set-feature "$ctrl" -f 0x02 -v 0 </dev/null >/dev/null 2>&1 || true
+    done
+fi
+for nv in /sys/block/nvme[0-9]*n[0-9]*; do
+    [[ -d "${nv}/queue" ]] || continue
+    [[ -w "${nv}/queue/scheduler" ]] && printf 'none' > "${nv}/queue/scheduler" 2>/dev/null || true
+    [[ -w "${nv}/queue/rq_affinity" ]] && printf '2' > "${nv}/queue/rq_affinity" 2>/dev/null || true
+    [[ -w "${nv}/queue/add_random" ]] && printf '0' > "${nv}/queue/add_random" 2>/dev/null || true
+    [[ -w "${nv}/queue/read_ahead_kb" ]] && printf '256' > "${nv}/queue/read_ahead_kb" 2>/dev/null || true
+done
+for mmc in /sys/block/mmcblk[0-9]*; do
+    [[ -d "${mmc}/queue" ]] || continue
+    [[ "$(basename "$mmc")" == *boot* || "$(basename "$mmc")" == *rpmb* ]] && continue
+    [[ -w "${mmc}/queue/scheduler" ]] && printf 'none' > "${mmc}/queue/scheduler" 2>/dev/null || true
+    [[ -w "${mmc}/queue/rq_affinity" ]] && printf '2' > "${mmc}/queue/rq_affinity" 2>/dev/null || true
+    [[ -w "${mmc}/queue/add_random" ]] && printf '0' > "${mmc}/queue/add_random" 2>/dev/null || true
+    [[ -w "${mmc}/queue/read_ahead_kb" ]] && printf '512' > "${mmc}/queue/read_ahead_kb" 2>/dev/null || true
+done
+
+# 4. 3-Way Dual-Cluster IRQ Isolation:
+#    - Cluster 0 CPU 0: NVMe PCI-MSI (nvme0q0..q8)
+#    - Cluster 1 CPU 4: SDR104 microSD (mmc0) & xhci-hcd
+#    - Cluster 1 CPU 7: 1GbE x1_emac (end0) + RPS 0x60 (CPUs 5-6) + RFS 32768
+while IFS= read -r irq; do
+    [[ -n "$irq" && -w "/proc/irq/${irq}/smp_affinity_list" ]] && printf '0' > "/proc/irq/${irq}/smp_affinity_list" 2>/dev/null || true
+done < <(awk '/nvme0q/ {gsub(/:/, "", $1); print $1}' /proc/interrupts 2>/dev/null || true)
+
+while IFS= read -r irq; do
+    [[ -n "$irq" && -w "/proc/irq/${irq}/smp_affinity_list" ]] && printf '4' > "/proc/irq/${irq}/smp_affinity_list" 2>/dev/null || true
+done < <(awk '/mmc0|xhci-hcd/ {gsub(/:/, "", $1); print $1}' /proc/interrupts 2>/dev/null || true)
+
+NIC=""
+for _ in $(seq 1 15); do
+    NIC="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)"
+    [[ -n "$NIC" ]] && break
+    sleep 1
+done
+[[ -z "$NIC" && -d /sys/class/net/end0 ]] && NIC="end0"
+[[ -z "$NIC" && -d /sys/class/net/eth0 ]] && NIC="eth0"
+
+if [[ -n "$NIC" && -d "/sys/class/net/${NIC}" ]]; then
+    # Disable GRO so x1_emac software TCP checksums (do_csum) fan out across Cluster-1 RPS cores
+    command -v ethtool >/dev/null 2>&1 && ethtool -K "$NIC" gro off >/dev/null 2>&1 || true
+
+    NIC_IRQ="$(awk -v nic="$NIC" '$0 ~ nic {gsub(/:/, "", $1); print $1; exit}' /proc/interrupts 2>/dev/null || true)"
+    if [[ -n "$NIC_IRQ" && -w "/proc/irq/${NIC_IRQ}/smp_affinity_list" ]]; then
+        printf '7' > "/proc/irq/${NIC_IRQ}/smp_affinity_list" 2>/dev/null || true
+    fi
+
+    # Intra-Cluster-1 RPS (0x60 = CPUs 5,6) sharing 512KB L2_1 with CPU 7 while isolating mmc0 on CPU 4
+    for q in /sys/class/net/"$NIC"/queues/rx-*; do
+        [[ -w "${q}/rps_cpus" ]] && printf '60' > "${q}/rps_cpus" 2>/dev/null || true
+        [[ -w "${q}/rps_flow_cnt" ]] && printf '32768' > "${q}/rps_flow_cnt" 2>/dev/null || true
+    done
+
+    # Pure fq_codel (no HTB shaping overhead on pure-PG18 node: 0.137ms RTT, 935 Mbps RX, 1,269 Mbps bidir)
+    modprobe sch_fq_codel 2>/dev/null || true
+    tc qdisc replace dev "$NIC" root fq_codel target 2ms interval 20ms ecn 2>/dev/null || true
+fi
+
+# 5. Re-apply Slonik18 sysctls cleanly
+[[ -f /etc/sysctl.d/96-brakerbox-rv2-slonik18.conf ]] && sysctl -e -p /etc/sysctl.d/96-brakerbox-rv2-slonik18.conf >/dev/null 2>&1 || true
+EOF
+
+read -r -d '' WANT_TUNE_UNIT <<'EOF' || true
+[Unit]
+Description=DREW-V Labs BrakerBox-RV2:Slonik18 Pure-PG18 3-Way IRQ, NVMe APST, Hailo Mask & x1_emac Tuning
+After=network-online.target multi-user.target spacemit-k1-irq-affinity.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/brakerbox-rv2-slonik18-tune.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+TUNE_CHANGED="false"
+if ! printf '%s\n' "$WANT_TUNE_SH" | cmp -s - "$TUNE_SCRIPT" 2>/dev/null; then
+    printf '%s\n' "$WANT_TUNE_SH" | brak_atomic_write "$TUNE_SCRIPT" 0755
+    TUNE_CHANGED="true"
+fi
+if ! printf '%s\n' "$WANT_TUNE_UNIT" | cmp -s - "$TUNE_SERVICE" 2>/dev/null; then
+    printf '%s\n' "$WANT_TUNE_UNIT" | brak_atomic_write "$TUNE_SERVICE" 0644
+    systemctl daemon-reload
+    TUNE_CHANGED="true"
+fi
+if ! systemctl is-enabled --quiet brakerbox-rv2-slonik18-tune.service 2>/dev/null; then
+    systemctl enable brakerbox-rv2-slonik18-tune.service >/dev/null 2>&1 || true
+    TUNE_CHANGED="true"
+fi
+
+_cur_gro="$(ethtool -k end0 2>/dev/null | awk '/generic-receive-offload:/{print $2; exit}' || true)"
+_cur_rps="$(cat /sys/class/net/end0/queues/rx-0/rps_cpus 2>/dev/null || true)"
+_cur_qdisc="$(tc qdisc show dev end0 2>/dev/null | awk 'NR==1{print $2}' || true)"
+if [[ "$TUNE_CHANGED" == "true" || "$_cur_gro" != "off" || "$_cur_rps" != "60" || "$_cur_qdisc" != "fq_codel" ]]; then
+    systemctl restart brakerbox-rv2-slonik18-tune.service 2>/dev/null || bash "$TUNE_SCRIPT"
+    log_ok "Applied boot-persistent 3-way Dual-Cluster IRQ, SN7100 APST=0, Hailo mask & x1_emac pure fq_codel tune (${TUNE_SERVICE})"
+else
+    log_skip "Boot-persistent 3-way Dual-Cluster IRQ, SN7100 APST=0 & x1_emac pure fq_codel tune already converged"
+fi
+
+log_ok "BrakerBox-RV2:Slonik18 Edition DeepTune convergence complete."

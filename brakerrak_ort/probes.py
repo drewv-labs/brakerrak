@@ -52,6 +52,8 @@ PG_SETTINGS_NAMES: tuple[str, ...] = (
     "data_directory",
     "io_method",
     "io_workers",
+    "io_min_workers",
+    "io_max_workers",
     "io_combine_limit",
     "io_max_combine_limit",
     "io_max_concurrency",
@@ -502,14 +504,17 @@ def resolve_soc_peak_temp(thermals_summary: Mapping[str, Mapping[str, Any]]) -> 
 
 
 def inspect_postgres_state(probe: SystemProbe) -> dict[str, Any]:
-    """Inspect PostgreSQL 18 state with a single psql -X -tAc JSON query."""
+    """Inspect PostgreSQL 18/19 state with a single psql -X -tAc JSON query."""
     psql_res = probe.run_cmd(["psql", "--version"])
     psql_ver = psql_res.stdout if (psql_res.ok and psql_res.stdout) else "not_installed"
     svc_res = probe.run_cmd(["systemctl", "is-active", "postgresql"])
     service_active = svc_res.stdout.strip() == "active"
     if not service_active:
-        inst_res = probe.run_cmd(["systemctl", "is-active", "postgresql@18-main"])
-        service_active = inst_res.stdout.strip() == "active"
+        for unit in ("postgresql@18-main", "postgresql@19-main"):
+            inst_res = probe.run_cmd(["systemctl", "is-active", unit])
+            if inst_res.stdout.strip() == "active":
+                service_active = True
+                break
 
     pg_settings: dict[str, str] = {}
     tablespaces: list[str] = []

@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/p550-slonik18",
+  "tag": "p550-slonik18",
+  "name": "BrakerBox-P550:Slonik18 (SiFive HiFive Premier P550 EIC7700X @ 1.80 GHz RockOS, Pure PostgreSQL 18.7 io_uring + eMMC OS + 4Kn Single-LV NVMe + Dual-1GbE bond0)",
+  "role": "brakerbox",
+  "variant": "slonik18",
+  "soc": "eswin/eic7700x",
+  "arch": "riscv64",
+  "default_os": "rockos-trixie",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "usb": {
+      "mode": "uboot_ext4",
+      "description": "U-Boot ext4 recovery USB stick for P550 onboard HS400 eMMC flashing (es_fs write usb 0 -> mmc 0; RockOS 6.6.88-win2030 1.80 GHz Pure-PostgreSQL 18.7 io_uring Race-Car + 85%VG 4Kn XFS + dual-1GbE bond0)",
+      "image": "drewvlabs-brakerbox-p550-slonik18-rockos-trixie-riscv64.img.zst",
+      "sha256": "f4056620653038b1b0b14aac0ad745fed52f5a3db94295327f1089c28e102afa",
+      "uboot_payload": "drewvlabs-brakerbox-p550-slonik18-rockos-trixie-riscv64.img",
+      "fs_label": "P550_SL18",
+      "min_size_gib": 16,
+      "max_safe_gib": 256,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-P550:Slonik18 (Pure PostgreSQL 18.7 io_uring @ 1.80 GHz):",
+        "   1. Install a dedicated PCIe NVMe SSD (e.g. 1TB WD_BLACK SN850X)",
+        "      in the PCIe Gen3 x4 slot and connect both end0 + end1 1GbE ports",
+        "      for dual-NIC bond0 (balance-alb, permanent end0 MAC).",
+        "   2. Connect serial console (115200 8N1 on /dev/ttyUSB2), halt U-Boot",
+        "      autoboot, and flash the onboard HS400 eMMC (mmc 0):",
+        "        => usb reset",
+        "        => ls usb 0",
+        "        => es_fs write usb 0 drewvlabs-brakerbox-p550-slonik18-rockos-trixie-riscv64.img mmc 0",
+        "        => reset",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys, brings up dual-1GbE bond0 using end0's permanent MAC,",
+        "      and expands the eMMC root ext4 partition to fill mmcblk0p3.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - SSH: ssh braker@<p550-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the PCIe NVMe (4Kn Single-LV 85%VG XFS + fresh",
+        "      PostgreSQL 18.7 io_uring cluster; zero NFS/MQTT/PigeonCoop):",
+        "      sudo brakerrak init-payload",
+        "   6. Validate Edition DeepTune & Day-1 readiness:",
+        "      sudo brakerrak deeptune --role brakerbox --tune slonik18 status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": [
+    "fusb",
+    "hdmi"
+  ]
+}

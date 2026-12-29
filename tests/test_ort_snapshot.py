@@ -4387,3 +4387,36 @@ def test_day1_pure_nfs_rv2_ganesha_single_lv_xfs_passes_ort() -> None:
     assert "ORT-D1_VM_HUGEPAGES" not in checks
     assert "ORT-D1_MQTT_ACTIVE" not in checks
     assert "/mnt/nfs_vault" in payload["hardware_inventory"]["storage_mounts"]
+
+
+def test_inspect_postgres_state_pg19_fallback() -> None:
+    """inspect_postgres_state falls back to postgresql@19-main and reads PG 19 io_*_workers."""
+    probe = _make_probe(pg_active=False)
+    probe.commands[("psql", "--version")] = CommandResult(stdout="psql (PostgreSQL) 19.0")
+    probe.commands[("systemctl", "is-active", "postgresql@18-main")] = CommandResult(
+        stdout="inactive", returncode=3
+    )
+    probe.commands[("systemctl", "is-active", "postgresql@19-main")] = CommandResult(
+        stdout="active", returncode=0
+    )
+    probe.commands[("sudo", "-n", "-u", "postgres", "psql", "-X", "-tAc")] = CommandResult(
+        stdout=json.dumps(
+            {
+                "settings": {
+                    "server_version": "19.0 (Debian 19.0-2.pgdg+1)",
+                    "data_directory": "/mnt/nvme_pgdata/19/main",
+                    "io_method": "io_uring",
+                    "io_min_workers": "2",
+                    "io_max_workers": "8",
+                },
+                "tablespaces": [],
+            }
+        )
+    )
+    pg_state = inspect_postgres_state(probe)
+    assert pg_state["systemd_service_active"] is True
+    assert pg_state["psql_client_version"] == "psql (PostgreSQL) 19.0"
+    params = pg_state["active_runtime_parameters"]
+    assert params["io_method"] == "io_uring"
+    assert params["io_min_workers"] == "2"
+    assert params["io_max_workers"] == "8"

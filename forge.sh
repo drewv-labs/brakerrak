@@ -71,9 +71,9 @@ Forge Options (all value flags also accept --flag=value):
   --target <slug>                     Override silicon target (e.g. eswin-eic7700x, starfive-jh7110, espressif-esp32p4, amd64, arm64)
   --role <role>                       brakerbox | babbagebox | blaisebox | thingbox | devbox | mulebox
   --tune <profile|edition>            Generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | native
-                                      Editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha |
+                                      Editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik18 | slonik19 (alias: slonik) | ganesha |
                                       blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 |
-                                      rockdrive | rockvault | rockai | eswin20t (dispatches src/deeptune/{role}-{target}-{edition}.sh)
+                                      rockai | eswin20t (dispatches src/deeptune/{role}-{target}-{edition}.sh)
   --no-deeptune | --skip-deeptune     Skip automatic RVDK DeepTune during forge (--deeptune accepted for idempotency)
   --media <nvme|sd>                   Override target storage medium (default: nvme on riscv64, sd on riscv32)
   --stage-dir <dir>                   Host-assisted SD staging root (writes <dir>/config/node.env & ESP32-P4 artifacts)
@@ -285,7 +285,7 @@ Generic RVDK Tunes:
   base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native
 
 BrakerRak Edition DeepTunes (`src/deeptune/{role}-{target}-{edition}.sh`):
-  Data      : blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | rockdrive | rockvault
+  Data      : blackdrive | bidrive | blackvault | decanic | inferbase | slonik18 | slonik19 (alias: slonik) | ganesha
   BabbageBox: blackhole | hailohive
   BlaiseBox : hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockai | eswin20t (alias: native on P550)
 
@@ -1215,7 +1215,7 @@ case "$ACTION" in
                     DT_EDITION="$_norm_dt_ed"
                     DT_RESOLVED_TUNE="$(brak_edition_to_rvdk_tune "$_norm_dt_ed")"
                 else
-                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native|native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai|eswin20t)"
+                    log_fatal "Unknown --tune profile or edition '${DT_EXPLICIT_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native|native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik18|slonik19|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockai|eswin20t)"
                 fi
             fi
         fi
@@ -1829,7 +1829,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
         if [[ -n "$_norm_cli_ed" ]]; then
             CLI_DEEPTUNE_TUNE="$_norm_cli_ed"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik | ganesha | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockdrive | rockvault | rockai | eswin20t)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base | data | iot | ai | ai:blackhole | ai:hailo | ai:gpu | ai:native | native | editions: blackdrive | bidrive | blackvault | decanic | inferbase | slonik18 | slonik19 | slonik | ganesha | blackhole | hailohive | hailo8l | hailo8 | hailo10h | a100 | kyx1 | rockai | eswin20t)"
         fi
     fi
 fi
@@ -1978,7 +1978,7 @@ if [[ -n "$CLI_DEEPTUNE_TUNE" ]]; then
             BRAKERRAK_EDITION="$_cli_norm_ed"
             RVDK_TUNE_PROFILE="$(brak_edition_to_rvdk_tune "$_cli_norm_ed")"
         else
-            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native|native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockdrive|rockvault|rockai|eswin20t)"
+            log_fatal "Unknown --tune profile or edition '${CLI_DEEPTUNE_TUNE}' (generic: base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native|native | editions: blackdrive|bidrive|blackvault|decanic|inferbase|slonik18|slonik19|slonik|ganesha|blackhole|hailohive|hailo8l|hailo8|hailo10h|a100|kyx1|rockai|eswin20t)"
         fi
     fi
 else
@@ -2269,12 +2269,18 @@ else
 fi
 
 if [[ "$ENABLE_POSTGRES" == "true" ]]; then
-    brak_prog 45 "Stage 3/7: PostgreSQL 18.7 (io_uring + Sv39 HugePages)" 0 "Launching rvdk postgresql..."
-    log_step "3. RVDK PostgreSQL 18.7 Convergence (io_uring + Sv39 HugePages)"
     PG_FLAGS=(--data-mount "$MOUNT_POINT")
     [[ -n "$LAB_SUBNET" ]] && PG_FLAGS+=(--subnet "$LAB_SUBNET")
     [[ "$FORCE_REBUILD_PG" == "true" ]] && PG_FLAGS+=(--force-build)
-    run_rvdk postgresql "${PG_FLAGS[@]}"
+    if [[ "${BRAKERRAK_EDITION:-}" == "slonik19" ]]; then
+        brak_prog 45 "Stage 3/7: PostgreSQL 19.0 (base defaults)" 0 "Launching rvdk postgresql/19-0-base..."
+        log_step "3. RVDK PostgreSQL 19.0 Convergence (base defaults)"
+        run_rvdk postgresql/19-0-base "${PG_FLAGS[@]}"
+    else
+        brak_prog 45 "Stage 3/7: PostgreSQL 18.7 (io_uring + Sv39 HugePages)" 0 "Launching rvdk postgresql..."
+        log_step "3. RVDK PostgreSQL 18.7 Convergence (io_uring + Sv39 HugePages)"
+        run_rvdk postgresql "${PG_FLAGS[@]}"
+    fi
 else
     brak_prog 65 "Stage 3/7: PostgreSQL 18.7 Skipped (ENABLE_POSTGRES=false)" 100 "postgresql skipped (${NODE_ROLE})"
     log_step "3. PostgreSQL 18.7 Convergence Skipped (ENABLE_POSTGRES=false for ${NODE_ROLE})"
