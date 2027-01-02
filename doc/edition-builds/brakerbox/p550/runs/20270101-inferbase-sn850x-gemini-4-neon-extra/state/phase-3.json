@@ -1,0 +1,78 @@
+{
+  "phase": 3,
+  "name": "Documentation, Tuner Script & Golden Image",
+  "status": "PASSED",
+  "run_id": "20270101-inferbase-sn850x-gemini-4-neon-extra",
+  "edition": "brakerbox-p550:inferbase",
+  "generator_model": "gemini-4-neon-extra",
+  "timestamp_utc": "2027-01-02T03:58:00Z",
+  "deliverables": {
+    "tuner_script": {
+      "path": "src/deeptune/brakerbox-p550-inferbase.sh",
+      "sha256": "88ef7c93a0e582fa346008fdfc438d2cc534b6c8640b96b0a92f346800ae27f0",
+      "syntax_check": "bash -n PASS",
+      "dry_run_check": "apply --dry-run PASS (zero mutations)",
+      "pass2_idempotency": "24/24 [SKIP]",
+      "live_verify": "30/30 PASS (pre-reboot & cold-reboot)",
+      "rollback_restore": "PASS (restored cubic, pwm1=50, rx-usecs=202, removed 16 managed files & restored backup snapshot)",
+      "canonical_cli": "sudo brakerrak --role brakerbox --tune inferbase PASS"
+    },
+    "repo_integration": [
+      "src/images/brakerbox/p550-inferbase/media.json (SHA-256 pinned)",
+      "src/scripts/flash.sh (p550-inferbase aliases)",
+      "src/images/common/brakerbox-init-payload.sh (ganesha-inferbase.conf)",
+      "src/tools/build-image.sh (p550*inferbase* pigeoncoop.toml.tmpl + /var/lib/brakerrak/backups scrub)",
+      "tests/test_edition_deeptune.py & tests/test_image_flash.py"
+    ],
+    "documentation": {
+      "build_md": {
+        "path": "doc/edition-builds/brakerbox/p550/runs/20270101-inferbase-sn850x-gemini-4-neon-extra/build.md",
+        "sha256": "f994bdb5836443481d2192fc73fea6141c2cb3f9ac8c1f42f04a8d8fd335f1c4"
+      },
+      "tuning_process_md": {
+        "path": "doc/edition-builds/brakerbox/p550/runs/20270101-inferbase-sn850x-gemini-4-neon-extra/tuning-process.md",
+        "sha256": "155d3e03a475c1085374c5b4cc9c30ac914a699d716d3c446c3f074254b36e19"
+      }
+    },
+    "golden_image": {
+      "path": "/Users/drew/lab/releases/brakerrak/drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img.zst",
+      "sha256": "0578a7ce6df938bdae5c69858ca06b47aecd7a3589fd9402cfb6ce2526fb3b48",
+      "compressed_bytes": 225241088,
+      "compressed_mib": 214.81,
+      "raw_mib": 8681,
+      "clean_rootfs_mib": 891,
+      "audit": "BRAKERRAK:AUDIT:OK"
+    },
+    "provenance_manifest": {
+      "path": "/Users/drew/lab/releases/brakerrak/provenance.json"
+    }
+  },
+  "cold_reboot_and_ort": {
+    "cold_boot_total_s": 26.763,
+    "kernel_s": 11.190,
+    "userspace_s": 15.572,
+    "multi_user_target_s": 15.159,
+    "is_system_running": "running",
+    "failed_units": 0,
+    "verify_after_cold_boot": "30/30 PASS",
+    "day1_ort_stage": "day1-post-forge",
+    "day1_ort_result": "13/13 PASS",
+    "ort_kernel_bus_health": 0,
+    "ort_thermal_idle_c": 37.11,
+    "es_hw_watcher": "npu0 1500 MHz 1050 mV 36.4-36.9 C",
+    "quiescent_ram_used_mib": 975,
+    "quiescent_ram_avail_mib": 25007,
+    "final_dpkg_count": 342
+  },
+  "pass_fail_criteria": {
+    "script_syntax_and_dry_run_passed": true,
+    "broker_and_npu_cold_boot_services_verified": true,
+    "checksum_manifest_integrity_verified": true,
+    "doc_and_script_parameter_alignment_verified": true,
+    "hygiene_and_secret_leak_check_clean": true
+  },
+  "rollback_notes": [
+    "Live node rollback: sudo bash /usr/local/share/brakerrak/engine/src/deeptune/brakerbox-p550-inferbase.sh rollback",
+    "Image recovery: re-flash prior Golden Image via U-Boot recovery USB (es_fs write usb 0 <image>.img mmc 0)"
+  ]
+}

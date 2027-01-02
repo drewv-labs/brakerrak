@@ -3365,3 +3365,317 @@ def test_forge_ensure_ssh_running_recovers_and_fails_loudly(tmp_path: Path) -> N
     p_p4 = _run("broken", target_board="espressif-esp32p4")
     assert p_p4.returncode == 0, p_p4.stderr
     assert not calls_file.exists()
+
+
+def test_forge_postflight_summary_targets_active_pg_cluster_when_coexisting(tmp_path: Path) -> None:
+    """When PG 18 (5433) and PG 19 (5432, down) coexist, Stage 6 queries via --cluster."""
+    forge_helpers = _extract_shell_functions(
+        FORGE_SH,
+        (
+            "_brak_is_optional_nvme_persona",
+            "_brak_should_skip_optional_nvme",
+            "_brak_is_block_device",
+            "_brak_should_skip_os_backed_nvme",
+        ),
+    )
+    summary_block = _extract_forge_summary_block()
+    mock_bin = tmp_path / "bin"
+    mock_bin.mkdir()
+
+    _write_executable(
+        mock_bin / "sudo",
+        (
+            "#!/usr/bin/env bash\n"
+            'while [[ "${1:-}" == -* ]]; do\n'
+            '  [[ "$1" == "-u" ]] && shift\n'
+            "  shift\n"
+            "done\n"
+            'exec "$@"\n'
+        ),
+    )
+    _write_executable(
+        mock_bin / "psql",
+        (
+            "#!/usr/bin/env bash\n"
+            'cluster=""\n'
+            'sql=""\n'
+            "while [[ $# -gt 0 ]]; do\n"
+            '  case "$1" in\n'
+            '    --cluster) cluster="$2"; shift 2 ;;\n'
+            '    -c|-tAc)   sql="$2"; shift 2 ;;\n'
+            "    *)         shift ;;\n"
+            "  esac\n"
+            "done\n"
+            'if [[ "$cluster" == "${EXPECTED_CLUSTER:-}" ]]; then\n'
+            '  case "$sql" in\n'
+            '    *data_directory*) printf "/mnt/nvme_pgdata/postgresql/%s\\n" "$cluster" ;;\n'
+            '    *io_method*)      printf "io_uring\\n" ;;\n'
+            '    *shared_buffers*) printf "8GB\\n" ;;\n'
+            "  esac\n"
+            "  exit 0\n"
+            "fi\n"
+            'echo "psql: error: connection on default port 5432 failed" >&2\n'
+            "exit 2\n"
+        ),
+    )
+    _write_executable(
+        mock_bin / "systemctl",
+        (
+            "#!/usr/bin/env bash\n"
+            'if [[ "$1" == "is-active" && "${2:-}" != "--quiet" ]]; then printf "inactive\\n"; fi\n'
+            "exit 3\n"
+        ),
+    )
+    _write_executable(
+        mock_bin / "findmnt",
+        (
+            "#!/usr/bin/env bash\n"
+            'printf "/dev/mapper/vg_braker-lv_pgdata /mnt/nvme_pgdata xfs rw\\n"\n'
+        ),
+    )
+    _write_executable(mock_bin / "nproc", "#!/usr/bin/env bash\nprintf '4\\n'\n")
+    _write_executable(mock_bin / "vgs", "#!/usr/bin/env bash\nexit 1\n")
+
+    for edition, expected_cluster, expected_label in (
+        ("", "18/main", "PG 18 Async I/O    : io_method = io_uring"),
+        ("slonik19", "19/main", "PG 19 Async I/O    : io_method = io_uring"),
+    ):
+        env = _isolated_shell_env(tmp_path)
+        env["PATH"] = f"{mock_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+        env["EXPECTED_CLUSTER"] = expected_cluster
+        script = "\n".join(
+            [
+                f"source {shlex.quote(str(LIB_COMMON_SH))}",
+                forge_helpers,
+                'TARGET_BOARD="eswin-eic7700x" TARGET_ARCH="riscv64" STORAGE_MEDIA="nvme"',
+                'CLI_STAGE_DIR="" FORGE_PASS="2" TARGET_HOSTNAME="devbox-p550"',
+                f'NODE_ROLE="devbox" RVDK_TUNE_PROFILE="data" BRAKERRAK_EDITION="{edition}"',
+                'PIGEON_ROLE="pigeoneer" ENABLE_POSTGRES="true" ENABLE_NFS_SERVER="false"',
+                'CLI_WITH_TAILSCALE="false" NVME_DEV="/dev/nvme0n1" MOUNT_POINT="/mnt/nvme_pgdata"',
+                'NFS_MOUNT_POINT="/mnt/nfs_vault" VG_NAME="vg_braker" MQTT_PORT="1883"',
+                'LAB_SUBNET="10.0.0.0/24"',
+                summary_block,
+            ]
+        )
+        proc = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", script],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        assert f"PG Data Directory  : /mnt/nvme_pgdata/postgresql/{expected_cluster}" in proc.stdout
+        assert expected_label in proc.stdout
+        assert "PG Shared Buffers  : 8GB" in proc.stdout
+
+
+def test_brak_disable_postgresql_compat_stops_active_cluster_when_meta_inactive(
+    tmp_path: Path,
+) -> None:
+    """Legacy compat stops active @18-main & disables @19-main when postgresql.service is dead."""
+    helpers = _extract_shell_functions(
+        FORGE_SH,
+        (
+            "_brak_resolve_rvdk_cmd",
+            "_brak_resolve_rvdk_engine_dir",
+            "_brak_has_rvdk_script",
+            "_brak_legacy_compat_allowed",
+            "_brak_service_active_or_enabled",
+            "_brak_reclaim_hugepages_compat",
+            "_brak_disable_hugepages",
+            "_brak_disable_postgresql",
+        ),
+    )
+    mock_bin = tmp_path / "bin"
+    state_dir = tmp_path / "state"
+    mock_bin.mkdir()
+    (state_dir / "enabled").mkdir(parents=True)
+    (state_dir / "active").mkdir(parents=True)
+    # Realistic state after `rvdk postgresql` on a node with a coexisting enabled PG19 cluster:
+    (state_dir / "enabled" / "postgresql.service").write_text("", encoding="utf-8")
+    (state_dir / "enabled" / "postgresql@19-main.service").write_text("", encoding="utf-8")
+    (state_dir / "active" / "postgresql@18-main.service").write_text("", encoding="utf-8")
+
+    _write_executable(
+        mock_bin / "systemctl",
+        (
+            "#!/usr/bin/env bash\n"
+            f"STATE_DIR={shlex.quote(str(state_dir))}\n"
+            'cmd="${1:-}"; shift || true\n'
+            'norm() { [[ "$1" == *.* ]] && printf "%s" "$1" || printf "%s.service" "$1"; }\n'
+            'is_active() { [[ -f "${STATE_DIR}/active/$(norm "$1")" ]]; }\n'
+            'is_enabled() { [[ -f "${STATE_DIR}/enabled/$(norm "$1")" ]]; }\n'
+            'case "$cmd" in\n'
+            "  is-active)\n"
+            '    [[ "${1:-}" == "--quiet" ]] && shift\n'
+            '    is_active "$1" && exit 0 || exit 3\n'
+            "    ;;\n"
+            "  is-enabled)\n"
+            '    [[ "${1:-}" == "--quiet" ]] && shift\n'
+            '    if is_enabled "$1"; then printf "enabled\\n"; exit 0; fi\n'
+            '    if [[ -f "${STATE_DIR}/enabled-runtime/$(norm "$1")" ]]; then\n'
+            '      printf "enabled-runtime\\n"; exit 0\n'
+            "    fi\n"
+            '    printf "disabled\\n"; exit 1\n'
+            "    ;;\n"
+            "  disable)\n"
+            '    now=0; [[ "${1:-}" == "--now" ]] && { now=1; shift; }\n'
+            '    for u in "$@"; do\n'
+            '      nu="$(norm "$u")"\n'
+            '      rm -f "${STATE_DIR}/enabled/${nu}"\n'
+            '      if (( now == 1 )) && is_active "$nu"; then\n'
+            '        rm -f "${STATE_DIR}/active/${nu}"\n'
+            "      fi\n"
+            "    done\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "  stop)\n"
+            '    for u in "$@"; do rm -f "${STATE_DIR}/active/$(norm "$u")"; done\n'
+            "    exit 0\n"
+            "    ;;\n"
+            "  list-units)\n"
+            '    for f in "${STATE_DIR}/active"/*; do\n'
+            '      [[ -f "$f" ]] && printf "%s loaded active running x\\n" "$(basename "$f")"\n'
+            "    done\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "  list-unit-files)\n"
+            '    for f in "${STATE_DIR}/enabled"/*; do\n'
+            '      [[ -f "$f" ]] && printf "%s enabled enabled\\n" "$(basename "$f")"\n'
+            "    done\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "esac\n"
+            "exit 0\n"
+        ),
+    )
+    _write_executable(mock_bin / "sysctl", "#!/usr/bin/env bash\nexit 0\n")
+    mock_rvdk = _write_executable(tmp_path / "rvdk_legacy", "#!/usr/bin/env bash\nexit 0\n")
+
+    env = _isolated_shell_env(tmp_path)
+    env["PATH"] = f"{mock_bin}:{env.get('PATH', '/usr/bin:/bin')}"
+    script = "\n".join(
+        [
+            f"source {shlex.quote(str(LIB_COMMON_SH))}",
+            helpers,
+            'ACTION="forge"',
+            'BRAKERRAK_LEGACY_RVDK_COMPAT="true"',
+            'NODE_ROLE="devbox"',
+            f"RVDK_BIN={shlex.quote(str(mock_rvdk))}",
+            "_brak_disable_postgresql",
+        ]
+    )
+    proc = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not (state_dir / "active" / "postgresql@18-main.service").exists()
+    assert not (state_dir / "enabled" / "postgresql@19-main.service").exists()
+    assert not (state_dir / "enabled" / "postgresql.service").exists()
+
+    # Pass 2: generator-backed enabled-runtime on inactive @18-main must NOT re-trigger disable
+    (state_dir / "enabled-runtime").mkdir(parents=True, exist_ok=True)
+    (state_dir / "enabled-runtime" / "postgresql@18-main.service").write_text("", encoding="utf-8")
+    proc2 = subprocess.run(
+        ["bash", "-euo", "pipefail", "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc2.returncode == 0, proc2.stderr
+    assert "DEPRECATED:" not in proc2.stderr
+
+
+@pytest.mark.parametrize(
+    ("cli_flags", "expected_day0_suffix"),
+    [
+        (["--keep-mirrors"], ["--keep-mirrors"]),
+        (["--reprobe-mirrors"], ["--reprobe-mirrors"]),
+    ],
+)
+def test_forge_day0_mirror_flag_forwarding(
+    tmp_path: Path, cli_flags: list[str], expected_day0_suffix: list[str]
+) -> None:
+    text = FORGE_SH.read_text(encoding="utf-8")
+    parser_match = re.search(r'(?ms)^CLI_ROLE="".*?^done$', text)
+    assert parser_match is not None, "Could not locate CLI parser block in forge.sh"
+    day0_match = re.search(
+        r'(?ms)^    DAY0_FLAGS=\(--user.*?^    run_rvdk day0 "\$\{DAY0_FLAGS\[@\]\}"$',
+        text,
+    )
+    assert day0_match is not None, "Could not locate DAY0_FLAGS dispatch block in forge.sh"
+
+    args_str = " ".join(shlex.quote(a) for a in cli_flags)
+    script = f"""
+set -euo pipefail
+source {shlex.quote(str(LIB_COMMON_SH))}
+log_fatal() {{ printf '%s\\n' "$1" >&2; exit 1; }}
+print_usage() {{ :; }}
+print_version() {{ :; }}
+run_rvdk() {{ printf '%s\\n' "$*"; }}
+TARGET_BOARD="starfive-jh7110"
+ADMIN_USER="operator"
+TARGET_HOSTNAME="devbox-vf2"
+APT_UPDATED="false"
+set -- {args_str}
+{parser_match.group(0)}
+{day0_match.group(0)}
+"""
+    proc = subprocess.run(
+        ["bash", "-c", script],
+        env=_isolated_shell_env(tmp_path),
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    expected = [
+        "day0",
+        "--user",
+        "operator",
+        "--hostname",
+        "devbox-vf2",
+        "--nopasswd",
+        *expected_day0_suffix,
+    ]
+    assert proc.stdout.strip().split() == expected
+
+
+def test_brakerrak_mirrors_status_delegates_unprivileged_to_rvdk(tmp_path: Path) -> None:
+    log_file = tmp_path / "rvdk_mirrors.log"
+    fake_rvdk = _write_executable(
+        tmp_path / "fake-rvdk",
+        f"""#!/usr/bin/env bash
+printf '%s\\n' "$*" > {shlex.quote(str(log_file))}
+printf '[RVDK:MIRRORS] ok\\n'
+""",
+    )
+    env = _isolated_shell_env(tmp_path)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+
+    proc = subprocess.run(
+        ["bash", str(FORGE_SH), "mirrors", "status"],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "[RVDK:MIRRORS] ok" in proc.stdout
+    assert log_file.read_text(encoding="utf-8").strip() == "mirrors status"
+
+
+def test_verify_convergence_forwards_reprobe_mirrors_to_pass1_only() -> None:
+    text = (REPO_ROOT / "src" / "scripts" / "verify-convergence.sh").read_text(encoding="utf-8")
+    assert "--no-pkg-cache|--reprobe-mirrors)" in text
+    assert "RVDK_KEEP_VENDOR_MIRRORS,RVDK_REPROBE_MIRRORS" in text
+

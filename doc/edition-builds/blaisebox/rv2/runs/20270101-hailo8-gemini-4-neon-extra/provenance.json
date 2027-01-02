@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "schema": "riscv-commons.brakerrak.edition-provenance.v1",
+  "run_id": "20270101-hailo8-gemini-4-neon-extra",
+  "edition": "BlaiseBox-RV2:Hailo8L",
+  "role": "blaisebox",
+  "board_tag": "rv2",
+  "variant": "hailo8l",
+  "prompt_correction_note": "Prompt initially referenced Hailo8; bare-metal hailortcli fw-control identify confirmed HM21LB1C2LAE (HAILO8L), and operator confirmed pivoting the run to BlaiseBox-RV2:Hailo8L.",
+  "generator_model": "gemini-4-neon-extra",
+  "emitted_at_utc": "2027-01-02T03:56:30Z",
+  "tags": {
+    "npu_model": "hailo-8l",
+    "device_architecture": "HAILO8L",
+    "part_number": "HM21LB1C2LAE",
+    "pci_id": "1e60:2864",
+    "m2_form_factor": "2242/2280 B+M key in M-key PCIe2 slot",
+    "pcie_gen_width": "Gen2 x2 negotiated (5.0 GT/s x2) vs Gen3 x4 PCIe IP cap",
+    "pcie_mrrs_bytes": 4096,
+    "pcie_max_payload_bytes": 128,
+    "aspm_state": "disabled",
+    "hailort_version": "4.24.0",
+    "hailort_abi": "rv64gc_zba_zbb_zbc_zbs",
+    "hef_model_set": "Hailo Model Zoo v2.14.0 hailo8l (10 models, 195 MiB, 1-5 contexts)",
+    "soc": "spacemit/k1",
+    "arch": "riscv64",
+    "os": "Debian 13 (trixie)",
+    "kernel": "6.6.63-ky #5 SMP PREEMPT riscv64",
+    "host_boot_media": "sd",
+    "dma_coherence": "noncoherent",
+    "swiotlb_slots": 65536,
+    "host_storage_subgroup": "sd-only"
+  },
+  "phase_gates": {
+    "phase_0_baseline": "PASS",
+    "phase_1_deeptune_profile": "PASS",
+    "phase_2_racecar_trim_and_reverify": "PASS",
+    "phase_3_docs_script_golden_image": "PASS"
+  },
+  "golden_image": {
+    "filename": "drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst",
+    "compressed_bytes": 237951294,
+    "raw_mib": 1952,
+    "sysprepped_rootfs_mib": 877,
+    "compression_ratio_pct": 11.63,
+    "zstd_level": 19,
+    "hygiene_audit": "PASS (BRAKERRAK:AUDIT:OK)",
+    "sha256": "0441d4d446d59a22fe23ef0472c46c158d200983bf2c8bc6bebdd9fa5706c343"
+  },
+  "benchmark_highlights": {
+    "vdev_open_ms_before_after": [
+      14.216,
+      2.132
+    ],
+    "single_resnet50_bs1_to_bs16_fps": [
+      44.52,
+      383.21
+    ],
+    "remote_180s_sustained_mix3nano_fps": 160.73,
+    "remote_180s_sustained_mix3nano_p99_ms": 220.83,
+    "remote_180s_sustained_mix3nano_p999_ms": 286.02,
+    "remote_180s_ts0_max_c": 25.43,
+    "remote_180s_throttle_transitions": 0,
+    "post_trim_60s_mix3nano_fps": 157.56,
+    "post_trim_cold_boot_s": 14.601,
+    "day1_ort_status": "7/7 PASS (ORT-06=0)"
+  },
+  "artifacts": {
+    "golden_image_zst": {
+      "filename": "drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst",
+      "path": "/Users/drew/lab/releases/brakerrak/drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst",
+      "bytes": 237951294,
+      "sha256": "0441d4d446d59a22fe23ef0472c46c158d200983bf2c8bc6bebdd9fa5706c343"
+    },
+    "golden_image_sha256": {
+      "filename": "drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst.sha256",
+      "path": "/Users/drew/lab/releases/brakerrak/drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst.sha256",
+      "bytes": 124,
+      "sha256": "26cb57eab19b903c5f2d8518d0c5010f52ed36c3a9ae42759f6ad49b7a2eb889"
+    },
+    "tuner_script": {
+      "filename": "blaisebox-rv2-hailo8l.sh",
+      "path": "/Users/drew/lab/brakerrak/src/deeptune/blaisebox-rv2-hailo8l.sh",
+      "bytes": 61819,
+      "sha256": "d46122a95241e4e8b95958839a0dd08487b14ce52868c7a3924d977f61e045a3"
+    },
+    "flash_media_manifest": {
+      "filename": "media.json",
+      "path": "/Users/drew/lab/brakerrak/src/images/blaisebox/rv2-hailo8l/media.json",
+      "bytes": 2367,
+      "sha256": "c5e19c3bbb5265c2d685cd520045cd03eb357a44358aad0ad030d083892623d4"
+    },
+    "build_spec": {
+      "filename": "build.md",
+      "path": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/build.md",
+      "bytes": 21019,
+      "sha256": "2be158bb56aff655c71c2df903b1017ad85c201565f06c17a2baf6ac917c65c7"
+    },
+    "tuning_process": {
+      "filename": "tuning-process.md",
+      "path": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/tuning-process.md",
+      "bytes": 24495,
+      "sha256": "3278d6e551124cc8a3a5959692cecea6bdde5de4afcf6e66ebec617026c02f6d"
+    },
+    "phase_0_checkpoint": {
+      "filename": "phase-0-baseline.json",
+      "path": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/state/phase-0-baseline.json",
+      "bytes": 7549,
+      "sha256": "a152897fd21d78693365240369d1bf17065af0e9e34ace115a6dcf221c832345"
+    },
+    "phase_1_checkpoint": {
+      "filename": "phase-1.json",
+      "path": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/state/phase-1.json",
+      "bytes": 7775,
+      "sha256": "4abd238654729e426281278f28ff7eda008040d2abce9a5fcc40d867a9bdeb90"
+    },
+    "phase_2_checkpoint": {
+      "filename": "phase-2.json",
+      "path": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/state/phase-2.json",
+      "bytes": 4427,
+      "sha256": "820d1bb39f66d9a56e3da9fd40df8cce8ee0f35efa67f822df9d65b00a53d1a5"
+    },
+    "phase_3_checkpoint": {
+      "filename": "phase-3.json",
+      "path": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/state/phase-3.json",
+      "bytes": 3931,
+      "sha256": "340237aa8f346683e239a143ea4502b5a0b78347ca2543d809a03f622701ba38"
+    }
+  }
+}

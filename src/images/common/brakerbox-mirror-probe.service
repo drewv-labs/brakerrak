@@ -1,0 +1,16 @@
+[Unit]
+Description=BrakerBox Appliance First-Boot Fastest-Mirror Probe (via RVDK)
+ConditionPathExists=!/etc/rvdk/mirrors.env
+ConditionPathExists=/usr/local/bin/rvdk
+After=network-online.target time-sync.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/rvdk mirrors probe --first-boot
+RemainAfterExit=yes
+TimeoutStartSec=45
+StandardOutput=journal
+
+[Install]
+WantedBy=multi-user.target

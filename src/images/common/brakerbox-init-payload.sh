@@ -533,6 +533,9 @@ if [[ "$PURE_POSTGRES_MODE" != "true" ]]; then
     elif [[ -f /etc/ganesha/ganesha-blackvault.conf.tmpl || -f /etc/ganesha/ganesha-blackvault.conf ]]; then
         GANESHA_CONF="/etc/ganesha/ganesha-blackvault.conf"
         GANESHA_EXPORT_DIR="/mnt/warm_vault"
+    elif [[ -f /etc/ganesha/ganesha-inferbase.conf.tmpl || -f /etc/ganesha/ganesha-inferbase.conf ]]; then
+        GANESHA_CONF="/etc/ganesha/ganesha-inferbase.conf"
+        GANESHA_EXPORT_DIR="/mnt/nfs_vault"
     elif [[ -f /etc/ganesha/ganesha-blackdrive.conf.tmpl || -f /etc/ganesha/ganesha-blackdrive.conf ]]; then
         GANESHA_CONF="/etc/ganesha/ganesha-blackdrive.conf"
         GANESHA_EXPORT_DIR="/mnt/nfs_vault"
@@ -541,7 +544,7 @@ if [[ "$PURE_POSTGRES_MODE" != "true" ]]; then
         GANESHA_EXPORT_DIR="/mnt/nfs_vault"
     fi
     GANESHA_CLIENTS="$LAB_SUBNET"
-    if [[ ( "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackvault.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-p550-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-vf2-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-rv2-ganesha.conf" ) && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
+    if [[ ( "$GANESHA_CONF" == "/etc/ganesha/ganesha-inferbase.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackdrive.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-blackvault.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-p550-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-vf2-ganesha.conf" || "$GANESHA_CONF" == "/etc/ganesha/ganesha-rv2-ganesha.conf" ) && "$LAB_SUBNET" != "127.0.0.1/32" && "$LAB_SUBNET" != "127.0.0.1" ]]; then
         GANESHA_CLIENTS="${LAB_SUBNET}, 127.0.0.1"
     fi
     for _gc in "$GANESHA_CONF" /etc/ganesha/ganesha.conf; do

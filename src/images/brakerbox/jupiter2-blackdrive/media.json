@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/jupiter2-blackdrive",
+  "tag": "jupiter2-blackdrive",
+  "name": "BrakerBox-Jupiter2:BlackDrive (Milk-V Jupiter 2 SpacemiT K3 8x X100 + Single-NVMe 4Kn Dual-LVM Edge Data Broker)",
+  "role": "brakerbox",
+  "variant": "blackdrive",
+  "soc": "spacemit/k3",
+  "arch": "riscv64",
+  "default_os": "ubuntu-26.04",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "nvme": {
+      "mode": "raw",
+      "description": "Raw 4Kn UEFI GPT golden image for Milk-V Jupiter 2 onboard 4Kn UFS/NVMe boot (Ubuntu 26.04 Race-Car BrakerBox:BlackDrive — PG 18.7 io_uring + Sv39 HugePages + NFS-Ganesha V6.5 + PigeonCoop CTD Hub)",
+      "image": "drewvlabs-brakerbox-jupiter2-blackdrive-ubuntu-26.04-riscv64.img.zst",
+      "sha256": "c2477f704b5dee808c5b5ea3fdc27c55ceb0921f478bf0859daeeb2c0013ac4d",
+      "root_part": "auto",
+      "require_4kn_sector": true,
+      "gpt_fixup": true,
+      "min_size_gib": 16,
+      "max_safe_gib": 2048,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-Jupiter2:BlackDrive (Milk-V Jupiter 2 / SpacemiT K3) Bring-Up:",
+        "   1. Flash onto onboard 4Kn UFS or a 4Kn (4096B LBA) UEFI boot drive.",
+        "      Ensure onboard SPI NOR has current K3 EDK2 UEFI firmware.",
+        "   2. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys and expands the 4Kn GPT root ext4 partition.",
+        "   3. SSH in as default user 'braker' (password: raktime! -> change",
+        "      immediately with passwd), then activate the dedicated M.2 NVMe:",
+        "        sudo brakerrak init-payload",
+        "        sudo brakerrak deeptune --role brakerbox --tune blackdrive status",
+        "        sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": []
+}

@@ -23,6 +23,9 @@ TITAN_BLACKDRIVE_MEDIA_JSON = (
 P550_BLACKDRIVE_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "brakerbox" / "p550-blackdrive" / "media.json"
 )
+P550_INFERBASE_MEDIA_JSON = (
+    REPO_ROOT / "src" / "images" / "brakerbox" / "p550-inferbase" / "media.json"
+)
 P550_BLACKVAULT_MEDIA_JSON = (
     REPO_ROOT / "src" / "images" / "brakerbox" / "p550-blackvault" / "media.json"
 )
@@ -105,6 +108,7 @@ def _seed_dirty_rootfs(root: Path) -> None:
         "root/.config/pigeons",
         "var/lib/dbus",
         "var/lib/brakerrak",
+        "etc/rvdk",
         "var/lib/rvdk/pgdg-riscv64/debs",
         "var/log/journal",
         "var/cache/apt/archives",
@@ -222,6 +226,10 @@ def _seed_dirty_rootfs(root: Path) -> None:
     )
     (root / "var/lib/rvdk/pgdg-riscv64/debs/postgresql-18_18.7_riscv64.deb").write_bytes(b"deb")
     (root / "var/lib/brakerrak/.firstboot-done").write_text("stale\n", encoding="utf-8")
+    (root / "etc/rvdk/mirrors.env").write_text(
+        'RVDK_MIRRORS_PROBED="1"\nRVDK_MIRROR_DEBIAN="mirrors.edge.kernel.org/debian"\n',
+        encoding="utf-8",
+    )
     wants = root / "etc/systemd/system/multi-user.target.wants"
     for svc in ("postgresql@18-main.service", "nfs-ganesha.service", "pigeoncoop.service"):
         (wants / svc).symlink_to(f"/lib/systemd/system/{svc}")
@@ -739,10 +747,35 @@ def test_build_image_sysprep_and_fail_closed_hygiene_audit(tmp_path: Path) -> No
     assert "queue_size     = 131072" in tmpl_txt
     assert (root / "var/lib/rvdk/pgdg-riscv64/debs/postgresql-18_18.7_riscv64.deb").is_file()
     assert not (root / "var/lib/brakerrak/.firstboot-done").exists()
+    assert not (root / "etc/rvdk/mirrors.env").exists()
 
     fb_script = root / "usr/local/sbin/brakerbox-firstboot.sh"
     assert fb_script.is_file()
     assert bool(fb_script.stat().st_mode & stat.S_IXUSR)
+
+    mp_unit = root / "etc/systemd/system/brakerbox-mirror-probe.service"
+    assert mp_unit.is_file()
+    mp_txt = mp_unit.read_text(encoding="utf-8")
+    assert "ConditionPathExists=!/etc/rvdk/mirrors.env" in mp_txt
+    assert "After=network-online.target" in mp_txt
+    assert "ExecStart=/usr/local/bin/rvdk mirrors probe --first-boot" in mp_txt
+    mp_want = (
+        root / "etc/systemd/system/multi-user.target.wants/brakerbox-mirror-probe.service"
+    )
+    assert mp_want.is_symlink()
+
+    # 2b. Re-introducing a build-host /etc/rvdk/mirrors.env must fail audit closed
+    (root / "etc/rvdk").mkdir(parents=True, exist_ok=True)
+    (root / "etc/rvdk/mirrors.env").write_text('RVDK_MIRRORS_PROBED="1"\n', encoding="utf-8")
+    stale_mirror_audit = subprocess.run(
+        ["bash", str(BUILD_IMAGE_SH), "--audit-only", str(root)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert stale_mirror_audit.returncode != 0
+    assert "/etc/rvdk/mirrors.env" in stale_mirror_audit.stderr
+    (root / "etc/rvdk/mirrors.env").unlink()
 
     # 3. Re-introducing a NOPASSWD rule must fail audit closed
     (root / "etc/sudoers.d/010_braker-nopasswd").write_text(
@@ -1036,6 +1069,85 @@ def test_p550_blackdrive_media_manifest_schema() -> None:
     assert "braker" in notes
     assert "raktime!" in notes
     assert "init-payload" in notes
+
+
+def test_p550_inferbase_media_manifest_schema() -> None:
+    """Validate P550:InferBase hybrid manifest matches uboot_ext4 recovery contract."""
+    data = json.loads(P550_INFERBASE_MEDIA_JSON.read_text(encoding="utf-8"))
+    assert data["schema_version"] == 1
+    assert data["board"] == "brakerbox/p550-inferbase"
+    assert data["tag"] == "p550-inferbase"
+    assert data["role"] == "brakerbox"
+    assert data["variant"] == "inferbase"
+    assert data["soc"] == "eswin/eic7700x"
+    assert data["default_os"] == "rockos-trixie"
+    assert data["default_user"] == "braker"
+    assert set(data["media"].keys()) == {"usb"}
+
+    spec = data["media"]["usb"]
+    assert spec["mode"] == "uboot_ext4"
+    assert spec["image"] == "drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img.zst"
+    assert spec["uboot_payload"] == "drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img"
+    assert spec["fs_label"] == "P550_INFER"
+    notes = "\n".join(spec["post_flash_notes"])
+    assert "es_fs write usb 0" in notes
+    assert "bond0" in notes
+    assert "es_hw_watcher" in notes
+    assert "braker" in notes
+    assert "raktime!" in notes
+    assert "init-payload" in notes
+
+
+@pytest.mark.parametrize(
+    "alias",
+    [
+        "p550-inferbase",
+        "brakerbox-p550-inferbase",
+        "p550:inferbase",
+        "brakerbox-p550:inferbase",
+        "inferbase-p550",
+        "brakerbox/p550-inferbase",
+    ],
+)
+def test_flash_wrapper_resolves_p550_inferbase_staging(tmp_path: Path, alias: str) -> None:
+    """`brakerrak flash` resolves P550:InferBase aliases and staging sidecars."""
+    fake_rvdk, log_file = _make_fake_rvdk(tmp_path)
+    staging_dir = tmp_path / "brakerrak-releases"
+    staging_dir.mkdir()
+    img_path = staging_dir / "drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img.zst"
+    payload = b"brakerbox-p550-inferbase-test-image"
+    img_path.write_bytes(payload)
+    digest = hashlib.sha256(payload).hexdigest()
+    (staging_dir / f"{img_path.name}.sha256").write_text(
+        f"{digest}  {img_path.name}\n", encoding="utf-8"
+    )
+
+    env = os.environ.copy()
+    env["BRAKERRAK_ENGINE_DIR"] = str(REPO_ROOT)
+    env["RVDK_BIN"] = str(fake_rvdk)
+    env["BRAKERRAK_CACHE_DIR"] = str(tmp_path / "cache")
+
+    proc = subprocess.run(
+        [
+            "bash",
+            str(FORGE_SH),
+            "flash",
+            alias,
+            "usb",
+            "/dev/disk9",
+            "--from-staging",
+            str(staging_dir),
+            "--dry-run",
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Resolved staged image" in proc.stdout
+    recorded = json.loads(log_file.read_text(encoding="utf-8"))
+    assert recorded["argv"][:4] == ["flash", "brakerbox/p550-inferbase", "usb", "/dev/disk9"]
+    assert recorded["argv"][-2:] == ["--sha256", digest]
 
 
 @pytest.mark.parametrize(

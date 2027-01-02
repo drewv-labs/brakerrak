@@ -1,0 +1,360 @@
+{
+  "phase": 1,
+  "name": "DeepTune Profile (Burst + Sustained Matrix)",
+  "status": "PASSED",
+  "run_id": "20270101-inferbase-sn850x-gemini-4-neon-extra",
+  "edition": "brakerbox-p550:inferbase",
+  "generator_model": "gemini-4-neon-extra",
+  "timestamp_utc": "2027-01-02T03:22:00Z",
+  "target_hardware": {
+    "board": "SiFive HiFive Premier P550",
+    "soc": "ESWIN EIC7700X (4x SiFive P550 @ 1.80 GHz, RV64GC)",
+    "os": "RockOS (Debian GNU/Linux trixie/sid)",
+    "kernel": "6.6.88-win2030 #2025.08.14.16.08+bf2ec5d53 SMP riscv64",
+    "ram_total_mib": 25981,
+    "mmz_reserved_gib": 6,
+    "cma_total_kb": 524288,
+    "cma_free_baseline_kb": 490904,
+    "hugepages_sv39_2mb": "unsupported (CONFIG_HUGETLBFS=n)",
+    "pcie_gen_width_map": "PCIe Gen3 x4 (8.0 GT/s, LnkCap 16GT/s x4) -> 0000:01:00.0 WD_BLACK SN850X 1000GB; ESWIN 20T NPU + 4x AI DSP integrated on SoC AXI/SMMU (zero PCIe bifurcation)",
+    "aspm_state": "Disabled (policy=[performance], LnkCtl ASPM Disabled, L1.1/L1.2 off)",
+    "dma_coherence": "noncoherent (arm-smmu-v3 strict + ESWIN MMZ explicit DMA cache flush)",
+    "npu_model": "eswin20t",
+    "npu_specs": "19.95 TOPS INT8 @ 1.50 GHz + 4x AI DSP @ 1.04 GHz",
+    "hailort_version": "n/a (es-sdk-npu 1.8.0, es-sdk-dsp 1.8.0, es-hw-watcher 1.8.0)",
+    "hef_model_set": [
+      "mobilenet_v2_int8_b1 (npu_mobilenetv2_batch1.model, 224x224x3)",
+      "resnet50_int8_b1 (npu_resnet50_batch1.model, 224x224x3)",
+      "resnet50_int8_b4 (npu_resnet50_batch4.model, 4x224x224x3)",
+      "yolov3_int8_b1 (npu_yolov3_batch1.model, 416x416x3)"
+    ],
+    "storage_layout": "blackdrive-nvme",
+    "drive_subgroup": "sn850x",
+    "nvme_device": "/dev/nvme0n1 (WD_BLACK SN850X 1000GB, WDS100T2X0E-00BCA0, 4Kn LBA Format 1 = 4096B)",
+    "hmb_state": "n/a (DRAM-backed; nvme get-feature -f 0x0d -> Invalid Field 0x4002)",
+    "nvme_apst": "disabled (feature 0x0c = 0x00000000, Power State 0)",
+    "fs_type": "xfs (lv_pgdata 419.18 GiB, 4Kn) + btrfs (lv_nfsvault 279.45 GiB, zstd:1) + ext4 (eMMC rootfs)",
+    "4kn": true,
+    "network": "bond0 (balance-alb mode 6, 2x 1GbE end0+end1, miimon=100, MTU 1500, permanent end0 MAC injected in /run)",
+    "broker_stack": {
+      "postgresql": "18.7-1.pgdg+5 (liburing io_uring)",
+      "nfs_ganesha": "5.9-5 (VFS FSAL, NFSv4.0/4.1)",
+      "pigeoncoop": "eb7e1d0 (Go riscv64 CGO_ENABLED=0, embedded MQTT :1884)",
+      "mosquitto": "2.0.21 (127.0.0.1:1883 loopback)"
+    }
+  },
+  "quiescent_baseline": {
+    "dpkg_count": 762,
+    "rootfs_used_mib": 3576,
+    "ram_used_mib": 1300,
+    "ram_avail_mib": 24681,
+    "lsmod_count": 16,
+    "fan_pwm_pct": 50,
+    "fan_rpm": 3506,
+    "nvme_temp_c": 28,
+    "perf_10s": {
+      "cycles": 616483423,
+      "instructions": 456294360,
+      "ipc": 0.74,
+      "context_switches": 6247,
+      "cpu_migrations": 143,
+      "page_faults": 10615
+    }
+  },
+  "pass_fail_criteria": {
+    "isolated_controls_captured": {
+      "required": true,
+      "actual": true,
+      "experiments": ["u01_iso_npu", "u02_iso_broker", "t06a_iso_npu", "t06b_iso_broker"],
+      "pass": true
+    },
+    "hybrid_burst_and_sustained_multicheckpoint_captured": {
+      "required": true,
+      "actual": true,
+      "experiments": ["u03_burst_hybrid", "u04_sustained_hybrid", "t06c_burst_hybrid", "t06d_sustained_multickpt"],
+      "pass": true
+    },
+    "zero_pigeoncoop_drops_sustained_and_burst": {
+      "required_drop_pct": 0.0,
+      "actual_burst_drop_pct": 0.0,
+      "actual_sustained_drop_pct": 0.0,
+      "actual_ceiling_16k_drop_pct": 0.0,
+      "pass": true
+    },
+    "zero_thermal_throttling_sustained_soak": {
+      "required_max_cooling_state": 0,
+      "actual_max_cooling_state": 0,
+      "tz0_max_c_soak_120s": 62.86,
+      "tz0_passive_trip_c": 65.0,
+      "npu_mhz_min": 1500,
+      "cpu_mhz_min": 1800,
+      "pass": true
+    },
+    "zero_cma_faults_and_kernel_errors": {
+      "required_dmesg_err_delta": 0,
+      "actual_dmesg_err_delta": 0,
+      "cma_free_min_kb": 490872,
+      "nic_rx_dropped_delta": 0,
+      "pass": true
+    },
+    "sustained_combined_throughput_per_watt_improved": {
+      "baseline_npu_ips_per_w": 7.03,
+      "tuned_npu_ips_per_w": 8.61,
+      "delta_pct": 22.48,
+      "pass": true
+    },
+    "ledger_ordering_monotonic_by_event_timestamp": {
+      "required": true,
+      "actual": true,
+      "note": "Zero drops and zero duplicates across 480,016 rows; ORDER BY event_timestamp strictly monotonic (adjacent -1 seq inversions on ORDER BY id traced to concurrent paho.mqtt.golang QoS 0 handler goroutines).",
+      "pass": true
+    }
+  },
+  "before_after_deltas": {
+    "isolated_npu": {
+      "baseline_exp": "u01_iso_npu",
+      "tuned_exp": "t06a_iso_npu",
+      "npu_bps": {"before": 162.66, "after": 186.25, "delta_pct": 14.50},
+      "npu_ips": {"before": 258.73, "after": 278.58, "delta_pct": 7.67},
+      "wire_mbps": {"before": 406.22, "after": 433.10, "delta_pct": 6.62},
+      "npu_ips_per_w": {"before": 10.31, "after": 10.73, "delta_pct": 4.07},
+      "note": "Async q=2 pipelining increases throughput +14.5% bps while raising per-request queue depth (RTT p50 27.31 -> 37.65 ms)."
+    },
+    "isolated_broker": {
+      "baseline_exp": "u02_iso_broker",
+      "tuned_exp": "t06b_iso_broker",
+      "pg_tps": {"before": 512.85, "after": 625.69, "delta_pct": 22.00},
+      "pg_p50_ms": {"before": 19.71, "after": 16.61, "delta_pct": -15.73},
+      "pg_p99_ms": {"before": 80.20, "after": 71.23, "delta_pct": -11.18},
+      "nfs_duplex_mib_s": {"before": 84.56, "after": 95.26, "delta_pct": 12.65},
+      "nfs_write_p99_ms": {"before": 233.83, "after": 115.87, "delta_pct": -50.45},
+      "pigeoncoop_drop_pct": {"before": 8.72, "after": 0.00, "delta_pct": -100.0},
+      "pigeoncoop_commit_p50_ms": {"before": 2983.24, "after": 119.14, "delta_pct": -96.01},
+      "pigeoncoop_commit_p99_ms": {"before": 5346.31, "after": 456.70, "delta_pct": -91.46}
+    },
+    "burst_hybrid_15s_6kevs": {
+      "baseline_exp": "u03_burst_hybrid",
+      "tuned_exp": "t06c_burst_hybrid",
+      "npu_bps": {"before": 121.81, "after": 137.52, "delta_pct": 12.90},
+      "npu_ips": {"before": 191.11, "after": 220.83, "delta_pct": 15.55},
+      "wire_mbps": {"before": 297.27, "after": 355.46, "delta_pct": 19.57},
+      "pigeoncoop_sent": {"before": 90012, "after": 90014},
+      "pigeoncoop_committed": {"before": 45131, "after": 90014, "delta_pct": 99.45},
+      "pigeoncoop_drop_pct": {"before": 49.86, "after": 0.00, "delta_pct": -100.0},
+      "pigeoncoop_commit_p50_ms": {"before": 6765.44, "after": 452.01, "delta_pct": -93.32},
+      "pigeoncoop_commit_p99_ms": {"before": 11680.97, "after": 1344.79, "delta_pct": -88.49},
+      "pg_tps": {"before": 287.47, "after": 190.64, "delta_pct": -33.68, "note": "Untuned u03 dropped 49.86% of telemetry inserts (44,881 events lost); t06c absorbed 100% (90,014/90,014) zero-drop COPY burst into PostgreSQL."},
+      "nfs_duplex_mib_s": {"before": 85.80, "after": 60.31, "delta_pct": -29.71}
+    },
+    "sustained_hybrid_multicheckpoint": {
+      "baseline_exp": "u04_sustained_hybrid (90s)",
+      "tuned_exp": "t06d_sustained_multickpt (120s, 2 forced live CHECKPOINTs flushing 207,440 buffers)",
+      "npu_bps": {"before": 104.52, "after": 152.82, "delta_pct": 46.21},
+      "npu_ips": {"before": 168.30, "after": 237.04, "delta_pct": 40.84},
+      "wire_mbps": {"before": 263.44, "after": 369.32, "delta_pct": 40.19},
+      "npu_util_pct": {"before": 70.16, "after": 85.91, "delta_pct": 22.45},
+      "npu_ips_per_w": {"before": 7.03, "after": 8.61, "delta_pct": 22.48},
+      "yolov3_rtt_p99_ms": {"before": 117.88, "after": 112.39, "delta_pct": -4.66},
+      "pigeoncoop_drop_pct": {"before": 60.31, "after": 0.00, "delta_pct": -100.0},
+      "pigeoncoop_committed_rows": {"before": 142903, "after": 480016},
+      "pigeoncoop_commit_p50_ms": {"before": 11430.08, "after": 282.80, "delta_pct": -97.53},
+      "pigeoncoop_commit_p99_ms": {"before": 12796.47, "after": 2928.38, "delta_pct": -77.12},
+      "nfs_duplex_mib_s": {"before": 33.39, "after": 48.70, "delta_pct": 45.85},
+      "nfs_write_p99_ms": {"before": 329.25, "after": 254.80, "delta_pct": -22.61},
+      "pg_tps": {"before": 350.72, "after": 340.63, "delta_pct": -2.88, "note": "Sustains 97.1% of baseline OLTP TPS while simultaneously absorbing 480,016 zero-drop COPY rows (vs. 217,112 dropped), 2 live CHECKPOINTs (207,440 buffers), +46.2% NPU, and +45.8% NFS."},
+      "pg_p50_ms": {"before": 27.81, "after": 27.40, "delta_pct": -1.47},
+      "tz0_max_c": {"before": 57.77, "after": 58.42},
+      "board_power_mean_w": {"before": 23.93, "after": 27.54},
+      "fan_rpm_mean": {"before": 3509.6, "after": 5717.9},
+      "max_cooling_state": {"before": 0, "after": 0}
+    },
+    "pigeoncoop_zero_drop_ceiling": {
+      "exp": "t06e",
+      "rate_ev_s": 15999.22,
+      "committed_rows": 240014,
+      "sent_rows": 240014,
+      "drop_pct": 0.0,
+      "avg_commit_ms": 668.41
+    },
+    "pg18_cold_cache_io_method_scale500": {
+      "exp": "t06f",
+      "shared_blocks_read": 823969,
+      "sync_ms": 24614.813,
+      "worker_ms": 21470.529,
+      "io_uring_buffered_ms": 22991.367,
+      "io_uring_odirect_data_ms": 19489.697,
+      "odirect_vs_sync_delta_pct": -20.82
+    }
+  },
+  "pinned_candidate_config": {
+    "plic_irq_map_4hart": {
+      "cpu0": "nvme0q0..q4 PCI-MSI (hardware-fixed; DWC PCI-MSI rejects smp_affinity writes with -EIO)",
+      "cpu1": "50a40000.mbox (ESWIN 20T NPU) + 50a8..ae0000.mbox (4x AI DSP) + mmc0 + 51838000.i2c + 50b50000.fan_control + pvt + xhci:usb3",
+      "cpu2": "end0 (bond0 slave 0)",
+      "cpu3": "end1 (bond0 slave 1) + xhci:usb1"
+    },
+    "network_bond0": {
+      "tcp_congestion_control": "bbr",
+      "rmem_wmem_max": 16777216,
+      "rmem_wmem_default": 524288,
+      "tcp_rmem": "4096 262144 16777216",
+      "tcp_wmem": "4096 262144 16777216",
+      "netdev_max_backlog": 16384,
+      "netdev_budget": 600,
+      "netdev_budget_usecs": 8000,
+      "somaxconn": 4096,
+      "tcp_max_syn_backlog": 4096,
+      "tcp_slow_start_after_idle": 0,
+      "tcp_tw_reuse": 2,
+      "ethtool_rings": {"rx": 1024, "tx": 1024},
+      "ethtool_coalescing": {"rx_usecs": 64, "tx_usecs": 128, "tx_frames": 16},
+      "gro": "on",
+      "rps_cpus_end0_end1": "c",
+      "rfs_entries": 32768
+    },
+    "vm_sysctl": {
+      "vm.swappiness": 1,
+      "vm.dirty_background_bytes": 67108864,
+      "vm.dirty_bytes": 268435456,
+      "vm.dirty_expire_centisecs": 500,
+      "vm.dirty_writeback_centisecs": 100,
+      "vm.vfs_cache_pressure": 50,
+      "vm.min_free_kbytes": 131072,
+      "vm.overcommit_memory": 0
+    },
+    "block_storage": {
+      "nvme0n1": {"scheduler": "none", "rq_affinity": 1, "read_ahead_kb": 256, "add_random": 0, "apst": 0, "power_state": 0},
+      "mmcblk0": {"scheduler": "none", "rq_affinity": 1, "read_ahead_kb": 128, "add_random": 0},
+      "xfs_pgdata_mount": "rw,noatime,nodiratime,attr2,inode64,logbsize=256k,noquota,nofail,x-systemd.device-timeout=15s",
+      "btrfs_nfsvault_mount": "rw,noatime,compress=zstd:1,space_cache=v2,nofail,x-systemd.device-timeout=15s"
+    },
+    "postgresql_18": {
+      "io_method": "io_uring",
+      "io_workers": 4,
+      "io_max_concurrency": 128,
+      "effective_io_concurrency": 200,
+      "maintenance_io_concurrency": 64,
+      "io_combine_limit": "256kB",
+      "io_max_combine_limit": "512kB",
+      "shared_buffers": "6GB",
+      "huge_pages": "off",
+      "effective_cache_size": "18GB",
+      "work_mem": "64MB",
+      "maintenance_work_mem": "2GB",
+      "max_connections": 250,
+      "max_worker_processes": 12,
+      "max_parallel_workers": 4,
+      "max_parallel_workers_per_gather": 3,
+      "max_parallel_maintenance_workers": 2,
+      "wal_compression": "lz4",
+      "wal_buffers": "64MB",
+      "wal_writer_delay": "20ms",
+      "wal_writer_flush_after": "1MB",
+      "min_wal_size": "4GB",
+      "max_wal_size": "16GB",
+      "checkpoint_timeout": "15min",
+      "checkpoint_completion_target": 0.9,
+      "bgwriter_delay": "50ms",
+      "bgwriter_lru_maxpages": 400,
+      "bgwriter_lru_multiplier": 4.0,
+      "random_page_cost": 1.1,
+      "seq_page_cost": 1.0,
+      "default_statistics_target": 200,
+      "jit": "off",
+      "track_io_timing": "on",
+      "systemd_qos": {"CPUWeight": 200, "IOWeight": 500, "Nice": -5, "LimitMEMLOCK": "infinity", "LimitNOFILE": 1048576}
+    },
+    "nfs_ganesha_5_9": {
+      "config": "/etc/ganesha/ganesha-inferbase.conf",
+      "Minor_Versions": "0, 1",
+      "RPC_Ioq_ThrdMax": 16,
+      "RPC_Max_Connections": 256,
+      "MDCACHE_NParts": 17,
+      "MDCACHE_Entries_HWMark": 100000,
+      "systemd_qos": {"CPUWeight": 30, "IOWeight": 25, "Nice": 5, "MemoryHigh": "4G"}
+    },
+    "pigeoncoop": {
+      "database_max_conns": 24,
+      "database_min_conns": 6,
+      "ingest_queue_size": 131072,
+      "ingest_batch_size": 4000,
+      "ingest_flush_interval": "50ms",
+      "systemd_qos": {"GOMEMLIMIT": "512MiB", "CPUWeight": 150, "IOWeight": 200, "MemoryHigh": "512M"}
+    },
+    "eswin_npu_dsp": {
+      "npu_devfreq_governor": "performance",
+      "npu_freq_hz": 1500000000,
+      "dsp0_3_devfreq_governor": "performance",
+      "dsp_freq_hz": 1040000000,
+      "kmod_eic7700_npu_params": {"npu_debug_control": 0, "npu_dump_data_enable": 0, "loop_buf_enable": 0},
+      "kmod_eic7700_dsp_params": {"dsp_log_level": 0},
+      "runtime_best_practices": "ES_NPU_PrepareTask + cached MMZ buffers + ES_NPU_SubmitAsync q=2 per model stream; leave host process unpinned (0-3, Nice=0)",
+      "non_root_udev": "0666 on /dev/npu*, /dev/es-dsp*, /dev/es_mmz*, /dev/es_vb*, /dev/es_sys*, /dev/es_mem*"
+    },
+    "thermal_fan": {
+      "eswin_fan_pwm1_pct": 90,
+      "steady_rpm": 5707,
+      "rationale": "99.3% of max 5,749 RPM; holds 120s pre-heated 28-33W hybrid soak at 62.86 C (2.14 C below 65.0 C passive trip, 0 throttle events)"
+    }
+  },
+  "rejected_experiments": [
+    {
+      "exp": "t01c_rx100",
+      "change": "NIC rx-usecs=100 (BlaiseBox NPU-only value)",
+      "result": "NFS duplex collapsed 81.95 -> 51.69 MiB/s (-36.9%), NFS write p99 212.9 -> 263.2 ms",
+      "decision": "REJECTED; hybrid sweet spot is rx-usecs=64 (t02b_db_rx64 won on PG, NFS, and NPU simultaneously)"
+    },
+    {
+      "exp": "t02a_db_rx32",
+      "change": "NIC rx-usecs=32 (BlackDrive broker-only value)",
+      "result": "PG TPS 344.7 vs 403.9 (+17.2% for rx=64), PG p99 133.9 vs 95.4 ms, NFS 69.5 vs 76.4 MiB/s, NPU 188.4 vs 194.2 ips",
+      "decision": "REJECTED; rx=32 over-fires NIC hardirqs on 4-hart P550 under mixed NPU+broker traffic"
+    },
+    {
+      "exp": "t03c_npu_q4",
+      "change": "ES_NPU_SubmitAsync queue depth q=4 per stream",
+      "result": "NPU batches/s flat (141.01 vs 141.12 at q=2) while doubling RTT p50 (56.8 -> 114.2 ms) and worsening PG p999 (129.2 -> 281.9 ms)",
+      "decision": "REJECTED; keep q=2"
+    },
+    {
+      "exp": "t04b_qos_pin13",
+      "change": "Pin esnpu_srv to CPUs 1-3 Nice=-2 + lower PG VIP QoS (CPUWeight 200->150, Nice -5->-2)",
+      "result": "PG TPS collapsed -50.4% (432.2 -> 214.3 TPS, p99 94.3 -> 446.8 ms) and NPU RTT p99 regressed 102.0 -> 142.3 ms",
+      "decision": "REJECTED; keep PG VIP QoS (200/500/-5) and leave NPU host process unpinned across CPUs 0-3 at Nice=0"
+    },
+    {
+      "exp": "t04c_qos_unpinned",
+      "change": "Lower PG VIP QoS (CPUWeight 150, Nice -2) without NPU pinning",
+      "result": "PG TPS regressed -12.7% (432.2 -> 377.5), NFS -15.5% (75.3 -> 63.6 MiB/s), NPU RTT p99 +31.6% (102.0 -> 134.3 ms)",
+      "decision": "REJECTED; PG VIP QoS is critical for preventing WAL/COPY lock starvation under hybrid load"
+    },
+    {
+      "exp": "t04d_pg_sb4g_p2",
+      "change": "Lower PG shared_buffers 6GB -> 4GB and max_parallel_workers_per_gather 3 -> 2",
+      "result": "PG TPS collapsed -48.0% (432.2 -> 224.7 TPS, p99 94.3 -> 298.9 ms)",
+      "decision": "REJECTED; keep shared_buffers=6GB and max_parallel_workers_per_gather=3"
+    },
+    {
+      "exp": "t04e_coop_25ms",
+      "change": "Smaller PigeonCoop batch_size=2000 and flush_interval=25ms",
+      "result": "Broker commit p50 worsened 2.75x (671.2 -> 1848.6 ms) due to 2x COPY WAL lock contention",
+      "decision": "REJECTED; keep batch_size=4000, flush_interval=50ms, queue_size=131072, max_conns=24, min_conns=6"
+    },
+    {
+      "exp": "t05a_soak_pwm60",
+      "change": "Fan curve pwm1=60% (4,133 RPM)",
+      "result": "Reached 61.81 C in only 90s and still climbing at ~60s slope; insufficient margin below 65.0 C passive trip",
+      "decision": "REJECTED; pwm1=90% (5,707 RPM) stabilized 120s pre-heated soak at 62.86 C with 0 throttling"
+    }
+  ],
+  "rollback_commands": [
+    "sudo rm -f /etc/postgresql/18/main/conf.d/99-z-brakerbox-p550-inferbase.conf /etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-p550-inferbase.conf",
+    "sudo rm -f /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-p550-inferbase.conf /etc/ganesha/ganesha-inferbase.conf",
+    "sudo rm -f /etc/systemd/system/pigeoncoop.service.d/90-brakerbox-p550-inferbase.conf",
+    "sudo systemctl daemon-reload && sudo systemctl restart postgresql@18-main nfs-ganesha pigeoncoop",
+    "echo 50 | sudo tee /sys/class/hwmon/hwmon*/pwm1",
+    "for d in /sys/class/devfreq/*npu* /sys/class/devfreq/*dsp*; do echo simple_ondemand | sudo tee \"$d/governor\"; done",
+    "for i in end0 end1; do sudo ethtool -G \"$i\" rx 512 tx 512; sudo ethtool -C \"$i\" rx-usecs 203 tx-usecs 1000 tx-frames 25; echo 0 | sudo tee \"/sys/class/net/$i/queues/rx-0/rps_cpus\"; done",
+    "sudo sysctl -w net.ipv4.tcp_congestion_control=cubic net.core.rps_sock_flow_entries=0 vm.swappiness=60 vm.dirty_background_bytes=0 vm.dirty_bytes=0 vm.dirty_background_ratio=10 vm.dirty_ratio=20"
+  ]
+}

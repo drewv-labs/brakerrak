@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "phase": "phase-1-deeptune-profile",
+  "gate_status": "PASS",
+  "completed_at_utc": "2027-01-02T04:20:46Z",
+  "run_id": "20270101-blackdrive-sn750-gemini-4-neon-extra",
+  "generator_model": "gemini-4-neon-extra",
+  "hardware_tags": {
+    "board": "milkv/jupiter2",
+    "soc": "spacemit/k3",
+    "boot_media": "ufs-4kn",
+    "drive_subgroup": "sn750",
+    "drive_model": "sn770",
+    "drive_model_exact": "WD_BLACK SN770 1TB (15b7:5017, FW 731100WD, SN 24464X803897)",
+    "pcie_gen_width": "Gen3 x4 (8.0 GT/s)",
+    "hmb_state": "enabled (32 MiB across 8x 4 MiB segments; hmpre=200 MiB, hmmaxd=8)",
+    "fs_type": "4kn-xfs (/mnt/nvme_pgdata) + 4kn-btrfs-zstd1 (/mnt/nfs_vault) on Dual-LVM vg_braker",
+    "broker_mode": "nvme-direct"
+  },
+  "before_after_deltas": {
+    "network_end0_1gbe": {
+      "before_stock": {"cc": "cubic", "qdisc": "pfifo_fast", "rings": "512/512", "rx_usecs": 132, "eee": "on", "rps": "0000", "rmem": "4M", "ping_avg_ms": 0.222, "ping_max_ms": 0.522, "bidir4_agg_mbps": 1868.25, "retrans": 0},
+      "after_tuned": {"cc": "bbr", "qdisc": "mq+fq", "rings": "1024/1024", "rx_usecs": 15, "eee": "off", "rps": "0005", "rmem": "4M", "ping_avg_ms": 0.116, "ping_max_ms": 0.196, "bidir4_agg_mbps": 1862.28, "retrans": 0, "rx_drops": 0},
+      "delta": "-47.7% avg RTT, -62.5% max RTT, -40.0% jitter, 0 drops, Cluster-1 (CPUs 4-7) & CPU3 (UFS) 100% isolated"
+    },
+    "nvme_sn770_storage": {
+      "apst_idle_wake_4k_us": {"before_apst1_ps4": 829.2, "after_apst0_ps0": 196.8, "delta": "-76.3% (4.21x faster)"},
+      "rq_affinity_4k_rr4": {"before_rqa1_iops": 167531, "after_rqa2_iops": 332142, "before_p99_us": 1019.9, "after_p99_us": 518.1, "delta": "+98.3% IOPS, -49.2% p99"},
+      "burst_vs_post_slc_1m_write_mibs": {"burst_1m_16x2": 3117.1, "slc_340gib_avg": 2746.8, "post_slc_sustained_tlc": 666.8, "post_slc_p99_ms": 96.99, "post_slc_p999_ms": 233.83, "delta": "-75.7% post-SLC TLC folding cliff at ~340 GiB"},
+      "wal_8k_fdatasync8_mibs": {"burst_slc": 133.8, "post_slc_tlc": 78.7, "delta": "-41.2% post-SLC"},
+      "nvme_peak_temp_c": 37,
+      "nvme_ctrl_s1_peak_c": 48,
+      "thermal_throttles_t1_t2": "0 / 0"
+    },
+    "ufs_4kn_sda3": {
+      "before_none_ra512": {"seq_mibs": 702.3, "mix4k_r_iops": 4933, "mix4k_w_iops": 2112, "mix4k_r_p99_us": 4293},
+      "after_mq_deadline_ra1024": {"seq_mibs": 811.4, "mix4k_r_iops": 8802, "mix4k_w_iops": 3749, "mix4k_r_p99_us": 2802},
+      "delta": "+15.5% seq read, +78.4% mixed 4K R IOPS, +77.5% mixed 4K W IOPS, -34.7% read p99"
+    },
+    "postgresql_18_7": {
+      "pg_test_timing_ns": 62.89,
+      "wal_compression_s100_c16": {"zstd_tps": 4308.01, "lz4_tps": 4874.12, "off_tps": 4930.12, "lz4_wal_mib": 246.56, "off_wal_mib": 932.27, "delta": "+13.1% TPS vs zstd, 3.78x WAL reduction vs off"},
+      "shared_buffers_hugepages_s1000": {"8gb_hp_off_ro_tps": 14730.40, "10gb_hp_on_ro_tps": 28280.36, "10gb_hp_on_rw_tps": 4368.42, "delta": "+92.0% RO TPS via 10GB + 5420x2MB Sv39 HugePages"},
+      "scaling_peaks": {"s100_c32_rw_tps": 6092.34, "s100_c32_ro_tps": 52129.93, "s1000_c32_rw_tps": 5448.15, "s1000_c32_ro_tps": 38605.03},
+      "sustained_180s_multicheckpoint_s1000_c16": {"tps": 4809.77, "txns": 864873, "failed": 0, "checkpoints": 3, "sync_time_ms": 50, "pyarrow_p50_ms": 3.226, "pyarrow_p95_ms": 4.370, "pyarrow_p99_ms": 4.986, "pyarrow_p999_ms": 6.019},
+      "torture_50m_seed_s": 215,
+      "io_combine_limit_winner": "512kB (Seq 10708.30 ms / 985.9 MiB/s; Bitmap 9744.32 ms / 794.9 MiB/s)",
+      "cold_showdown_n3_p50_ms": {
+        "bitmap_sync_eic0": 24629.09,
+        "bitmap_worker_eic32": 9444.13,
+        "bitmap_iouring_eic32": 10334.34,
+        "bitmap_iouring_odirect_eic32": 15051.96,
+        "seq_sync_eic0": 10105.21,
+        "seq_worker_eic16": 10244.46,
+        "seq_iouring_odirect_eic16": 10673.44,
+        "seq_iouring_eic32": 10900.93
+      }
+    },
+    "nfs_ganesha_6_5": {
+      "nfsv42_read_plus": "PASS (0 EIO on Ganesha 6.5-8; Minor_Versions = 0, 1, 2)",
+      "before_stock_rvdk": {"w1m_mibs": 111.6, "w1m_p99_ms": 92.80, "r1m_mibs": 111.5, "r1m_p99_ms": 125.30, "rr4k_iops": 16984, "sw4k_iops": 1243, "stat_s": 1807.4},
+      "after_tuned_thr128_zstd1": {"w1m_mibs": 112.0, "w1m_p99_ms": 84.41, "r1m_mibs": 112.1, "r1m_p99_ms": 73.92, "rr4k_iops": 23167, "sw4k_iops": 1617, "stat_s": 3380.7, "config_warnings": 0, "memory_high_events": 0},
+      "delta": "-41.0% 1M R p99, +36.4% 4K RR IOPS, +30.1% 4K sync W IOPS, +87.1% stat/s, 0 warnings, :111 closed"
+    },
+    "pigeoncoop_eb7e1d0_rva23u64": {
+      "before_stock": {"zero_drop_ceiling_evs": 16000, "p99_at_16k_ms": 229.65, "peak_commit_evs": 16821.8},
+      "after_tuned_b4000": {"zero_drop_ceiling_evs": 24000, "p99_at_16k_ms": 36.56, "peak_commit_evs": 28248.6, "sustained_120s_20k_delivery_pct": 100.00, "sustained_120s_rows": 2400013, "sustained_120s_peak_rss_mib": 45.4},
+      "delta": "+50.0% zero-drop ceiling, +67.9% peak commit, -84.1% e2e p99 at 16k ev/s"
+    },
+    "triple_play_contention": {
+      "duplex_60s": {"pg_tps": 777.27, "pg_p99_ms": 29.11, "nfs_read_mibs": 108.7, "nfs_write_mibs": 92.3, "coop_delivery_pct": 100.00, "coop_rows": 480000, "nic_rx_tx_drops": 0, "ganesha_mem_high": 0, "soc_max_c": 34.0, "nvme_max_c": 27, "throttles": 0},
+      "egress_45s": {"pg_tps": 1142.70, "pg_p99_ms": 21.02, "nfs_read_mibs": 110.5, "coop_delivery_pct": 100.00, "coop_rows": 360000, "nic_rx_tx_drops": 0, "ganesha_mem_high": 0, "soc_max_c": 34.0, "nvme_max_c": 27, "throttles": 0}
+    }
+  },
+  "candidate_config": {
+    "sysctl": {"vm.nr_hugepages": 5420, "vm.dirty_background_bytes": 67108864, "vm.dirty_bytes": 268435456, "vm.swappiness": 1, "vm.vfs_cache_pressure": 50, "vm.min_free_kbytes": 131072, "net.ipv4.tcp_congestion_control": "bbr", "net.core.default_qdisc": "fq", "net.core.rmem_max": 4194304, "net.core.wmem_max": 4194304, "net.core.rps_sock_flow_entries": 32768},
+    "network_end0": {"channels": "2x2 (fixed)", "rings": "1024/1024", "rx_usecs": 16, "eee": "off", "gro": "on", "qdisc": "mq + fq on 1:1,1:2", "irq_cpu": 1, "rps_cpus": "0005", "rps_flow_cnt": 16384},
+    "storage": {"nvme0n1": "none, rq_affinity=2, add_random=0, read_ahead_kb=512 (LAST), APST=0, PS=0", "sda_ufs": "mq-deadline, rq_affinity=2, add_random=0, read_ahead_kb=1024 (LAST), power/control=on, noatime,nodiratime,commit=60", "btrfs_nfs_vault": "compress=zstd:1,noatime"},
+    "postgresql_18": {"shared_buffers": "10GB (4GB on 16GB SKU)", "huge_pages": "on", "effective_cache_size": "22GB", "work_mem": "64MB", "maintenance_work_mem": "2GB", "io_method": "io_uring", "io_workers": 6, "io_max_concurrency": 128, "effective_io_concurrency": 200, "io_combine_limit": "512kB", "io_max_combine_limit": "512kB", "wal_compression": "lz4", "max_connections": 250, "max_worker_processes": 12, "max_parallel_workers": 8, "max_parallel_workers_per_gather": 4, "track_io_timing": "on", "jit": "off"},
+    "nfs_ganesha_6_5": {"execstart_override": "/usr/bin/ganesha.nfsd -C -L /var/log/ganesha/ganesha.log -f /etc/ganesha/ganesha-blackdrive.conf -N NIV_EVENT", "RPC_Ioq_ThrdMax": 128, "Minor_Versions": "0, 1, 2", "NParts": 17, "Entries_HWMark": 65536, "MaxRead_Write_Pref": 1048576, "MemoryHigh": "4G", "masked_units": ["rpcbind.socket", "rpcbind.service", "nfs-ganesha-lock.service"]},
+    "pigeoncoop": {"batch_size": 4000, "flush_interval": "50ms", "queue_size": 131072, "max_conns": 32, "min_conns": 6, "GOMEMLIMIT": "512MiB", "MemoryHigh": "512M", "pigeoneer_service": "disabled"}
+  },
+  "rejected_experiments": [
+    {"experiment": "16 MiB TCP buffers (N3/N5)", "reason": "Exceeded 4 MiB Cluster-0 L2 cache; collapsed 4-stream BIDIR ingress from 937.6 to 598.4 Mbps with 751 TX retransmits."},
+    {"experiment": "RPS=0000 on end0 (N4)", "reason": "Ping RTT exploded 9.3x (0.116 -> 1.076 ms) and 1-stream ingress collapsed to 307.4 Mbps."},
+    {"experiment": "rx-usecs=32 on end0 (N2c)", "reason": "Ping RTT spiked 3.6x (0.116 -> 0.420 ms) and BIDIR ingress fell to 619.5 Mbps."},
+    {"experiment": "RPS=000d including CPU3/ufshcd (N2d)", "reason": "Ping max spiked 6.5x (0.196 -> 1.275 ms) due to UFS IRQ collision on CPU3."},
+    {"experiment": "NVMe rq_affinity=1", "reason": "Halved 4-job 4K random read (167.5k vs 332.1k IOPS) and doubled p99 (1,020 vs 518 us) vs rq_affinity=2 on K3's dual-cluster 8-queue MSI-X."},
+    {"experiment": "UFS scheduler=none + ra=512", "reason": "Lost -44% mixed 4K IOPS (4,933/2,112 vs 8,802/3,749 IOPS) and -13.5% seq read (702 vs 811 MiB/s) vs mq-deadline + ra=1024."},
+    {"experiment": "PostgreSQL wal_compression=zstd", "reason": "Regressed post-checkpoint OLTP TPS -11.6% vs lz4 (4,308 vs 4,874 TPS)."},
+    {"experiment": "PostgreSQL huge_pages=off (4K pages)", "reason": "Collapsed Scale 1000 RO TPS -46.0% (14,730 vs 27,265 TPS at 8GB, 28,280 at 10GB)."},
+    {"experiment": "NFS-Ganesha 6.5 CONFFILE= drop-in & thr=16/32", "reason": "Ubuntu 26.04 /etc/default/nfs-ganesha OPTIONS= ignored CONFFILE=; once fixed via ExecStart=, thr=16/32 starved 1M QD8 writes (48-49.5 MiB/s vs 112.0 MiB/s at thr=128)."},
+    {"experiment": "PigeonCoop batch_size=2000 & batch_size=8000", "reason": "batch=2000 raised 24k p99 to 2,105 ms and capped peak at 25.9k ev/s; batch=8000 degraded 16k p99 2.37x (86.8 vs 36.6 ms) with 2x RSS vs batch=4000."}
+  ],
+  "rollback_commands": [
+    "sudo rm -f /etc/postgresql/18/main/conf.d/99-z-bench-test.conf /etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-jupiter2-blackdrive.conf",
+    "sudo rm -f /etc/ganesha/ganesha-blackdrive.conf /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-jupiter2-blackdrive.conf",
+    "sudo systemctl unmask rpcbind.socket rpcbind.service nfs-ganesha-lock.service",
+    "sudo rm -f /etc/systemd/system/pigeoncoop.service.d/90-brakerbox-jupiter2-blackdrive.conf",
+    "sudo systemctl daemon-reload && sudo systemctl restart postgresql@18-main nfs-ganesha pigeoncoop",
+    "sudo brakerrak --role brakerbox --tune data --no-apt-update"
+  ]
+}

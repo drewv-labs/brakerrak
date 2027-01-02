@@ -1,0 +1,167 @@
+{
+  "schema_version": 1,
+  "phase": "phase-1-deeptune-profile",
+  "gate_status": "PASS",
+  "run_id": "20270101-blackdrive-sn7100-gemini-4-neon-extra",
+  "completed_at_utc": "2027-01-02T05:27:00Z",
+  "generator_model": "gemini-4-neon-extra",
+  "provenance_tags": {
+    "role": "brakerbox",
+    "edition": "blackdrive",
+    "board": "starfive/vf2",
+    "soc": "starfive/jh7110",
+    "boot_media": "sd",
+    "broker_mode": "nvme-direct",
+    "drive_subgroup": "sn7100",
+    "drive_model": "WD_BLACK SN7100 1TB (15b7:5045, FW 7615M0WD)",
+    "pcie_gen_width": "Gen2 x1 (5.0 GT/s x1, MaxPayload 128B, MRRS 512B)",
+    "hmb_state": "enabled (32 MiB active / 8 descriptors; drive hmpre=64 MiB)",
+    "fs_type": "4kn ext4 (/mnt/nvme_pgdata; CONFIG_XFS_FS not set in 6.12.5-starfive) + 4kn btrfs compress=zstd:1 (/mnt/nfs_vault)",
+    "wal_ledger_placement": "single-NVMe Dual-LVM vg_braker/lv_pgdata (791.78 GiB ext4) + lv_nfsvault (111.78 GiB btrfs) + 27.95 GiB free VG reserve",
+    "carrierpigeons_commit": "eb7e1d0",
+    "go_runtime": "go1.27.5 CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 GORISCV64=rva20u64"
+  },
+  "pass_fail_criteria": {
+    "quiescent_baseline_captured": true,
+    "burst_and_sustained_regimes_measured": true,
+    "sustained_slc_preconditioned_sweep_zero_throttle": true,
+    "sustained_5m_multicheckpoint_zero_drop_zero_seq_gap": true,
+    "three_way_plic_irq_isolation_verified": true,
+    "ganesha_v15_zero_config_warnings_zero_cgroup_stalls": true,
+    "rollback_commands_documented": true
+  },
+  "before_after_deltas": {
+    "storage_burst_sn7100_4kn_ext4": {
+      "4k_randread_psync_iops": 38894.1,
+      "4k_randread_iouring_iops": 94988.0,
+      "4k_randread_iouring_mib_s": 371.09,
+      "8k_randread_iouring_mib_s": 371.67,
+      "8k_randwrite_iouring_mib_s": 353.44,
+      "8k_mix7030_duplex_mib_s": 431.36,
+      "128k_seqread_1j_qd8_mib_s": 373.44,
+      "buffered_seqread_ra128_vs_ra256_mib_s": [253.21, 265.56, "+4.9%"]
+    },
+    "storage_sustained_preconditioned": {
+      "slc_sweep_160gib_avg_mib_s": 346.94,
+      "slc_sweep_min_max_mib_s": [345.58, 348.27],
+      "slc_sweep_p99_p999_ms": [8.716, 10.682],
+      "hmb_512x_16gib_8k_rw_fsync16_180s_mib_s": 332.10,
+      "hmb_512x_16gib_8k_rw_fsync16_iops": 42509.0,
+      "hmb_512x_write_p99_p999_ms": [2.277, 2.867],
+      "hmb_512x_fsync_p99_p999_ms": [6.914, 8.225],
+      "total_written_gib": 218.38,
+      "nvme_comp_c_pre_post": [24, 24],
+      "nvme_sensor1_c_pre_post": [31, 33],
+      "thermal_throttle_transitions": 0,
+      "media_errors": 0,
+      "plda_msi_timeouts": 0
+    },
+    "network_eth0_1gbe_hero_to_vf2": {
+      "ping_avg_ms": {"stock": 0.351, "tuned": 0.179, "delta": "-49.0%"},
+      "ping_mdev_ms": {"stock": 0.068, "tuned": 0.037, "delta": "-45.6%"},
+      "gmac_rx_overflow_delta": {"stock": 464, "tuned": 310, "delta": "-33.2%"},
+      "bidir4_out_retx": {"stock": 358, "tuned": 228, "delta": "-36.3%"},
+      "s1_in_out_mbps": {"stock": [941.26, 941.10], "tuned": [941.36, 941.24]},
+      "eth0_irq_distribution": {"stock": [137376, 0, 0, 0], "tuned": [0, 0, 0, 308847]}
+    },
+    "postgresql_18_7_oltp": {
+      "wal_compression_post_ckpt_s300_c16_tps": {"zstd": 1233.87, "lz4": 1626.49, "off": 1659.51, "lz4_vs_zstd": "+31.8%"},
+      "sustained_180s_s300_c16_tps": {"stock": 1430.71, "tuned": 1714.47, "delta": "+19.8%"},
+      "sustained_180s_s300_p50_ms": {"stock": 9.786, "tuned": 8.021, "delta": "-18.0%"},
+      "sustained_180s_s300_p95_ms": {"stock": 17.615, "tuned": 14.316, "delta": "-18.7%"},
+      "sustained_180s_s300_p99_ms": {"stock": 23.663, "tuned": 20.414, "delta": "-13.7%"},
+      "s100_c1_rw_tps": {"stock": 219.23, "tuned": 282.32, "delta": "+28.8%"},
+      "s100_c1_ro_tps": {"stock": 1412.97, "tuned": 1956.34, "delta": "+38.5%"},
+      "s100_c8_rw_tps": {"stock": 1616.21, "tuned": 1792.91, "delta": "+10.9%"},
+      "s100_c16_rw_tps": {"stock": 1986.12, "tuned": 2049.00, "delta": "+3.2%"}
+    },
+    "postgresql_18_7_50m_cold_showdown": {
+      "seed_50m_logged_seconds": 992,
+      "io_combine_limit_bitmap_ms": {"128kB": 48698.71, "256kB": 43891.77, "512kB": 43646.45},
+      "bitmap_p50_ms": {
+        "sync_eic0": 84060.35,
+        "worker3_eic16": 303976.33,
+        "sync_eic16": 47202.75,
+        "io_uring_buf_eic16": 45832.86,
+        "io_uring_odirect_eic16": 35757.79,
+        "io_uring_odirect_eic32": 39267.22,
+        "io_uring_odirect_eic64": 44857.77
+      },
+      "seq_scan_p50_ms": {
+        "sync_eic0": 48793.18,
+        "worker3_eic16": 49016.59,
+        "io_uring_buf_eic16": 52988.79,
+        "io_uring_odirect_eic16": 44716.28
+      },
+      "worker_plda_msi_timeouts": 139,
+      "odirect_plda_msi_timeouts": 0
+    },
+    "pigeoncoop_eb7e1d0_broker": {
+      "heartbeat_500eps_p50_ms": {"stock": 49.357, "tuned_p2": 24.841, "delta": "-49.7%"},
+      "heartbeat_500eps_p99_ms": {"stock": 100.075, "tuned_p2": 50.037, "delta": "-50.0%"},
+      "heartbeat_500eps_p999_ms": {"stock": 101.366, "tuned_p2": 76.048, "delta": "-25.0%"},
+      "burst_wave_2k8k_delivery_pct": {"stock": 70.226, "p1_b2000": 92.139, "tuned_p2_b4000": 94.152},
+      "burst_wave_2k8k_p99_ms": {"stock": 5431.84, "p1_b2000": 4200.49, "tuned_p2_b4000": 2946.56, "delta_vs_stock": "-45.8%"},
+      "ramp_10k_peak_commit_rows_s": {"stock": 4742.0, "p1_b2000": 6990.4, "tuned_p2_b4000": 8003.0, "delta_vs_stock": "+68.8%"},
+      "sustained_5m_4k_multicheckpoint": {
+        "published": 1202000,
+        "committed": 1202000,
+        "delivery_pct": 100.0,
+        "dropped": 0,
+        "seq_gaps": 0,
+        "p50_ms": 241.433,
+        "p95_ms": 824.045,
+        "p99_ms": 1191.867,
+        "p999_ms": 1452.103,
+        "cgroup_peak_mib": 34.83,
+        "checkpoints_completed": 2,
+        "buffers_written": 112139
+      }
+    },
+    "nfs_ganesha_v15_13": {
+      "config_warnings": {"stock": 2, "tuned": 0},
+      "btrfs_local_comp50_mib_s": {"zstd3": 213.33, "zstd1": 221.74, "delta": "+3.9%"},
+      "nfs_1m_comp50_write_mib_s": {"stock": 42.83, "tuned": 59.39, "delta": "+38.7%"},
+      "nfs_1m_comp50_write_p99_ms": {"stock": 658.51, "tuned": 467.66, "delta": "-29.0%"},
+      "nfs_1m_comp50_write_p999_ms": {"stock": 2466.25, "tuned": 1199.57, "delta": "-51.4%"},
+      "ganesha_cgroup_high_stalls": 0
+    },
+    "triple_play_60s_contention": {
+      "pg_s300_tps": {"stock": 137.95, "tuned": 210.28, "delta": "+52.4%"},
+      "pg_s300_avg_ms": {"stock": 115.987, "tuned": 76.088, "delta": "-34.4%"},
+      "nfs_duplex_mib_s": {"stock": 84.32, "tuned": 128.24, "delta": "+52.1%"},
+      "coop_delivery_pct": {"stock": 28.45, "tuned": 97.89, "delta": "+69.44 pt"},
+      "load1m_max": {"stock": 61.14, "tuned": 44.73, "delta": "-26.8%"},
+      "irq_isolation_verified": {"nvme": [31583, 0, 0, 0], "sd": [0, 0, 4927, 0], "eth0": [0, 0, 0, 166824]},
+      "nvme_temp_c": "23C composite / 31C controller flat",
+      "sfctemp_max_c": 38.93
+    }
+  },
+  "rejected_experiments": [
+    {"knob": "PCIe MRRS=4096B on SN7100", "reason": "Regressed 4K psync -1.9% (38.9k -> 38.1k IOPS) and 8K randread -1.0% with zero sequential gain; keep stock 512B."},
+    {"knob": "NVMe rq_affinity=2", "reason": "Regressed 8K randread -5.4% (371.7 -> 351.7 MiB/s) due to cross-core IPIs on JH7110 unified 2 MiB L2; keep rq_affinity=1."},
+    {"knob": "eth0 RPS=6", "reason": "Inflated ping RTT +7.3% (0.179 -> 0.192 ms), 1-stream retx +7.5%, and IRQ count +44.9%; keep RPS=0 / XPS=0."},
+    {"knob": "eth0 coalescing 31/128/8", "reason": "Improved single-client ping/RO but increased eth0 IRQs +49.0%, GMAC RX overflows +31.9%, and bidir out retx +43.0%; keep 50/250/16 for broker headroom."},
+    {"knob": "PG18 io_method=worker", "reason": "Triggered 139 PLDA PCIe1 lost-MSI timeouts across 2 Bitmap passes (304.0s P50, 0.28x vs sync); io_method=io_uring mandatory on JH7110."},
+    {"knob": "PG18 effective_io_concurrency=32/64", "reason": "Monotonically degraded O_DIRECT Bitmap Scan (35.8s -> 39.3s -> 44.9s) due to 32 MiB active HMB thrashing; keep eic=16."},
+    {"knob": "PG18 wal_compression=zstd", "reason": "Burned In-Order U74 CPU cycles post-checkpoint (1,233.9 TPS vs 1,626.5 TPS with lz4); switched to wal_compression=lz4 (+31.8%)."},
+    {"knob": "PigeonCoop GOGC=200", "reason": "Doubled peak cgroup memory (142 MiB vs 66 MiB) and regressed 10k/12k commit throughput + p99 tail latency (7.0-8.5s); keep GOGC=100 + GOMEMLIMIT=256MiB."},
+    {"knob": "PigeonCoop batch=2000 / queue=65536", "reason": "Underperformed batch=4000 / queue=131072 by -14.5% peak commit and +33% backpressure p99; promoted P2 (batch=4000, flush=50ms, queue=131072)."}
+  ],
+  "pinned_candidate_config": {
+    "sysctl": "/etc/sysctl.d/96-brakerbox-vf2-blackdrive.conf (dirty_bg=32M, dirty=128M, nr_hugepages=1155, 2MiB CUBIC TCP)",
+    "postgresql": "/etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-blackdrive.conf (io_method=io_uring, eic=16, io_combine_limit=256kB, io_max_combine_limit=512kB, wal_compression=lz4, huge_pages=on)",
+    "storage_udev": "/etc/udev/rules.d/61-brakerbox-vf2-blackdrive-storage.rules (nvme: none/rqa=1/io_timeout=3000/add_random=0/ra=256; mmcblk: none/rqa=2/add_random=0/ra=512)",
+    "ganesha": "/etc/ganesha/ganesha-blackdrive.conf (V15.13 warning-free, RPC_Ioq_ThrdMax=256, MDCACHE NParts=17/65536, MemoryHigh=2560M, Btrfs compress=zstd:1)",
+    "pigeoncoop": "batch_size=4000, flush_interval=50ms, queue_size=131072, max_conns=24, min_conns=4, GOMEMLIMIT=256MiB, GOGC=100, MemoryHigh=384M",
+    "boot_tune_unit": "brakerbox-vf2-blackdrive-tune.service (1.5GHz performance, APST=0/PS=0, 3-way PLIC IRQ, eth0 1024/1024 50/250/16 RPS=0)"
+  },
+  "rollback_notes": [
+    "Remove /etc/sysctl.d/96-brakerbox-vf2-blackdrive.conf and run 'sudo sysctl --system'",
+    "Remove /etc/postgresql/18/main/conf.d/99-z-brakerbox-vf2-blackdrive.conf and /etc/systemd/system/postgresql@18-main.service.d/95-brakerbox-vf2-blackdrive.conf; restart postgresql@18-main",
+    "Remove /etc/udev/rules.d/61-brakerbox-vf2-blackdrive-storage.rules and trigger udevadm",
+    "Remove /etc/ganesha/ganesha-blackdrive.conf and /etc/systemd/system/nfs-ganesha.service.d/95-brakerbox-vf2-blackdrive.conf; remount /mnt/nfs_vault compress=zstd:3; restart nfs-ganesha",
+    "Remove /etc/systemd/system/pigeoncoop.service.d/90-brakerbox-vf2-blackdrive.conf and restart pigeoncoop",
+    "Disable/remove brakerbox-vf2-blackdrive-tune.service and /usr/local/sbin/brakerbox-vf2-blackdrive-tune.sh; restore eth0 stock 512/512 rings and 206/5000/25 coalescing"
+  ]
+}

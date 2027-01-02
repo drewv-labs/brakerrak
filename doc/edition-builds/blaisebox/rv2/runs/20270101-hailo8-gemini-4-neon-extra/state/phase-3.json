@@ -1,0 +1,61 @@
+{
+  "schema_version": 1,
+  "phase": "phase-3-docs-tuner-script-golden-image-provenance",
+  "status": "PASS",
+  "run_id": "20270101-hailo8-gemini-4-neon-extra",
+  "edition": "BlaiseBox-RV2:Hailo8L",
+  "completed_at_utc": "2027-01-02T03:56:00Z",
+  "generator_model": "gemini-4-neon-extra",
+  "prompt_correction_note": "Prompt initially named BlaiseBox-RV2:Hailo8; fail-fast hardware identification confirmed HM21LB1C2LAE (HAILO8L) and operator confirmed pivoting the build to BlaiseBox-RV2:Hailo8L.",
+  "deliverables": {
+    "build_spec": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/build.md",
+    "tuning_process": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/tuning-process.md",
+    "tuner_script": "/Users/drew/lab/brakerrak/src/deeptune/blaisebox-rv2-hailo8l.sh",
+    "flash_media_manifest": "/Users/drew/lab/brakerrak/src/images/blaisebox/rv2-hailo8l/media.json",
+    "flash_wiring": [
+      "/Users/drew/lab/brakerrak/src/scripts/flash.sh",
+      "/Users/drew/lab/brakerrak/src/tools/build-image.sh"
+    ],
+    "regression_tests": "/Users/drew/lab/brakerrak/tests/test_blaisebox_rv2_hailo8l.py",
+    "golden_image_zst": "/Users/drew/lab/releases/brakerrak/drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst",
+    "golden_image_sha256": "/Users/drew/lab/releases/brakerrak/drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst.sha256",
+    "provenance_release": "/Users/drew/lab/releases/brakerrak/drewvlabs-blaisebox-rv2-hailo8l-provenance.json",
+    "provenance_run": "/Users/drew/lab/brakerrak/doc/edition-builds/blaisebox/rv2/runs/20270101-hailo8-gemini-4-neon-extra/provenance.json"
+  },
+  "golden_image": {
+    "filename": "drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst",
+    "sha256": "0441d4d446d59a22fe23ef0472c46c158d200983bf2c8bc6bebdd9fa5706c343",
+    "compressed_bytes": 237951294,
+    "raw_mib": 1952,
+    "sysprepped_rootfs_mib": 877,
+    "files_in_image": 15398,
+    "compression_ratio_pct": 11.63,
+    "zstd_level": 19,
+    "hygiene_audit": "PASS (BRAKERRAK:AUDIT:OK)",
+    "shasum_check": "OK"
+  },
+  "gate_3_validation": {
+    "script_bash_n_syntax": "PASS",
+    "script_rollback_dry_run": "PASS",
+    "pytest_edition_flash_and_rv2_hailo8l": "182 passed in 20.91s (tests/test_blaisebox_rv2_hailo8l.py, tests/test_image_flash.py, tests/test_edition_deeptune.py)",
+    "pytest_shell_safety_and_rv2_hailo8l": "113 passed in 23.78s (tests/test_blaisebox_rv2_hailo8l.py, tests/test_shell_safety.py)",
+    "repo_hygiene_check": "PASS (0 forbidden lab aliases or RFC1918 literals across script, media.json, tests, build.md, tuning-process.md)",
+    "doc_script_parameter_alignment": "PASS (12/12 invariants verified across blaisebox-rv2-hailo8l.sh, build.md, tuning-process.md)",
+    "live_node_validation": {
+      "tuner_verify": "PASSED",
+      "hailort_identify": "Device Architecture: HAILO8L, Part Number: HM21LB1C2LAE, Firmware Version: 4.24.0 (release,app,extended context switch buffer)",
+      "pigeoneer_service": "active",
+      "tune_service": "active",
+      "systemd_failed_units": 0
+    },
+    "checksum_manifest_integrity": "PASS (release and run provenance.json byte-identical; all artifact SHA-256 digests verified)"
+  },
+  "pass_criteria": {
+    "script_syntax_and_dry_run_verified": true,
+    "hailort_and_service_validation_passed": true,
+    "checksum_manifest_integrity_verified": true,
+    "doc_and_script_parameters_aligned": true,
+    "repo_hygiene_clean": true
+  },
+  "rollback_notes": "To revert an applied node to stock Debian/RVDK defaults, run 'sudo bash /usr/local/share/brakerrak/engine/src/deeptune/blaisebox-rv2-hailo8l.sh rollback' (preview first with 'rollback --dry-run'). To revert to a clean Golden Image baseline, re-flash drewvlabs-blaisebox-rv2-hailo8l-debian-13-riscv64.img.zst via 'src/scripts/flash.sh rv2-hailo8l /dev/<target>'."
+}

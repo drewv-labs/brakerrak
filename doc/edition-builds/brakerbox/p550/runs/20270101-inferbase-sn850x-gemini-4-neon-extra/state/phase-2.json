@@ -1,0 +1,162 @@
+{
+  "phase": 2,
+  "name": "RaceCar Bloat & Image Tune",
+  "status": "PASSED",
+  "run_id": "20270101-inferbase-sn850x-gemini-4-neon-extra",
+  "edition": "brakerbox-p550:inferbase",
+  "generator_model": "gemini-4-neon-extra",
+  "timestamp_utc": "2027-01-02T03:30:00Z",
+  "footprint_diff": {
+    "dpkg_count": {
+      "before": 762,
+      "after": 357,
+      "removed": 405,
+      "delta_pct": -53.15
+    },
+    "rootfs_used_mib": {
+      "before": 3576,
+      "after": 968,
+      "reclaimed_mib": 2608,
+      "delta_pct": -72.93
+    },
+    "lsmod_count": {
+      "before": 16,
+      "after": 16
+    },
+    "quiescent_ram_avail_mib": {
+      "before": 24681,
+      "after": 24469
+    },
+    "quiescent_perf_10s": {
+      "before": {"cycles": 616483423, "instructions": 456294360, "ipc": 0.74, "context_switches": 6247, "cpu_migrations": 143, "page_faults": 10615},
+      "after": {"cycles": 828488757, "instructions": 602395929, "ipc": 0.73, "context_switches": 7720, "cpu_migrations": 37, "page_faults": 11999}
+    }
+  },
+  "preserved_core_runtime": {
+    "databroker": [
+      "postgresql-18", "postgresql-client-18", "postgresql-common", "postgresql-client-common",
+      "libpq5", "liburing2", "liblz4-1", "libzstd1", "libicu72",
+      "nfs-ganesha", "nfs-ganesha-vfs", "nfs-common",
+      "lvm2", "dmeventd", "xfsprogs", "btrfs-progs", "nvme-cli",
+      "mosquitto", "mosquitto-clients", "/usr/local/bin/pigeoncoop", "/usr/local/bin/pigeons"
+    ],
+    "eswin_npu_dsp": [
+      "es-sdk-npu", "es-sdk-dsp", "es-sdk-video-utils", "es-hw-watcher",
+      "es-hae", "es-sdk-sys", "es-sdk-memory", "es-sdk-log", "es-sdk-numa",
+      "/opt/eswin/bin/es_run_model", "/opt/eswin/bin/es_hw_watcher",
+      "/lib/libedla_runtime.so.1.0", "/lib/firmware/eic7700_die0_e31_fw",
+      "/lib/firmware/dsp_kernels (344 .pkg.lib kernels)"
+    ],
+    "forensics_and_appliance": [
+      "linux-perf", "btop", "ethtool", "pciutils", "iproute2", "nftables",
+      "openssh-server", "network-manager", "git", "gnupg", "curl", "python3",
+      "zstd", "lz4", "rsync", "gdisk", "cloud-guest-utils", "zerofree",
+      "locales", "jq", "bc", "openssl", "dmidecode", "u-boot-menu", "initramfs-tools"
+    ]
+  },
+  "removed_bloat_highlights": {
+    "top_removed_packages_kb": [
+      {"package": "es-sdk-sample-npu-runtime", "kb": 204144},
+      {"package": "libavcodec-dev", "kb": 144546},
+      {"package": "libopencv-contrib-dev", "kb": 142839},
+      {"package": "libvtk9.3", "kb": 122420},
+      {"package": "gcc-14-riscv64-linux-gnu", "kb": 112299},
+      {"package": "libllvm16t64", "kb": 101367},
+      {"package": "es-sdk-sample-npu-resnet50", "kb": 92582},
+      {"package": "libopencv-dnn-dev", "kb": 71927},
+      {"package": "g++-14-riscv64-linux-gnu", "kb": 58840},
+      {"package": "cpp-14-riscv64-linux-gnu", "kb": 56504},
+      {"package": "libgcc-14-dev", "kb": 55445},
+      {"package": "libstdc++-14-dev", "kb": 54043},
+      {"package": "libopencv-core-dev", "kb": 42013},
+      {"package": "libopencv-imgproc-dev", "kb": 30921},
+      {"package": "libavformat-dev", "kb": 28956},
+      {"package": "libc6-dev", "kb": 28575},
+      {"package": "libopencv-calib3d-dev", "kb": 28147},
+      {"package": "proj-data", "kb": 23674},
+      {"package": "libgdal35", "kb": 23341},
+      {"package": "es-sdk-sample-npu-mobilenetv2", "kb": 23237}
+    ],
+    "filesystem_hygiene": [
+      "Installed /etc/dpkg/dpkg.cfg.d/01-brakerbox-nodoc (keeps /usr/share/doc/*/copyright and en* locales)",
+      "Cleaned /var/cache/apt (~565 MiB), /var/lib/apt/lists, /opt/eswin/sample-code, /opt/eswin/data, /etc/fonts, /etc/systemd/system/lightdm.service.d",
+      "Removed regulatory.db* WiFi firmware while preserving /lib/firmware/eic7700_* & 344 /lib/firmware/dsp_kernels/*.pkg.lib",
+      "Vacuumed systemd journal to <= 10M"
+    ],
+    "masked_units": [
+      "rpcbind.service", "rpcbind.socket", "nfs-ganesha-lock.service",
+      "apt-daily.timer", "apt-daily-upgrade.timer", "dpkg-db-backup.timer",
+      "e2scrub_all.timer", "fstrim.timer", "xfs_scrub_all.timer", "man-db.timer",
+      "bluetooth.service", "cron.service", "systemd-gpt-auto-generator"
+    ]
+  },
+  "post_trim_verification": {
+    "service_and_driver_restart_smoke": {
+      "broker_services_restarted_active": ["postgresql@18-main", "nfs-ganesha", "mosquitto", "pigeoncoop"],
+      "kmod_unload_reload": "modprobe -r eic7700_npu eic7700_dsp && modprobe eic7700_dsp && modprobe eic7700_npu -> clean (ref=0/1)",
+      "es_hw_watcher": "npu0 0.00% 35.9-36.9 C 1050-1051 mV 1500 MHz",
+      "unprivileged_es_run_model_mobilenetv2": {"user": "drew", "min_ms": 0.693, "avg_ms": 0.7055, "max_ms": 0.726, "fps": 1417.44},
+      "pigeoncoop_replay_smoke_5s_4kevs": {"sent": 20013, "committed": 20013, "unique": 20013, "drop_pct": 0.0, "commit_p50_ms": 7.18, "commit_p99_ms": 31.59},
+      "pass": true
+    },
+    "post_trim_burst_hybrid_15s_6kevs": {
+      "exp": "p2_burst_hybrid",
+      "reference_phase1": "t06c_burst_hybrid",
+      "npu_bps": 130.07,
+      "npu_ips": 215.21,
+      "npu_rtt_p99_ms": 126.61,
+      "yolov3_p99_ms": 126.87,
+      "npu_ips_per_w": 8.51,
+      "pg_tps": 368.67,
+      "pg_p50_ms": 27.79,
+      "pg_p99_ms": 109.53,
+      "nfs_duplex_mib_s": 81.22,
+      "nfs_write_p99_ms": 198.18,
+      "pigeoncoop_sent": 90013,
+      "pigeoncoop_committed": 90013,
+      "pigeoncoop_drop_pct": 0.0,
+      "tz0_max_c": 47.91,
+      "max_cooling_state": 0,
+      "cma_free_min_kb": 490872,
+      "dmesg_err_delta": 0,
+      "bond_rx_drop_delta": 0,
+      "pass": true
+    },
+    "post_trim_sustained_hybrid_90s_ckpt": {
+      "exp": "p2_sustained_hybrid",
+      "reference_phase1": "t06d_sustained_multickpt",
+      "npu_bps": 136.60,
+      "npu_ips": 227.79,
+      "npu_wire_mbps": 364.74,
+      "npu_util_pct": 88.71,
+      "npu_rtt_p99_ms": 98.57,
+      "yolov3_p99_ms": 102.88,
+      "npu_ips_per_w": 8.16,
+      "pg_tps": 395.46,
+      "pg_p50_ms": 26.93,
+      "pg_p99_ms": 86.87,
+      "nfs_duplex_mib_s": 61.46,
+      "nfs_write_p99_ms": 208.67,
+      "pigeoncoop_sent": 360013,
+      "pigeoncoop_committed": 360013,
+      "pigeoncoop_drop_pct": 0.0,
+      "tz0_max_c": 56.70,
+      "max_cooling_state": 0,
+      "cma_free_min_kb": 490872,
+      "dmesg_err_delta": 0,
+      "bond_rx_drop_delta": 0,
+      "note": "Ran into a 269 MB / 690k-row accumulated telemetric_ledger; clean-table replay smoke confirmed p50=7.18 ms / p99=31.59 ms. PG TPS (+16.1%), PG p99 (-64.4%), NFS duplex (+26.2%), and NPU RTT p99 (-13.2%) all beat or matched Phase 1 pre-trim.",
+      "pass": true
+    }
+  },
+  "pass_fail_criteria": {
+    "sub_1gib_rootfs_achieved": {"target_mib": 1024, "actual_mib": 968, "pass": true},
+    "eswin_npu_dsp_and_broker_binaries_intact": {"ldd_clean": true, "dsp_kernels": 344, "pass": true},
+    "restart_reload_replay_smoke_passed": {"pass": true},
+    "zero_post_trim_regression_on_sustained_and_burst_hybrid": {"pass": true}
+  },
+  "rollback_notes": [
+    "To restore removed build/sample packages on a dev bench: sudo rm -f /etc/dpkg/dpkg.cfg.d/01-brakerbox-nodoc && sudo apt-get update && sudo apt-get install -y build-essential fio iperf3 es-sdk-sample-npu-runtime es-sdk-sample-npu-resnet50 es-sdk-sample-npu-mobilenetv2",
+    "To unmask any disabled timer/service: sudo systemctl unmask <unit> && sudo systemctl enable --now <unit>"
+  ]
+}

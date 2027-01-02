@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "phase": "phase-0-quiescent-baseline",
+  "run_id": "20270101-hailo8-gemini-4-neon-extra",
+  "captured_at_utc": "2027-01-02T02:43:00Z",
+  "generator_model": "gemini-4-neon-extra",
+  "target_host": {
+    "hostname": "devbox-rv2",
+    "ip": "10.0.10.102",
+    "role_target": "blaisebox",
+    "edition": "hailo8l",
+    "prompt_correction_note": "Prompt initially referenced Hailo-8; operator confirmed target hardware and build edition is BlaiseBox-RV2:Hailo8L (HM21LB1C2LAE, 13 TOPS INT8, HAILO8L).",
+    "board": "Orange Pi RV2",
+    "dt_model": "ky x1 orangepi-rv2 board",
+    "soc": "spacemit/k1",
+    "arch": "riscv64",
+    "cpu_model": "Ky(R) X1 / SpacemiT X60 (8-hart 2-Wide In-Order, 2x 4-hart clusters)",
+    "mmu": "sv39",
+    "harts_total": 8,
+    "cpu_freq_mhz": {
+      "min": 614.4,
+      "max": 1600.0,
+      "current": 1600.0,
+      "governor": "performance"
+    },
+    "cache_hierarchy": {
+      "l1d_per_hart_kib": 32,
+      "l1i_per_hart_kib": 32,
+      "l2_clusters": 2,
+      "l2_per_cluster_kib": 512,
+      "l3_kib": 0
+    },
+    "ram_total_kib": 8024488,
+    "ram_free_kib": 4256576,
+    "ram_available_kib": 4207816,
+    "cma_total_kib": 393216,
+    "cma_free_kib": 383776,
+    "hugepages_pre_run": {
+      "total": 1696,
+      "free": 1696,
+      "size_kib": 2048,
+      "hugetlb_kib": 3473408,
+      "note": "Leftover from prior BrakerBox-RV2:Slonik19 (/etc/sysctl.d/90-rvdk-pg19-hugepages.conf) locking 3.31 GiB RAM"
+    },
+    "os": "Orange Pi 1.0.0 Trixie (Debian GNU/Linux 13 trixie)",
+    "kernel": "6.6.63-ky #5 SMP PREEMPT Sat Aug 23 05:30:59 +05 2025 riscv64",
+    "preempt_mode": "preempt (CONFIG_PREEMPT=y)",
+    "hz": 250,
+    "cmdline": "mtdparts=d420c000.spi-0:64K@0(bootinfo),64K@64K(private),256K@128K(fsbl),64K@384K(env),192K@448K(opensbi),-@640K(uboot) root=UUID=efac4d9b-6f41-4ced-8039-c196dcfc770d rootwait rootfstype=ext4 earlycon=sbi console=ttyS0,115200 console=tty1 consoleblank=0 loglevel=1 ubootpart= clk_ignore_unused swiotlb=65536 workqueue.default_affinity_scope=system usb-storage.quirks= cgroup_enable=cpuset cgroup_memory=1 cgroup_enable=memory swapaccount=1",
+    "host_boot_media": "sd",
+    "boot_device": "/dev/mmcblk0p1 (64GB UHS-I SDR104 microSD, ext4 label=rvdk_sd_root, 58G total, 977M used)",
+    "host_storage_subgroup": "sd-only (PCIe1 0001:00:00.0 empty: Phy link never came up; non-OS NVMe unbind still enforced for dual-M.2 portability)"
+  },
+  "accelerator_provenance": {
+    "npu_model": "hailo-8l",
+    "m2_form_factor": "2242/2280 (B+M key module seated in M-key PCIe2 slot ca800000.pcie)",
+    "pci_id": "1e60:2864",
+    "pci_rev": "01",
+    "pci_bdf": "0002:01:00.0",
+    "pcie_bridge": "0002:00:00.0 SpacemiT X60 PCIe 2.0 x2 Root Complex [201f:0001] (rev 01)",
+    "pcie_gen_width": "Gen2 x2 negotiated (5.0 GT/s x2, 8.000 Gb/s) vs Gen3 x4 PCIe IP cap (8.0 GT/s x4, B+M key module)",
+    "max_payload_bytes": 128,
+    "max_read_req_bytes": 512,
+    "aspm_policy_kernel": "default (CONFIG_PCIEASPM=y, CONFIG_PCIEASPM_DEFAULT=y)",
+    "aspm_state": "disabled (LnkCtl: ASPM Disabled; link/l1_aspm=0; L1SubCtl1: all off)",
+    "power_state_pre_run": "D0 (driver unbound due to stale 95-brakerbox-rv2-slonik19-blacklist.conf); D3 idle once hailo_pci loaded with stock no_power_mode=N",
+    "aer_status_pre_run": "UESta/CESta all clear",
+    "hailort_version": "4.24.0",
+    "hailo_fw_file": "/usr/lib/firmware/hailo/hailo8_fw.bin (156080 bytes)",
+    "hailo_kmod_file": "/lib/modules/6.6.63-ky/kernel/drivers/misc/hailo_pci.ko",
+    "hailo_device_node_pre_run": "absent (blacklisted by leftover /etc/modprobe.d/95-brakerbox-rv2-slonik19-blacklist.conf)",
+    "hailo_identify_post_unblock": {
+      "status": "VERIFIED_HAILO8L",
+      "control_protocol_version": 2,
+      "firmware_version": "4.24.0 (release,app,extended context switch buffer)",
+      "device_architecture": "HAILO8L",
+      "serial_number": "HLDDLBB241902074",
+      "part_number": "HM21LB1C2LAE",
+      "product_name": "HAILO-8L AI ACC M.2 B+M KEY MODULE EXT TMP",
+      "power_measurement_opcode": "UNSUPPORTED: HAILO_UNSUPPORTED_OPCODE(48) (CONTROL_PROTOCOL_STATUS_UNSUPPORTED_DEVICE)"
+    }
+  },
+  "dma_coherence_notes": {
+    "dma_coherence": "noncoherent",
+    "dt_dma_coherent_nodes": 0,
+    "kernel_config": {
+      "CONFIG_RISCV_DMA_NONCOHERENT": "y",
+      "CONFIG_DMA_NONCOHERENT_MMAP": "y",
+      "CONFIG_SWIOTLB": "y",
+      "CONFIG_SWIOTLB_DYNAMIC": "not set",
+      "CONFIG_RISCV_EMULATED_UNALIGNED_ACCESS": "not set",
+      "CONFIG_BLK_DEV_NVME": "y",
+      "CONFIG_TCP_CONG_BBR": "not set",
+      "CONFIG_NET_SCH_FQ_CODEL": "m",
+      "CONFIG_PCIEASPM": "y"
+    },
+    "swiotlb_nslabs": 65536,
+    "swiotlb_size_mib": 128,
+    "swiotlb_used_pre_run": 0
+  },
+  "network_baseline": {
+    "primary_nic": "end0 (x1_emac + Motorcomm PHY, 1000Mb/s Full, MTU 1500, qdisc fq_codel, qlen 1000)",
+    "offloads": "rx-checksumming=off [fixed], tx-checksumming=off, gro=off (from prior slonik19-tune)",
+    "rps_cpus_pre_run": "60 (CPUs 5-6 from prior slonik19-tune)",
+    "rps_flow_cnt_pre_run": 32768,
+    "irq_affinity_pre_run": "end0 IRQ 78 -> CPU 7 (734253), mmc0 IRQ 93 -> CPU 4 (48013), hailo -> unbound",
+    "sysctl_pre_run": {
+      "vm.nr_hugepages": 1696,
+      "vm.dirty_background_bytes": 33554432,
+      "vm.dirty_bytes": 134217728,
+      "vm.swappiness": 1,
+      "vm.vfs_cache_pressure": 50,
+      "vm.min_free_kbytes": 65536,
+      "net.core.default_qdisc": "fq_codel",
+      "net.ipv4.tcp_congestion_control": "cubic",
+      "net.core.rmem_max": 8388608,
+      "net.core.wmem_max": 8388608,
+      "net.core.rps_sock_flow_entries": 32768,
+      "net.core.netdev_max_backlog": 8192,
+      "net.core.netdev_budget": 600,
+      "net.ipv4.tcp_slow_start_after_idle": 0
+    }
+  },
+  "thermals_and_power_baseline": {
+    "cluster0_thermal_c": 33.0,
+    "cluster1_thermal_c": 32.0,
+    "hailo_ts0_c": null,
+    "hailo_ts1_c": null,
+    "vcc4v0_baseboard_uv": 4000000,
+    "note": "Hailo-8 die temperature and power sensor availability captured immediately upon unblocking hailo_pci in Phase 1 Step 1"
+  },
+  "quiescent_10s_perf_baseline": {
+    "elapsed_s": 10.007,
+    "cycles": 1378349369,
+    "instructions": 383361140,
+    "ipc": 0.28,
+    "branches": 44973864,
+    "branch_misses": 5813869,
+    "l1_dcache_loads": 94848518,
+    "l1_dcache_load_misses": 2996297,
+    "context_switches": 3597,
+    "cpu_migrations": 34
+  },
+  "software_baseline": {
+    "prior_node_role": "devbox",
+    "prior_edition_remnants": "brakerbox-rv2-slonik19 (95-brakerbox-rv2-slonik19-blacklist.conf blacklists hailo_pci; 90-rvdk-pg19-hugepages.conf locks 1696 x 2MB HugePages; brakerbox-rv2-slonik19-tune.service active)",
+    "installed_packages": 342,
+    "rootfs_used_bytes": 1024434176,
+    "rootfs_used_mib": 977,
+    "running_services_count": 10,
+    "loaded_kmods_count": 6,
+    "active_timers_count": 4,
+    "pigeoneer_status": "active (running, PID 536, commit 1211dab, ESTAB to 10.0.10.97:1884 PigeonCoop, npu=true, poll_interval=5s, hailo observer idle while /dev/hailo0 absent)",
+    "brakerrak_installed_commit": "8c0a3c5-dirty",
+    "brakerrak_local_repo_commit": "a66446f",
+    "rvdk_installed_commit": "79df392",
+    "carrierpigeons_local_repo_commit": "eb7e1d0"
+  },
+  "peer_load_drivers": {
+    "primary_peer": "frakerbox-hero (10.0.10.69, x86_64 Intel i9-9900K 8C/16T, 32GB DDR4, 2.5GbE enp4s0, RTT 0.272ms to devbox-rv2, strictly non-mutating client mode)",
+    "telemetry_broker": "brakerbox-p550 (10.0.10.97:1884, active PigeonCoop MQTT sink for pigeoneer)"
+  }
+}

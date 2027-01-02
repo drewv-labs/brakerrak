@@ -304,6 +304,7 @@ fi
 
 FIRSTBOOT_SH="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.sh"
 FIRSTBOOT_SVC="${_REPO_ROOT}/src/images/common/brakerbox-firstboot.service"
+MIRROR_PROBE_SVC="${_REPO_ROOT}/src/images/common/brakerbox-mirror-probe.service"
 
 # Track temporary mounts/loops/work-tmpfs for deterministic EXIT/INT/TERM cleanup
 _IMG_TMPDIRS=()
@@ -731,6 +732,14 @@ PY
             _coop_tags='["coop", "databroker", "brakerbox", "blackvault", "riscv64", "eswin-eic7700x"]'
             _coop_max_conns="24"
             _coop_min_conns="6"
+        elif [[ "$IMAGE_NAME" == *p550*inferbase* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "inferbase", "riscv64", "eswin-eic7700x", "eswin20t"]'
+            _coop_max_conns="24"
+            _coop_min_conns="6"
+        elif [[ "$IMAGE_NAME" == *jupiter2*blackdrive* ]]; then
+            _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "spacemit-k3"]'
+            _coop_max_conns="32"
+            _coop_min_conns="6"
         elif [[ "$IMAGE_NAME" == *p550*blackdrive* ]]; then
             _coop_tags='["coop", "databroker", "brakerbox", "blackdrive", "riscv64", "eswin-eic7700x"]'
             _coop_max_conns="24"
@@ -857,6 +866,7 @@ PY
     fi
 
     # 8. Install & enable brakerbox-firstboot.service (re-runs once on first boot)
+    #    and brakerbox-mirror-probe.service (probes fastest mirrors once network is up)
     if [[ -f "$FIRSTBOOT_SH" && -f "$FIRSTBOOT_SVC" ]]; then
         mkdir -p "${root_dir}/usr/local/sbin" "${root_dir}/etc/systemd/system/multi-user.target.wants"
         cp "$FIRSTBOOT_SH" "${root_dir}/usr/local/sbin/brakerbox-firstboot.sh"
@@ -866,7 +876,16 @@ PY
         ln -sf "/etc/systemd/system/brakerbox-firstboot.service" \
             "${root_dir}/etc/systemd/system/multi-user.target.wants/brakerbox-firstboot.service"
     fi
+    if [[ -f "$MIRROR_PROBE_SVC" ]]; then
+        mkdir -p "${root_dir}/etc/systemd/system/multi-user.target.wants"
+        cp "$MIRROR_PROBE_SVC" "${root_dir}/etc/systemd/system/brakerbox-mirror-probe.service"
+        chmod 0644 "${root_dir}/etc/systemd/system/brakerbox-mirror-probe.service"
+        ln -sf "/etc/systemd/system/brakerbox-mirror-probe.service" \
+            "${root_dir}/etc/systemd/system/multi-user.target.wants/brakerbox-mirror-probe.service"
+    fi
     rm -f "${root_dir}/var/lib/brakerrak/.firstboot-done"
+    rm -rf "${root_dir}/var/lib/brakerrak/backups"
+    rm -f "${root_dir}/etc/rvdk/mirrors.env"
 
     # 9. Reset machine identity, SSH host keys, RVDK flash SSH drop-ins, cloud-init, LVM archives, logs & caches
     : > "${root_dir}/etc/machine-id"
@@ -1084,11 +1103,17 @@ if resolv.is_file() and not resolv.is_symlink():
     if re.search(r"^\s*nameserver\s+(?:10\.|172\.(?:1[6-9]|2[0-9]|3[01])\.|192\.168\.|fd[0-9a-f]{2}:)", rtxt, re.MULTILINE | re.IGNORECASE):
         errors.append("Private LAN/ULA nameserver left in /etc/resolv.conf")
 
-# 8. Firstboot unit installed & payload services disabled
+# 8. Firstboot & fastest-mirror probe units installed; build-host mirror cache scrubbed; payload services disabled
 if not (root / "usr" / "local" / "sbin" / "brakerbox-firstboot.sh").is_file():
     errors.append("Missing /usr/local/sbin/brakerbox-firstboot.sh")
 if not (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / "brakerbox-firstboot.service").is_symlink():
     errors.append("brakerbox-firstboot.service not enabled in multi-user.target.wants")
+if not (root / "etc" / "systemd" / "system" / "brakerbox-mirror-probe.service").is_file():
+    errors.append("Missing /etc/systemd/system/brakerbox-mirror-probe.service")
+if not (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / "brakerbox-mirror-probe.service").is_symlink():
+    errors.append("brakerbox-mirror-probe.service not enabled in multi-user.target.wants")
+if (root / "etc" / "rvdk" / "mirrors.env").exists():
+    errors.append("Build-host mirror probe cache left in golden image: /etc/rvdk/mirrors.env")
 for svc in ("postgresql@18-main.service", "postgresql@19-main.service", "nfs-ganesha.service", "pigeoncoop.service", "pigeoneer.service", "mosquitto.service"):
     if (root / "etc" / "systemd" / "system" / "multi-user.target.wants" / svc).exists():
         errors.append(f"Payload service should be disabled in golden image: {svc}")
@@ -1738,6 +1763,11 @@ elif [[ "$IMAGE_NAME" == *p550-eswin20t* ]]; then
     printf "  brakerrak flash p550-eswin20t usb <disk> --from-staging\n"
     printf "\nOnce validated, pin in src/images/blaisebox/p550-eswin20t/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *jupiter2-blackdrive* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash jupiter2-blackdrive nvme <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/brakerbox/jupiter2-blackdrive/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *jupiter2-a100* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash jupiter2-a100 nvme <disk> --from-staging --ssh-key auto\n"
@@ -1794,6 +1824,16 @@ elif [[ "$IMAGE_NAME" == *vf2-ganesha* ]]; then
     printf "\nLocal test-flash command:\n"
     printf "  brakerrak flash vf2-ganesha sd <disk> --from-staging --ssh-key auto\n"
     printf "\nOnce validated, pin in src/images/brakerbox/vf2-ganesha/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *rv2-hailo8l* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash rv2-hailo8l sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/blaisebox/rv2-hailo8l/media.json:\n"
+    printf '  "sha256": "%s"\n' "$ZST_SHA"
+elif [[ "$IMAGE_NAME" == *rv2-hailo8* ]]; then
+    printf "\nLocal test-flash command:\n"
+    printf "  brakerrak flash rv2-hailo8 sd <disk> --from-staging --ssh-key auto\n"
+    printf "\nOnce validated, pin in src/images/blaisebox/rv2-hailo8/media.json:\n"
     printf '  "sha256": "%s"\n' "$ZST_SHA"
 elif [[ "$IMAGE_NAME" == *vf2-hailo8l* ]]; then
     printf "\nLocal test-flash command:\n"

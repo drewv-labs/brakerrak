@@ -5,8 +5,11 @@
 #
 # Usage:
 #   bash src/deeptune/brakerbox-vf2-blackdrive.sh check [--pre-forge]
-#   sudo bash src/deeptune/brakerbox-vf2-blackdrive.sh apply
+#   sudo bash src/deeptune/brakerbox-vf2-blackdrive.sh apply [--dry-run]
 #   bash src/deeptune/brakerbox-vf2-blackdrive.sh status
+#   bash src/deeptune/brakerbox-vf2-blackdrive.sh verify
+#   sudo bash src/deeptune/brakerbox-vf2-blackdrive.sh rollback [--dry-run]
+#   (Also accepts --verify, --rollback, -n / --dry-run flags)
 #
 # Preconditions (fail-fast):
 #   • StarFive VisionFive 2 (StarFive JH7110, 4x SiFive U74 harts, >= 3 GiB RAM)
@@ -17,18 +20,23 @@
 # Applied Tuning Layers (100% idempotent [OK] / [SKIP]):
 #   1. Byte-bounded VM writeback (32M/128M), L2-aware 2 MiB CUBIC TCP sysctls &
 #      exact Sv39 2MB HugePages (96-brakerbox-vf2-blackdrive.conf)
-#   2. PostgreSQL 18.7 io_uring + SN770 HMB tuning (eic=16, io_combine_limit=256kB,
-#      huge_pages=on, 99-z-brakerbox-vf2-blackdrive.conf) + VIP cgroup QoS
+#   2. PostgreSQL 18.7 io_uring + DRAM-less HMB tuning (eic=16,
+#      io_combine_limit=256kB, io_max_combine_limit=512kB [SN7100 MDTS=7],
+#      wal_compression=lz4 [+31.8% U74 In-Order OLTP], huge_pages=on,
+#      99-z-brakerbox-vf2-blackdrive.conf) + VIP cgroup QoS
 #   3. Dual-media storage udev rule (NVMe none/rqa=1/io_timeout=3000/ra=256 +
 #      microSD none/rqa=2/ra=512 with Linux 6.12 add_random-before-ra ordering),
-#      SN770 APST=0/PS=0 hardening, SD root noatime/commit=60, Btrfs zstd:1 & 32M journald
+#      NVMe APST=0/PS=0 hardening, stale Slonik btrfs-blacklist cleanup,
+#      SD root noatime/commit=60, Btrfs zstd:1 & 32M journald
 #   4. Warning-free NFS-Ganesha V15.13 config (/etc/ganesha/ganesha-blackdrive.conf)
 #      + cgroup yield & page-cache-safe MemoryHigh=2560M (8GB) / 1024M (4GB) drop-in
-#   5. PigeonCoop GOMEMLIMIT=256MiB QoS drop-in + non-broker bloat daemon strip
-#      (isp-ctrl SIGKILL reap, exim4, docker/containerd/registry, redundant pigeoneer)
+#   5. PigeonCoop GOMEMLIMIT=256MiB + GOGC=100 QoS drop-in + non-broker bloat &
+#      NFSv3/RPC daemon strip (isp-ctrl SIGKILL reap, exim4, docker/containerd/
+#      registry, rpcbind, nfs-ganesha-lock, rpc-statd, sysstat-rotate.timer,
+#      redundant pigeoneer)
 #   6. Boot-persistent 3-way PLIC IRQ isolation (NVMe=CPU0, SD=CPU2, eth0=CPU3),
-#      starfive-dwmac 1024 rings / 50us RX / 250us TX / RPS=0 / XPS=0, NVMe APST=0
-#      & 1.5 GHz performance governor (brakerbox-vf2-blackdrive-tune.service)
+#      starfive-dwmac 1024 rings / 50us RX / 250us TX / 16 frames / RPS=0 / XPS=0,
+#      NVMe APST=0 & 1.5 GHz performance governor (brakerbox-vf2-blackdrive-tune.service)
 # ==============================================================================
 
 set -Eeuo pipefail
@@ -63,21 +71,27 @@ fi
 
 ACTION="apply"
 PRE_FORGE="false"
+DRY_RUN="false"
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        check|apply|status) ACTION="$1"; shift ;;
+        check|apply|status|verify|rollback) ACTION="$1"; shift ;;
+        --verify) ACTION="verify"; shift ;;
+        --rollback) ACTION="rollback"; shift ;;
+        -n|--dry-run) DRY_RUN="true"; shift ;;
         --pre-forge) PRE_FORGE="true"; shift ;;
         -h|--help)
             cat <<'EOF'
 Usage:
   brakerbox-vf2-blackdrive.sh check [--pre-forge]
-  sudo brakerbox-vf2-blackdrive.sh apply
+  sudo brakerbox-vf2-blackdrive.sh apply [--dry-run]
   brakerbox-vf2-blackdrive.sh status
+  brakerbox-vf2-blackdrive.sh verify [--verify]
+  sudo brakerbox-vf2-blackdrive.sh rollback [--rollback] [--dry-run]
 EOF
             exit 0
             ;;
         *)
-            log_fatal "Unknown argument: $1 (expected: check | apply | status)"
+            log_fatal "Unknown argument: $1 (expected: check | apply | status | verify | rollback)"
             ;;
     esac
 done
@@ -135,6 +149,44 @@ _detect_hailo_pci() {
 
 _detect_mem_gb() {
     awk '/^MemTotal:/ {printf "%d", $2/1048576; exit}' /proc/meminfo 2>/dev/null || echo 0
+}
+
+_detect_primary_nic() {
+    local nic=""
+    nic="$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)"
+    if [[ -z "$nic" ]]; then
+        local cand
+        for cand in eth0 end0; do
+            if [[ -d "/sys/class/net/${cand}" ]]; then
+                nic="$cand"
+                break
+            fi
+        done
+    fi
+    printf '%s\n' "$nic"
+}
+
+_resolve_mem_profile() {
+    MEM_GB="$(_detect_mem_gb)"
+    if (( MEM_GB >= 6 )); then
+        PG_SHARED_BUFFERS="2GB"
+        PG_EFFECTIVE_CACHE="5GB"
+        PG_WORK_MEM="32MB"
+        PG_MAINT_WORK_MEM="512MB"
+        PG_HUGEPAGES="1155"
+        GANESHA_MEM_HIGH="2560M"
+        COOP_GOMEMLIMIT="256MiB"
+        COOP_MEM_HIGH="384M"
+    else
+        PG_SHARED_BUFFERS="1GB"
+        PG_EFFECTIVE_CACHE="2GB"
+        PG_WORK_MEM="16MB"
+        PG_MAINT_WORK_MEM="256MB"
+        PG_HUGEPAGES="600"
+        GANESHA_MEM_HIGH="1024M"
+        COOP_GOMEMLIMIT="192MiB"
+        COOP_MEM_HIGH="256M"
+    fi
 }
 
 _check_preconditions() {
@@ -207,8 +259,185 @@ _check_preconditions() {
     return 0
 }
 
+_verify_converged() {
+    _resolve_mem_profile
+    local -a failures=()
+
+    # 1. Sysctl & Sv39 HugePages
+    [[ -f "$SYSCTL_FILE" ]] || failures+=("Missing ${SYSCTL_FILE}")
+    local hp_tot dirty_bg dirty_b
+    hp_tot="$(awk '/^HugePages_Total:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    dirty_bg="$(cat /proc/sys/vm/dirty_background_bytes 2>/dev/null || echo 0)"
+    dirty_b="$(cat /proc/sys/vm/dirty_bytes 2>/dev/null || echo 0)"
+    (( hp_tot >= PG_HUGEPAGES )) || failures+=("HugePages_Total=${hp_tot} < ${PG_HUGEPAGES}")
+    [[ "$dirty_bg" == "33554432" ]] || failures+=("vm.dirty_background_bytes=${dirty_bg} (expected 33554432)")
+    [[ "$dirty_b" == "134217728" ]] || failures+=("vm.dirty_bytes=${dirty_b} (expected 134217728)")
+
+    # 2. PostgreSQL 18.7 drop-in & VIP QoS
+    [[ -f "$PG_DROPIN" ]] || failures+=("Missing ${PG_DROPIN}")
+    [[ -f "$PG_SVC_DROPIN" ]] || failures+=("Missing ${PG_SVC_DROPIN}")
+    if [[ -f "$PG_DROPIN" ]]; then
+        grep -q '^io_method = io_uring$' "$PG_DROPIN" || failures+=("PG drop-in missing io_method = io_uring")
+        grep -q '^effective_io_concurrency = 16$' "$PG_DROPIN" || failures+=("PG drop-in missing effective_io_concurrency = 16")
+        grep -q '^io_combine_limit = 256kB$' "$PG_DROPIN" || failures+=("PG drop-in missing io_combine_limit = 256kB")
+        grep -q '^wal_compression = lz4$' "$PG_DROPIN" || failures+=("PG drop-in missing wal_compression = lz4")
+    fi
+
+    # 3. Dual-media storage udev & live sysfs queues
+    [[ -f "$STORAGE_UDEV_FILE" ]] || failures+=("Missing ${STORAGE_UDEV_FILE}")
+    local pdev pbase
+    pdev="$(_detect_payload_nvme)"
+    if [[ -n "$pdev" ]]; then
+        pbase="$(basename "$pdev")"
+        [[ "$(cat "/sys/block/${pbase}/queue/logical_block_size" 2>/dev/null || true)" == "4096" ]] || failures+=("${pbase} logical_block_size != 4096")
+        [[ "$(cat "/sys/block/${pbase}/queue/rq_affinity" 2>/dev/null || true)" == "1" ]] || failures+=("${pbase} rq_affinity != 1")
+        [[ "$(cat "/sys/block/${pbase}/queue/io_timeout" 2>/dev/null || true)" == "3000" ]] || failures+=("${pbase} io_timeout != 3000")
+        [[ "$(cat "/sys/block/${pbase}/queue/add_random" 2>/dev/null || true)" == "0" ]] || failures+=("${pbase} add_random != 0")
+        [[ "$(cat "/sys/block/${pbase}/queue/read_ahead_kb" 2>/dev/null || true)" == "256" ]] || failures+=("${pbase} read_ahead_kb != 256")
+    fi
+    if [[ -d /sys/block/mmcblk1/queue ]]; then
+        [[ "$(cat /sys/block/mmcblk1/queue/rq_affinity 2>/dev/null || true)" == "2" ]] || failures+=("mmcblk1 rq_affinity != 2")
+        [[ "$(cat /sys/block/mmcblk1/queue/add_random 2>/dev/null || true)" == "0" ]] || failures+=("mmcblk1 add_random != 0")
+        [[ "$(cat /sys/block/mmcblk1/queue/read_ahead_kb 2>/dev/null || true)" == "512" ]] || failures+=("mmcblk1 read_ahead_kb != 512")
+    fi
+    if mountpoint -q /mnt/nfs_vault 2>/dev/null && [[ "$(findmnt -no FSTYPE /mnt/nfs_vault 2>/dev/null || true)" == "btrfs" ]]; then
+        local nfs_opts
+        nfs_opts="$(findmnt -no OPTIONS /mnt/nfs_vault 2>/dev/null || true)"
+        [[ ",${nfs_opts}," == *",compress=zstd:1,"* ]] || failures+=("/mnt/nfs_vault missing compress=zstd:1 (${nfs_opts})")
+    fi
+
+    # 4. Ganesha V15.13 & PigeonCoop drop-ins (when installed)
+    if systemctl list-unit-files nfs-ganesha.service >/dev/null 2>&1 && [[ -f "$GANESHA_CONF_SRC" ]]; then
+        [[ -f "$GANESHA_CONF_ED" ]] || failures+=("Missing ${GANESHA_CONF_ED}")
+        [[ -f "$GANESHA_DROPIN" ]] || failures+=("Missing ${GANESHA_DROPIN}")
+    fi
+    if systemctl list-unit-files pigeoncoop.service >/dev/null 2>&1; then
+        [[ -f "$COOP_DROPIN" ]] || failures+=("Missing ${COOP_DROPIN}")
+    fi
+
+    # 5. Boot tune service, CPU governor & 3-way PLIC IRQ affinity
+    systemctl is-enabled --quiet brakerbox-vf2-blackdrive-tune.service 2>/dev/null || failures+=("brakerbox-vf2-blackdrive-tune.service is not enabled")
+    local gov
+    gov="$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown)"
+    [[ "$gov" == "performance" ]] || failures+=("CPU governor=${gov} (expected performance)")
+
+    local nic
+    nic="$(_detect_primary_nic)"
+    if [[ -n "$nic" ]]; then
+        local nic_irq aff
+        while IFS= read -r nic_irq; do
+            [[ -n "$nic_irq" && -r "/proc/irq/${nic_irq}/smp_affinity_list" ]] || continue
+            aff="$(tr -d '[:space:]' < "/proc/irq/${nic_irq}/smp_affinity_list" 2>/dev/null || true)"
+            [[ "$aff" == "3" ]] || failures+=("${nic} IRQ ${nic_irq} smp_affinity_list=${aff} (expected 3)")
+        done < <(awk -v nic="$nic" '$NF == nic {gsub(/:/,"",$1); print $1}' /proc/interrupts 2>/dev/null || true)
+    fi
+
+    if (( ${#failures[@]} > 0 )); then
+        printf "\033[1;31m[BRAKERRAK:VERIFY:FAILED]\033[0m %d verification check(s) failed:\n" "${#failures[@]}" >&2
+        local f
+        for f in "${failures[@]}"; do
+            printf "  • %s\n" "$f" >&2
+        done
+        return 1
+    fi
+    log_ok "All BrakerBox-VF2:BlackDrive live convergence assertions passed."
+    return 0
+}
+
+_rollback_edition() {
+    log_brak "Rolling back BrakerBox-VF2:BlackDrive edition tuning (dry_run=${DRY_RUN})..."
+    local -a managed_files=(
+        "$SYSCTL_FILE"
+        "$PG_DROPIN"
+        "$PG_SVC_DROPIN"
+        "$PG_LIMITS_FILE"
+        "$STORAGE_UDEV_FILE"
+        "$JOURNALD_DROPIN"
+        "$GANESHA_CONF_ED"
+        "$GANESHA_DROPIN"
+        "$COOP_DROPIN"
+        "$TUNE_SCRIPT"
+        "$TUNE_SERVICE"
+    )
+    if [[ "$DRY_RUN" == "true" ]]; then
+        local mf
+        for mf in "${managed_files[@]}"; do
+            if [[ -e "$mf" ]]; then
+                log_ok "[DRY-RUN] Would remove ${mf}"
+            else
+                log_skip "[DRY-RUN] Absent: ${mf}"
+            fi
+        done
+        log_ok "[DRY-RUN] Would disable brakerbox-vf2-blackdrive-tune.service, reload sysctl/udev/systemd, restore stock eth0/NVMe queue defaults & restart active broker units"
+        return 0
+    fi
+
+    if [[ $EUID -ne 0 ]]; then
+        log_fatal "Root privileges required for 'brakerbox-vf2-blackdrive.sh rollback'."
+    fi
+
+    systemctl disable --now brakerbox-vf2-blackdrive-tune.service >/dev/null 2>&1 || true
+    local mf removed_any="false"
+    for mf in "${managed_files[@]}"; do
+        if [[ -e "$mf" ]]; then
+            rm -f "$mf"
+            log_ok "Removed ${mf}"
+            removed_any="true"
+        fi
+    done
+
+    # Restore stock NVMe & microSD queue defaults
+    local _nv _mmc
+    for _nv in /sys/block/nvme[0-9]*n[0-9]*; do
+        [[ -d "${_nv}/queue" ]] || continue
+        [[ -w "${_nv}/queue/io_timeout" ]] && echo 30000 > "${_nv}/queue/io_timeout" 2>/dev/null || true
+        [[ -w "${_nv}/queue/read_ahead_kb" ]] && echo 128 > "${_nv}/queue/read_ahead_kb" 2>/dev/null || true
+    done
+    for _mmc in /sys/block/mmcblk[0-9]*; do
+        [[ -d "${_mmc}/queue" ]] || continue
+        [[ -w "${_mmc}/queue/read_ahead_kb" ]] && echo 128 > "${_mmc}/queue/read_ahead_kb" 2>/dev/null || true
+    done
+
+    # Restore stock starfive-dwmac rings & coalescing
+    local nic
+    nic="$(_detect_primary_nic)"
+    if [[ -n "$nic" ]] && command -v ethtool >/dev/null 2>&1; then
+        ethtool -G "$nic" rx 512 tx 512 2>/dev/null || true
+        ethtool -C "$nic" rx-usecs 206 tx-usecs 5000 tx-frames 25 2>/dev/null || true
+    fi
+
+    # Restore Btrfs default zstd:3 mount option if mounted
+    if mountpoint -q /mnt/nfs_vault 2>/dev/null && [[ "$(findmnt -no FSTYPE /mnt/nfs_vault 2>/dev/null || true)" == "btrfs" ]]; then
+        mount -o remount,compress=zstd:3 /mnt/nfs_vault 2>/dev/null || true
+    fi
+
+    udevadm control --reload-rules 2>/dev/null || true
+    sysctl --system >/dev/null 2>&1 || true
+    systemctl daemon-reload
+    for _svc in systemd-journald.service postgresql@18-main.service nfs-ganesha.service pigeoncoop.service; do
+        systemctl is-active --quiet "$_svc" 2>/dev/null && systemctl restart "$_svc" || true
+    done
+
+    if [[ "$removed_any" == "true" ]]; then
+        log_ok "BrakerBox-VF2:BlackDrive edition tuning rolled back to stock RVDK baseline."
+    else
+        log_skip "BrakerBox-VF2:BlackDrive edition artifacts already absent."
+    fi
+    return 0
+}
+
 if [[ "$ACTION" == "check" ]]; then
     _check_preconditions
+    exit $?
+fi
+
+if [[ "$ACTION" == "verify" ]]; then
+    _verify_converged
+    exit $?
+fi
+
+if [[ "$ACTION" == "rollback" ]]; then
+    _rollback_edition
     exit $?
 fi
 
@@ -230,10 +459,11 @@ if [[ "$ACTION" == "status" ]]; then
     _sd_sched="$(cat /sys/block/mmcblk1/queue/scheduler 2>/dev/null || echo n/a)"
     _sd_ra="$(cat /sys/block/mmcblk1/queue/read_ahead_kb 2>/dev/null || echo n/a)"
     _hp_tot="$(awk '/^HugePages_Total:/ {print $2; exit}' /proc/meminfo 2>/dev/null || echo 0)"
+    _wal_comp="$(awk -F'= ' '/^wal_compression/ {print $2; exit}' "$PG_DROPIN" 2>/dev/null || echo n/a)"
     printf "  • Payload NVMe      : %s (lbs=%sB, rqa=%s, io_timeout=%sms, ra=%s KiB)\n" "${_pdev:-missing}" "$_nvme_lba" "$_nvme_rqa" "$_nvme_tmo" "$_nvme_ra"
     printf "  • microSD Queue     : sched=%s, ra=%s KiB\n" "$_sd_sched" "$_sd_ra"
     printf "  • Kernel Sysctl     : %s (HugePages_Total=%s)\n" "$([[ -f "$SYSCTL_FILE" ]] && echo "converged (${SYSCTL_FILE})" || echo "missing")" "$_hp_tot"
-    printf "  • PG 18.7 Drop-In   : %s\n" "$([[ -f "$PG_DROPIN" ]] && echo "converged (${PG_DROPIN})" || echo "missing")"
+    printf "  • PG 18.7 Drop-In   : %s (wal_compression=%s)\n" "$([[ -f "$PG_DROPIN" ]] && echo "converged (${PG_DROPIN})" || echo "missing")" "$_wal_comp"
     printf "  • Storage Udev Rule : %s\n" "$([[ -f "$STORAGE_UDEV_FILE" ]] && echo "converged (${STORAGE_UDEV_FILE})" || echo "missing")"
     printf "  • Ganesha V15 Conf  : %s\n" "$([[ -f "$GANESHA_CONF_ED" && -f "$GANESHA_DROPIN" ]] && echo "converged (${GANESHA_CONF_ED})" || echo "absent")"
     printf "  • PigeonCoop Drop-In: %s\n" "$([[ -f "$COOP_DROPIN" ]] && echo "converged (${COOP_DROPIN})" || echo "absent")"
@@ -242,7 +472,21 @@ if [[ "$ACTION" == "status" ]]; then
 fi
 
 if [[ "$ACTION" != "apply" ]]; then
-    log_fatal "Unknown action '${ACTION}' (expected: check | apply | status)"
+    log_fatal "Unknown action '${ACTION}' (expected: check | apply | status | verify | rollback)"
+fi
+
+_resolve_mem_profile
+
+if [[ "$DRY_RUN" == "true" ]]; then
+    log_brak "Dry-Run: BrakerBox-VF2:BlackDrive (${MEM_GB} GiB RAM profile -> shared_buffers=${PG_SHARED_BUFFERS}, HugePages=${PG_HUGEPAGES})"
+    _check_preconditions || true
+    log_ok "[DRY-RUN] Layer 1: Would converge ${SYSCTL_FILE} (dirty=32M/128M, HugePages=${PG_HUGEPAGES}, 2 MiB CUBIC TCP)"
+    log_ok "[DRY-RUN] Layer 2: Would converge ${PG_DROPIN} (io_method=io_uring, eic=16, io_combine_limit=256kB, wal_compression=lz4) & ${PG_SVC_DROPIN}"
+    log_ok "[DRY-RUN] Layer 3: Would converge ${STORAGE_UDEV_FILE} (nvme ra=256 / mmcblk ra=512 after add_random=0), APST=0/PS=0, SD noatime/commit=60, Btrfs zstd:1 & ${JOURNALD_DROPIN}"
+    log_ok "[DRY-RUN] Layer 4: Would render warning-free ${GANESHA_CONF_ED} & ${GANESHA_DROPIN} (MemoryHigh=${GANESHA_MEM_HIGH})"
+    log_ok "[DRY-RUN] Layer 5: Would converge ${COOP_DROPIN} (GOMEMLIMIT=${COOP_GOMEMLIMIT}, GOGC=100, MemoryHigh=${COOP_MEM_HIGH}) & mask non-broker/RPC daemons"
+    log_ok "[DRY-RUN] Layer 6: Would converge ${TUNE_SCRIPT} & ${TUNE_SERVICE} (3-way PLIC IRQ, eth0 1024/1024 50/250/16 RPS=0, 1.5 GHz performance)"
+    exit 0
 fi
 
 if [[ $EUID -ne 0 ]]; then
@@ -251,27 +495,13 @@ fi
 
 _check_preconditions
 
-# Resolve 8 GB vs 4 GB VisionFive 2 memory profile
-MEM_GB="$(_detect_mem_gb)"
-if (( MEM_GB >= 6 )); then
-    PG_SHARED_BUFFERS="2GB"
-    PG_EFFECTIVE_CACHE="5GB"
-    PG_WORK_MEM="32MB"
-    PG_MAINT_WORK_MEM="512MB"
-    PG_HUGEPAGES="1155"
-    GANESHA_MEM_HIGH="2560M"
-    COOP_GOMEMLIMIT="256MiB"
-    COOP_MEM_HIGH="384M"
-else
-    PG_SHARED_BUFFERS="1GB"
-    PG_EFFECTIVE_CACHE="2GB"
-    PG_WORK_MEM="16MB"
-    PG_MAINT_WORK_MEM="256MB"
-    PG_HUGEPAGES="600"
-    GANESHA_MEM_HIGH="1024M"
-    COOP_GOMEMLIMIT="192MiB"
-    COOP_MEM_HIGH="256M"
-fi
+# Clear stale Slonik btrfs-blacklist files if transitioning from a pure-SQL Slonik build
+for _slonik_bl in /etc/modprobe.d/95-brakerbox-vf2-slonik18-blacklist.conf /etc/modprobe.d/95-brakerbox-vf2-slonik19-blacklist.conf; do
+    if [[ -f "$_slonik_bl" ]]; then
+        rm -f "$_slonik_bl"
+        log_ok "Removed stale Slonik btrfs blacklist (${_slonik_bl})"
+    fi
+done
 
 # 1. Kernel VM bounded writeback (32M/128M), L2-aware 2 MiB CUBIC TCP & exact Sv39 HugePages
 #    Note: Linux 6.12.5-starfive omits tcp_bbr, sch_htb, sch_fq_codel & cls_flower (cubic + pfifo_fast);
@@ -317,9 +547,13 @@ else
     log_skip "BlackDrive kernel VM, HugePages & TCP sysctls already converged (${SYSCTL_FILE})"
 fi
 
-# 2. PostgreSQL 18.7 io_uring + SN770 HMB (eic=16, io_combine_limit=256kB) + VIP cgroup QoS
+# 2. PostgreSQL 18.7 io_uring + DRAM-less HMB (eic=16, io_combine_limit=256kB, wal_compression=lz4) + VIP cgroup QoS
 WANT_PG="# DREW-V Labs // BrakerBox-VF2:BlackDrive PostgreSQL 18.7 io_uring Tuning
 # Target: StarFive VisionFive 2 (4x SiFive U74 2-Wide In-Order @ 1.5GHz, 4Kn NVMe PCIe Gen2 x1)
+# Verified on WD_BLACK SN7100 (MDTS=7 512 KiB, 32 MiB HMB) & SN770:
+# - io_method=io_uring avoids JH7110 PLDA multi-queue MSI-X storm under worker mode
+# - effective_io_concurrency=16 matches 32 MiB active HMB sweet spot
+# - wal_compression=lz4 lifts post-checkpoint In-Order U74 OLTP +31.8% vs zstd while retaining FPI compression
 max_connections = 150
 max_worker_processes = 12
 max_parallel_workers = 4
@@ -342,7 +576,7 @@ io_combine_limit = 256kB
 io_max_combine_limit = 512kB
 track_io_timing = on
 
-wal_compression = zstd
+wal_compression = lz4
 wal_buffers = 64MB
 wal_writer_delay = 20ms
 wal_writer_flush_after = 1MB
@@ -401,10 +635,10 @@ elif [[ -f "$PG_DROPIN" ]]; then
     log_skip "BlackDrive PostgreSQL 18.7 drop-in & VIP QoS already converged (${PG_DROPIN})"
 fi
 
-# 3. Dual-media storage queue udev rule (NVMe + microSD), SN770 APST=0/PS=0, mount alignment & 32M journald
+# 3. Dual-media storage queue udev rule (NVMe + microSD), NVMe APST=0/PS=0, mount alignment & 32M journald
 #    NOTE: Linux 6.12 blk-sysfs queue_limits_commit_update() resets read_ahead_kb to 128 KiB whenever
 #    queue/add_random is written; read_ahead_kb MUST therefore appear LAST on every rule and boot script.
-#    NOTE: Keep PCIe MRRS=512B stock on SN770 (4096B regressed 4K psync -17.5% on PCIe Gen2 x1).
+#    NOTE: Keep PCIe MRRS=512B stock on SN7100/SN770 (4096B regressed 4K psync on PCIe Gen2 x1).
 WANT_STORAGE_UDEV='# DREW-V Labs // BrakerBox-VF2:BlackDrive Dual-Media Storage Queue Tuning
 # - NVMe (PCIe Gen2 x1 4Kn): none, rq_affinity=1 (single 2MB L2 LLC), io_timeout=3000ms (10x faster PLDA lost-MSI poll), ra=256K
 # - microSD (DW MMC HS 4-bit): none, rq_affinity=2 (pinned to CPU 2 dw-mci IRQ), ra=512K
@@ -644,11 +878,13 @@ MemoryHigh=${GANESHA_MEM_HIGH}"
     fi
 fi
 
-# 5. PigeonCoop QoS drop-in & non-broker bloat daemon stripping
+# 5. PigeonCoop QoS drop-in (GOMEMLIMIT=256MiB + GOGC=100; GOGC=200 regressed RSS & p99) & non-broker daemon strip
 if systemctl list-unit-files pigeoncoop.service >/dev/null 2>&1; then
     WANT_COOP="# Managed by BrakerRak (brakerbox-vf2-blackdrive.sh)
+# Empirical P2 profile pairs batch_size=4000 / flush_interval=50ms / queue_size=131072 with GOGC=100
 [Service]
 Environment=GOMEMLIMIT=${COOP_GOMEMLIMIT}
+Environment=GOGC=100
 CPUWeight=100
 IOWeight=100
 MemoryHigh=${COOP_MEM_HIGH}"
@@ -656,7 +892,7 @@ MemoryHigh=${COOP_MEM_HIGH}"
         printf '%s\n' "$WANT_COOP" | brak_atomic_write "$COOP_DROPIN" 0644
         systemctl daemon-reload
         systemctl is-active --quiet pigeoncoop.service 2>/dev/null && systemctl restart pigeoncoop.service || true
-        log_ok "Applied PigeonCoop GOMEMLIMIT=${COOP_GOMEMLIMIT} & QoS drop-in (${COOP_DROPIN})"
+        log_ok "Applied PigeonCoop GOMEMLIMIT=${COOP_GOMEMLIMIT}, GOGC=100 & QoS drop-in (${COOP_DROPIN})"
     else
         log_skip "PigeonCoop QoS drop-in already converged (${COOP_DROPIN})"
     fi
@@ -674,7 +910,7 @@ MemoryHigh=${COOP_MEM_HIGH}"
     fi
 fi
 
-# Strip non-broker bloat daemons & reap broken StarFive SysV isp-ctrl loop
+# Strip non-broker bloat & NFSv3/RPC daemons + reap broken StarFive SysV isp-ctrl loop
 # (Strictly preserves NetworkManager / systemd-networkd / ssh / postgres / ganesha / pigeoncoop!)
 _STRIP_UNITS=(
     isp-ctrl.service
@@ -683,6 +919,11 @@ _STRIP_UNITS=(
     docker.socket
     containerd.service
     docker-registry.service
+    rpcbind.service
+    rpcbind.socket
+    nfs-ganesha-lock.service
+    rpc-statd.service
+    sysstat-rotate.timer
 )
 _STRIPPED_ANY="false"
 for _u in "${_STRIP_UNITS[@]}"; do
@@ -701,9 +942,9 @@ for _u in "${_STRIP_UNITS[@]}"; do
     fi
 done
 if [[ "$_STRIPPED_ANY" == "true" ]]; then
-    log_ok "Disabled & masked non-broker daemons (isp-ctrl, exim4, docker/containerd/registry)"
+    log_ok "Disabled & masked non-broker/RPC daemons (isp-ctrl, exim4, docker/containerd/registry, rpcbind, nfs-ganesha-lock)"
 else
-    log_skip "Non-broker bloat daemons already masked & reaped"
+    log_skip "Non-broker & NFSv3/RPC bloat daemons already masked & reaped"
 fi
 
 # 6. Boot-persistent 3-way PLIC IRQ isolation, starfive-dwmac NIC, NVMe APST/queues & 1.5 GHz governor

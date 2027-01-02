@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "phase": "phase-3",
+  "gate_status": "PASS",
+  "completed_at_utc": "2027-01-02T05:55:53Z",
+  "run_id": "20270101-blackdrive-sn7100-gemini-4-neon-extra",
+  "edition": "BrakerBox-VF2:BlackDrive",
+  "drive_subgroup": "sn7100",
+  "deliverables": {
+    "build_spec": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/build.md",
+      "sha256": "e46af9030c794cf0dd8259636cf82d185948a462db94bd1e0b11f4a224d6fae1",
+      "bytes": 16568
+    },
+    "tuning_process": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/tuning-process.md",
+      "sha256": "965b488205fcf9e2363829de88b72fbba3366c7d75b7b95dc5d41d86588bf357",
+      "bytes": 34723
+    },
+    "tuner_script": {
+      "path": "src/deeptune/brakerbox-vf2-blackdrive.sh",
+      "sha256": "8ec690f425bec712f1ea8f31b06643c8290c159ae9f604e22daa1f66fa4e11f3",
+      "bytes": 51706
+    },
+    "provenance_run": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/provenance.json",
+      "sha256": "62593600941ba5f1d5a2e0afd10605ab2e3c3c715c379a90577a11530afa1bf9",
+      "bytes": 7838
+    },
+    "provenance_release": {
+      "path": "releases/brakerrak/drewvlabs-brakerbox-vf2-blackdrive-provenance.json",
+      "sha256": "62593600941ba5f1d5a2e0afd10605ab2e3c3c715c379a90577a11530afa1bf9",
+      "bytes": 7838
+    },
+    "golden_image_zst": {
+      "path": "releases/brakerrak/drewvlabs-brakerbox-vf2-blackdrive-debian-13-riscv64.img.zst",
+      "sha256": "42156c5dfacb383988bb5811973e0b6e63f04f4398701cc1804d34ea6d6e3fb9",
+      "bytes": 273462245,
+      "compressed_mib": 260.79,
+      "raw_image_mib": 2651,
+      "sysprepped_ext4_mib": 734.0,
+      "compression_ratio_pct": 9.84,
+      "hygiene_audit": "PASS (BRAKERRAK:AUDIT:OK)"
+    },
+    "golden_image_sha256_sidecar": {
+      "path": "releases/brakerrak/drewvlabs-brakerbox-vf2-blackdrive-debian-13-riscv64.img.zst.sha256",
+      "sha256": "80822f290acd74078357a92f175483979ae97443709a2ab25c679e9751b8a678",
+      "bytes": 127
+    }
+  },
+  "live_validation": {
+    "bash_n_syntax": "PASS",
+    "apply_dry_run": "PASS",
+    "rollback_dry_run": "PASS",
+    "live_rollback_then_verify_expected_fail_count": 13,
+    "brakerrak_pass1_reapply": "PASS",
+    "brakerrak_pass2_idempotency_skips": 62,
+    "edition_layer_idempotency_skips": "12/12",
+    "udevadm_trigger_linux_6_12_ordering": "PASS (nvme0n1 ra=256, mmcblk1 ra=512)",
+    "verify_after_reapply": "PASS",
+    "day1_ort_assertions": "12/12 PASS",
+    "day1_ort_public_snapshot_sha256": "fce9045a666e61e0ab446cba74466bc3f7475decec03fb355bac7f95d3153093",
+    "day1_ort_kernel_bus_errors": 0,
+    "day1_ort_thermal_5s_mean_c": 34.94,
+    "day1_ort_cpu_clock_mhz": 1500.0,
+    "remote_staging_cleaned": true
+  },
+  "gate_3_checks": {
+    "cross_artifact_parameter_alignment": "PASS (14/14 tokens across 4 artifacts)",
+    "artifact_sha256_manifest_integrity": "PASS (8/8 matched)",
+    "golden_image_sidecar_shasum_check": "PASS",
+    "brakerrak_ci_hygiene_forbidden_rules": "PASS (0 violations across 9 authored files)",
+    "pytest_edition_ci_shell_safety": "PASS (177/177)"
+  }
+}

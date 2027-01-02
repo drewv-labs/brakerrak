@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "phase": "phase-2-racecar-trim",
+  "gate_status": "PASS",
+  "completed_at_utc": "2027-01-02T04:28:05Z",
+  "run_id": "20270101-blackdrive-sn750-gemini-4-neon-extra",
+  "generator_model": "gemini-4-neon-extra",
+  "footprint_diff": {
+    "packages_pre_trim": 583,
+    "packages_post_trim": 510,
+    "packages_removed_count": 73,
+    "rootfs_used_pre_trim_mib": 1901,
+    "rootfs_used_post_trim_mib": 1031,
+    "rootfs_reclaimed_mib": 870,
+    "rootfs_reduction_pct": 45.8,
+    "removed_categories": [
+      "GCC/G++/CPP 15 & Binutils toolchain + *-dev headers + sanitizers (gcc-15, g++-15, binutils, libc6-dev, libstdc++-15-dev, libasan8/tsan2/lsan0/ubsan1)",
+      "Legacy PostgreSQL 19 packages & stale /var/lib/postgresql/{18/main,19} on UFS + /var/lib/rvdk/pgdg-riscv64/19",
+      "Prior BlaiseBox A100 runtime (/opt/spacemit-a100, spacemit-tcm, blaisebox-* wrappers)",
+      "Temporary Phase 1 bench tools & Ceph/Gluster libs (fio, iperf3, librados2, librbd1, libglusterfs0)",
+      "Unused ZFS out-of-tree kernel module package, man-db, manpages, groff-base, non-EN locales & /usr/share/doc bloat"
+    ],
+    "preserved_critical_packages": [
+      "linux-image-6.18.3-9-spacemit-generic",
+      "linux-modules-6.18.3-9-spacemit-generic",
+      "linux-firmware-spacemit",
+      "linux-firmware-realtek",
+      "opensbi-spacemit",
+      "u-boot-spl-spacemit",
+      "esos-spacemit",
+      "spacemit-ec-firmware",
+      "spacemit-udev-rules",
+      "grub-efi-riscv64",
+      "flash-kernel",
+      "postgresql-18",
+      "postgresql-client-18",
+      "liburing2",
+      "liblz4-1",
+      "libzstd1",
+      "nfs-ganesha",
+      "nfs-ganesha-vfs",
+      "nfs-common",
+      "lvm2",
+      "xfsprogs",
+      "btrfs-progs",
+      "nvme-cli",
+      "mosquitto",
+      "mosquitto-clients",
+      "linux-perf",
+      "btop",
+      "git",
+      "gnupg",
+      "zstd",
+      "gdisk",
+      "cloud-guest-utils"
+    ],
+    "masked_units": [
+      "rpcbind.socket",
+      "rpcbind.service",
+      "nfs-ganesha-lock.service",
+      "spacemit-gmac-led.service",
+      "apparmor.service",
+      "cron.service",
+      "console-setup.service",
+      "keyboard-setup.service",
+      "setvtrgb.service",
+      "systemd-pstore.service",
+      "uuidd.socket",
+      "networkd-dispatcher.service",
+      "getty@tty1.service",
+      "dpkg-db-backup.timer",
+      "fstrim.timer",
+      "logrotate.timer",
+      "e2scrub_all.timer",
+      "xfs_scrub_all.timer",
+      "man-db.timer"
+    ]
+  },
+  "post_trim_parity_verification": {
+    "broker_restart_and_replay_smoke": {
+      "services_restarted": ["postgresql@18-main", "nfs-ganesha", "mosquitto", "pigeoncoop"],
+      "pre_restart_rows": "5000/5000 (ids 9234450..9239452)",
+      "post_restart_rows": "5000/5000 (ids 9239456..9244458)",
+      "status": "PASS (zero drops, monotonic IDs)"
+    },
+    "burst_sanity": {
+      "pg18_s100_c16_rw_tps": 4742.10,
+      "pg18_s100_c16_ro_tps": 41330.66,
+      "nfsv42_1m_write_mibs": 112.0,
+      "nfsv42_1m_write_p99_ms": 82.3,
+      "nfsv42_1m_read_mibs": 112.1,
+      "nfsv42_1m_read_p99_ms": 73.9,
+      "pigeoncoop_24k_delivery": "359995/359995 (100.00%)"
+    },
+    "sustained_triple_play_parity": {
+      "duplex_60s": {"pg_tps": 750.37, "pg_p99_ms": 31.03, "nfs_read_mibs": 108.7, "nfs_write_mibs": 93.6, "coop_delivery_pct": 100.00, "coop_p99_ms": 164.33, "nic_drops": 0, "ganesha_high": 0, "soc_max_c": 34.0, "nvme_max_c": 29, "throttles": 0},
+      "egress_45s": {"pg_tps": 1142.94, "pg_p99_ms": 20.69, "nfs_read_mibs": 110.6, "coop_delivery_pct": 100.00, "coop_p99_ms": 84.36, "nic_drops": 0, "ganesha_high": 0, "soc_max_c": 34.0, "nvme_max_c": 29, "throttles": 0},
+      "regression_verdict": "ZERO_REGRESSION"
+    }
+  },
+  "rollback_notes": [
+    "Reinstall any trimmed developer/diagnostic package via: sudo rm -f /etc/dpkg/dpkg.cfg.d/01-brakerbox-nodoc && sudo apt-get update && sudo apt-get install -y build-essential fio iperf3 man-db",
+    "Unmask any trimmed systemd timer/service via: sudo systemctl unmask <unit> && sudo systemctl enable --now <unit>"
+  ]
+}

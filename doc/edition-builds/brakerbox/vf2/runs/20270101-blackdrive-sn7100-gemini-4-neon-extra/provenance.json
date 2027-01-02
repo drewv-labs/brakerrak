@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "schema": "riscv-commons.brakerrak.edition-provenance.v1",
+  "run_id": "20270101-blackdrive-sn7100-gemini-4-neon-extra",
+  "edition": "BrakerBox-VF2:BlackDrive",
+  "role": "brakerbox",
+  "board_tag": "vf2",
+  "variant": "blackdrive",
+  "generator_model": "gemini-4-neon-extra",
+  "emitted_at_utc": "2027-01-02T05:55:53Z",
+  "tags": {
+    "arch": "riscv64",
+    "board": "starfive/vf2",
+    "dt_model": "StarFive VisionFive 2 v1.3B",
+    "soc": "starfive/jh7110",
+    "harts_total": 4,
+    "harts_topology": "4x SiFive U74-MC (2-Wide In-Order @ 1.50 GHz, 32 KiB L1I + 32 KiB L1D/hart, 2 MiB unified shared L2 CCACHE)",
+    "os": "Debian GNU/Linux forky/sid",
+    "kernel": "6.12.5-starfive #70SF SMP Sun Sep 28 11:33:07 UTC 2025 riscv64",
+    "boot_media": "sd",
+    "boot_device": "/dev/mmcblk1 (119.2 GiB microSD, GPT 512B LBA, mmcblk1p4 ext4 /)",
+    "drive_subgroup": "sn7100",
+    "drive_model": "sn7100",
+    "drive_model_exact": "WD_BLACK SN7100 1TB",
+    "drive_pci_id": "15b7:5045",
+    "drive_firmware": "7615M0WD",
+    "drive_serial": "26035J800579",
+    "pcie_gen_width": "Gen2 x1 (5.0 GT/s x1 downgraded from 16.0 GT/s x4; MaxPayload 128B, MRRS 512B, ASPM Disabled)",
+    "mdts_kib": 512,
+    "hmb_state": "enabled (EHM=1, HSIZE=8192 x 4KiB = 32 MiB across 8 descriptors; drive hmpre=64 MiB, hmmaxd=8)",
+    "dma_coherence": "noncoherent (0 DT dma-coherent nodes, DMA32 1536 MiB CMA, CONFIG_SWIOTLB=y, starfive-dwmac 40/40-bit DMA)",
+    "fs_type": "4kn-ext4 (/mnt/nvme_pgdata; CONFIG_XFS_FS unset in 6.12.5-starfive) + 4kn-btrfs (compress=zstd:1 on /mnt/nfs_vault)",
+    "4kn": true,
+    "broker_mode": "nvme-direct",
+    "primary_nic": "eth0 (starfive-dwmac + YT8531 1GbE Full, MTU 1500, 1024/1024 rings, rx-usecs=50[hw49]/tx-usecs=250/tx-frames=16, cubic+pfifo_fast, 2 MiB TCP, RPS=0/XPS=0, PLIC IRQ 15-17 -> CPU 3)",
+    "broker_stack": {
+      "postgresql": "18.7-1.pgdg+5 (liburing.so.2, liblz4.so.1, libzstd.so.1; io_method=io_uring, eic=16, io_combine_limit=256kB, io_max_combine_limit=512kB, wal_compression=lz4)",
+      "nfs_ganesha": "V15.13 (15.13-4, FSAL_VFS, warning-free ganesha-blackdrive.conf, RPC_Ioq_ThrdMax=256, MemoryHigh=2560M, rpcbind-free NFSv4)",
+      "pigeoncoop": "eb7e1d0 (go1.27.5, CGO_ENABLED=0 GOARCH=riscv64 GORISCV64=rva20u64, batch_size=4000, flush_interval=50ms, queue_size=131072, GOMEMLIMIT=256MiB, GOGC=100)",
+      "riscv_data_kit_commit": "79df392",
+      "brakerrak_commit": "a66446f"
+    }
+  },
+  "phase_gates": {
+    "phase_0_baseline": "PASS",
+    "phase_1_deeptune_profile": "PASS",
+    "phase_2_racecar_trim_and_reverify": "PASS",
+    "phase_3_docs_script_golden_image": "PASS"
+  },
+  "golden_image": {
+    "filename": "drewvlabs-brakerbox-vf2-blackdrive-debian-13-riscv64.img.zst",
+    "sha256": "42156c5dfacb383988bb5811973e0b6e63f04f4398701cc1804d34ea6d6e3fb9",
+    "sidecar": "drewvlabs-brakerbox-vf2-blackdrive-debian-13-riscv64.img.zst.sha256",
+    "sidecar_sha256": "80822f290acd74078357a92f175483979ae97443709a2ab25c679e9751b8a678",
+    "compressed_bytes": 273462245,
+    "compressed_mib": 260.79,
+    "raw_image_mib": 2651,
+    "sysprepped_ext4_mib": 734.0,
+    "sysprepped_files": 21164,
+    "compression_ratio_pct": 9.84,
+    "zstd_level": 19,
+    "sector_size_bytes": 512,
+    "partition_table": "gpt",
+    "hygiene_audit": "PASS (BRAKERRAK:AUDIT:OK)",
+    "default_user": "braker",
+    "default_hostname": "brakerbox-vf2"
+  },
+  "day1_ort_validation": {
+    "assertions_passed": "12/12",
+    "kernel_bus_errors": 0,
+    "thermal_5s_mean_c": 34.94,
+    "cpu_clock_mhz": 1500.0,
+    "public_snapshot_sha256": "fce9045a666e61e0ab446cba74466bc3f7475decec03fb355bac7f95d3153093",
+    "pass2_idempotency_skip_count": 62,
+    "edition_layer_skip_count": "12/12"
+  },
+  "benchmark_highlights": {
+    "nvme_4k_psync_vs_iouring_iops": [
+      38894.1,
+      94988.0
+    ],
+    "nvme_8k_mix7030_duplex_mibs": 431.36,
+    "nvme_128k_1j_qd8_mibs": 373.44,
+    "nvme_160gib_sustained_seq_write_mibs": 346.94,
+    "nvme_160gib_sustained_variance_pct": 0.78,
+    "nvme_180s_512x_hmb_8k_fsync16_mibs": 332.1,
+    "nvme_180s_512x_hmb_fsync_p99_p999_ms": [
+      6.914,
+      8.225
+    ],
+    "nvme_sustained_thermal_throttles": 0,
+    "eth0_ping_avg_ms_before_after": [
+      0.351,
+      0.179
+    ],
+    "eth0_gmac_rx_overflow_before_after": [
+      464,
+      310
+    ],
+    "pg18_wal_compression_zstd_vs_lz4_s300_tps": [
+      1233.87,
+      1626.49
+    ],
+    "pg18_sustained_180s_s300_c16_tps_before_after": [
+      1430.71,
+      1714.47
+    ],
+    "pg18_sustained_180s_s300_p99_ms_before_after": [
+      23.663,
+      20.414
+    ],
+    "pg18_s100_c16_rw_peak_tps": 2049.0,
+    "pg18_50m_seed_seconds": 992,
+    "pg18_50m_cold_bitmap_sync0_worker_iouring_odirect_ms": [
+      84060.35,
+      303976.33,
+      45832.86,
+      35757.79
+    ],
+    "pg18_worker_plda_msi_polls": 139,
+    "pg18_odirect_plda_msi_polls": 0,
+    "pigeoncoop_hb_500_p99_ms_before_after": [
+      100.075,
+      50.037
+    ],
+    "pigeoncoop_10k_peak_commit_rows_s_before_after": [
+      4742.0,
+      8003.0
+    ],
+    "pigeoncoop_sustained_5m_4k_multicheckpoint_delivery_pct": 100.0,
+    "pigeoncoop_sustained_5m_4k_committed": 1202000,
+    "pigeoncoop_sustained_5m_4k_seq_gaps": 0,
+    "ganesha_v15_1m_comp50_write_mibs_before_after": [
+      42.83,
+      59.39
+    ],
+    "ganesha_v15_1m_comp50_p999_ms_before_after": [
+      2466.25,
+      1199.57
+    ],
+    "triple_play_60s_pg_s300_tps_before_after": [
+      137.95,
+      210.28
+    ],
+    "triple_play_60s_coop_delivery_pct_before_after": [
+      28.45,
+      97.89
+    ],
+    "racecar_rootfs_mib_before_after": [
+      1721.0,
+      814.7
+    ],
+    "racecar_packages_before_after": [
+      474,
+      400
+    ],
+    "post_trim_pg18_s300_120s_tps": 1707.36,
+    "post_trim_pigeoncoop_4k_120s_delivery_pct": 100.0
+  },
+  "artifacts_sha256": {
+    "golden_image_zst": {
+      "path": "releases/brakerrak/drewvlabs-brakerbox-vf2-blackdrive-debian-13-riscv64.img.zst",
+      "sha256": "42156c5dfacb383988bb5811973e0b6e63f04f4398701cc1804d34ea6d6e3fb9",
+      "bytes": 273462245
+    },
+    "golden_image_sha256_sidecar": {
+      "path": "releases/brakerrak/drewvlabs-brakerbox-vf2-blackdrive-debian-13-riscv64.img.zst.sha256",
+      "sha256": "80822f290acd74078357a92f175483979ae97443709a2ab25c679e9751b8a678",
+      "bytes": 127
+    },
+    "tuner_script": {
+      "path": "src/deeptune/brakerbox-vf2-blackdrive.sh",
+      "sha256": "8ec690f425bec712f1ea8f31b06643c8290c159ae9f604e22daa1f66fa4e11f3",
+      "bytes": 51706
+    },
+    "build_spec": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/build.md",
+      "sha256": "e46af9030c794cf0dd8259636cf82d185948a462db94bd1e0b11f4a224d6fae1",
+      "bytes": 16568
+    },
+    "tuning_process": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/tuning-process.md",
+      "sha256": "965b488205fcf9e2363829de88b72fbba3366c7d75b7b95dc5d41d86588bf357",
+      "bytes": 34723
+    },
+    "phase_0_baseline": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/state/phase-0-baseline.json",
+      "sha256": "de7c2d9f368aedaa09fdfc2df593556176bf2ae103da37d47a4a55f5145505da",
+      "bytes": 6885
+    },
+    "phase_1_checkpoint": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/state/phase-1.json",
+      "sha256": "0fafe3def64f32abcfe4dc17e34d8871cf35df90ea3e757abfd605722a03dc56",
+      "bytes": 10471
+    },
+    "phase_2_checkpoint": {
+      "path": "doc/edition-builds/brakerbox/vf2/runs/20270101-blackdrive-sn7100-gemini-4-neon-extra/state/phase-2.json",
+      "sha256": "2b9ceebf8ff37cbd29ba3d6c6cf831490b80777a80492db651098db39fcf64ab",
+      "bytes": 4817
+    }
+  }
+}

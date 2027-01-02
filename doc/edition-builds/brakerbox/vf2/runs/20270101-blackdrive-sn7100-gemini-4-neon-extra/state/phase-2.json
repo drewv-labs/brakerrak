@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "phase": "phase-2-racecar-bloat-trim",
+  "gate_status": "PASS",
+  "run_id": "20270101-blackdrive-sn7100-gemini-4-neon-extra",
+  "completed_at_utc": "2027-01-02T05:36:00Z",
+  "generator_model": "gemini-4-neon-extra",
+  "pass_fail_criteria": {
+    "bloat_packages_and_caches_purged": true,
+    "minimal_broker_runtime_and_forensics_preserved": true,
+    "failed_systemd_units_zero": true,
+    "post_trim_sustained_pg18_parity_confirmed": true,
+    "post_trim_sustained_pigeoncoop_zero_drop_confirmed": true,
+    "post_trim_burst_sanity_zero_drop_confirmed": true,
+    "post_trim_broker_restart_and_replay_durability_confirmed": true,
+    "rpcbind_free_nfsv4_io_confirmed": true
+  },
+  "disk_footprint_diff": {
+    "pre_trim_bytes": 1804599296,
+    "pre_trim_mib": 1721.0,
+    "post_trim_bytes": 854249472,
+    "post_trim_mib": 814.7,
+    "reclaimed_mib": 906.3,
+    "reduction_pct": -52.7
+  },
+  "package_diff": {
+    "pre_trim_count": 474,
+    "post_trim_count": 400,
+    "removed_count": 74,
+    "removed_categories": [
+      "C/C++ compiler & build toolchain (build-essential, gcc-16, g++-16, cpp-16, binutils*, dpkg-dev, fakeroot, make, libc6-dev, linux-libc-dev, libstdc++-16-dev, libgcc-16-dev, libasan8, libtsan2, libubsan1, liblsan0, manpages-dev)",
+      "Unused PostgreSQL 19 (postgresql-19, postgresql-client-19)",
+      "Phase 1 temporary benchmark tools & Ceph/Gluster/RDMA/Boost dep tree (fio, iperf3, iperf3-client, librados2, librbd1, libgfapi0, libglusterfs0, libboost-*, libibverbs1, librdmacm1t64, libnbd0, libnfs14, libsctp1)",
+      "Unsupported kernel filesystem tools (xfsprogs; CONFIG_XFS_FS not set in 6.12.5-starfive)"
+    ],
+    "preserved_forensics_and_runtime": [
+      "postgresql-18 (18.7-1.pgdg+5)",
+      "postgresql-client-18 (pgbench, psql)",
+      "nfs-ganesha + nfs-ganesha-vfs (15.13-4)",
+      "pigeoncoop + pigeons + pigeoneer (eb7e1d0)",
+      "btrfs-progs (7.3-1)",
+      "lvm2 (lvs, vgs, pvs)",
+      "nvme-cli (2.16-1)",
+      "ethtool (1:6.14.2-1)",
+      "linux-perf (7.3.9-1)",
+      "network-manager, openssh-server, zstd, rsync, python3, git, brakerrak, rvdk"
+    ]
+  },
+  "service_diff": {
+    "masked_and_removed": [
+      "rpcbind.service",
+      "rpcbind.socket",
+      "nfs-ganesha-lock.service",
+      "rpc-statd.service",
+      "sysstat-rotate.timer"
+    ],
+    "disabled_redundant": [
+      "pigeoneer.service (pigeoncoop self_observe=true active)"
+    ],
+    "active_running_services_count": 12,
+    "active_running_services": [
+      "dbus.service",
+      "NetworkManager.service",
+      "nfs-ganesha.service",
+      "pigeoncoop.service",
+      "postgresql@18-main.service",
+      "serial-getty@ttyS0.service",
+      "ssh.service",
+      "systemd-journald.service",
+      "systemd-logind.service",
+      "systemd-timesyncd.service",
+      "systemd-udevd.service",
+      "user@1001.service"
+    ],
+    "listening_tcp_ports": [22, 1883, 2049, 5432],
+    "failed_units": 0
+  },
+  "post_trim_parity_verification": {
+    "pg18_sustained_s300_120s_c16": {
+      "phase1_tps": 1714.47,
+      "post_trim_tps": 1707.36,
+      "delta_pct": -0.41,
+      "p50_ms": 8.083,
+      "p95_ms": 13.971,
+      "p99_ms": 18.89,
+      "p999_ms": 217.506,
+      "verdict": "PARITY_PASS (p99 improved -7.5% vs Phase 1 20.41ms)"
+    },
+    "pigeoncoop_burst_6k_15s": {
+      "published": 92999,
+      "committed": 92999,
+      "delivery_pct": 100.0,
+      "dropped": 0,
+      "seq_gaps": 0
+    },
+    "pigeoncoop_sustained_4k_120s_multicheckpoint": {
+      "published": 482005,
+      "committed": 482005,
+      "delivery_pct": 100.0,
+      "dropped": 0,
+      "seq_gaps": 0,
+      "p50_ms": 242.519,
+      "p95_ms": 995.209,
+      "p99_ms": 1378.225,
+      "p999_ms": 1642.641,
+      "phase1_p50_ms": 241.433,
+      "verdict": "PARITY_PASS (100.00% zero drop across live CHECKPOINT)"
+    },
+    "broker_restart_and_replay_smoke": {
+      "pre_restart_published": 1104,
+      "pre_restart_persisted_after_restart": 1104,
+      "post_restart_published": 1104,
+      "post_restart_persisted": 1104,
+      "services_active_after_restart": ["postgresql@18-main", "nfs-ganesha", "pigeoncoop"],
+      "rpcbind_free_nfsv41_smoke": "PASS"
+    },
+    "quiescent_10s_perf_post_trim": {
+      "cycles": 399719957,
+      "cycles_vs_phase0_pct": -31.7,
+      "instructions": 218711108,
+      "llc_load_misses": 3397784,
+      "context_switches": 4697,
+      "cpu_migrations": 12,
+      "sfctemp_c": 35.45,
+      "available_ram_gib": 4.9
+    }
+  },
+  "rollback_notes": [
+    "Reinstall purged dev/bench packages on demand via: sudo apt-get update && sudo apt-get install -y fio iperf3 build-essential",
+    "Re-enable NFSv3 RPC daemons if legacy NFSv3 is ever required: sudo systemctl unmask rpcbind.service rpcbind.socket nfs-ganesha-lock.service rpc-statd.service"
+  ]
+}

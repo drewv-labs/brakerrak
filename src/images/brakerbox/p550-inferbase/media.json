@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "board": "brakerbox/p550-inferbase",
+  "tag": "p550-inferbase",
+  "name": "BrakerBox-P550:InferBase (SiFive HiFive Premier P550 EIC7700X @ 1.80 GHz Hybrid DataBroker + ESWIN 20T NPU + 4x AI DSP + PCIe 4Kn NVMe + Dual-1GbE bond0)",
+  "role": "brakerbox",
+  "variant": "inferbase",
+  "soc": "eswin/eic7700x",
+  "arch": "riscv64",
+  "default_os": "rockos-trixie",
+  "default_user": "braker",
+  "release_tag": "brakerrak-v1",
+  "media": {
+    "usb": {
+      "mode": "uboot_ext4",
+      "description": "U-Boot ext4 recovery USB stick for P550 onboard HS400 eMMC flashing (es_fs write usb 0 -> mmc 0; RockOS 6.6.88-win2030 1.80 GHz Hybrid PG18.7 io_uring + Ganesha 5.9 + PigeonCoop + ESWIN 20T NPU + 4x AI DSP + bond0)",
+      "image": "drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img.zst",
+      "sha256": "0578a7ce6df938bdae5c69858ca06b47aecd7a3589fd9402cfb6ce2526fb3b48",
+      "uboot_payload": "drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img",
+      "fs_label": "P550_INFER",
+      "min_size_gib": 16,
+      "max_safe_gib": 256,
+      "min_image_mib": 100,
+      "post_flash_notes": [
+        "======================================================================",
+        " BrakerBox-P550:InferBase (SiFive HiFive Premier P550, 1.80 GHz Hybrid):",
+        "   1. Install a dedicated PCIe NVMe SSD (e.g. 1TB WD_BLACK SN850X)",
+        "      in the PCIe Gen3 x4 slot and connect both end0 + end1 1GbE ports",
+        "      for dual-NIC bond0 (balance-alb, permanent end0 MAC).",
+        "   2. Connect serial console (115200 8N1 on /dev/ttyUSB2), halt U-Boot",
+        "      autoboot, and flash the onboard HS400 eMMC (mmc 0):",
+        "        => usb reset",
+        "        => ls usb 0",
+        "        => es_fs write usb 0 drewvlabs-brakerbox-p550-inferbase-rockos-trixie-riscv64.img mmc 0",
+        "        => reset",
+        "   3. First boot automatically regenerates unique machine-id & SSH",
+        "      host keys, brings up dual-1GbE bond0 using end0's permanent MAC,",
+        "      expands the eMMC root ext4 partition (mmcblk0p3), and loads the",
+        "      ESWIN 20T NPU (1.50 GHz) + 4x AI DSP (1.04 GHz) with non-root udev.",
+        "   4. Default account: braker (UID 1000, passworded sudo).",
+        "      - SSH: ssh braker@<p550-ip> (default password: raktime!)",
+        "        Change immediately with: passwd",
+        "   5. Activate the PCIe NVMe (4Kn Dual-LVM + fresh PG 18.7 io_uring",
+        "      cluster + warning-free Ganesha 5.9 + unique PigeonCoop secrets):",
+        "      sudo brakerrak init-payload",
+        "   6. Validate Hybrid DataBroker + ESWIN 20T NPU & Day-1 readiness:",
+        "      sudo /opt/eswin/bin/es_hw_watcher -i 1 -c 2",
+        "      sudo brakerrak deeptune --role brakerbox --tune inferbase status",
+        "      sudo brakerrak ort --stage day1-post-forge",
+        "======================================================================"
+      ]
+    }
+  },
+  "quirks": [
+    "fusb",
+    "hdmi"
+  ]
+}

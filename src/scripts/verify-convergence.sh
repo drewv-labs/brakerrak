@@ -56,7 +56,7 @@ done
 
 if [[ $EUID -ne 0 && "$_HAS_STAGE_DIR" != "true" ]]; then
     if [[ -n "${BASH_SOURCE[0]:-}" && -f "${BASH_SOURCE[0]}" ]] && command -v sudo >/dev/null 2>&1; then
-        _sudo_preserve_env="BRAKERRAK_NODE_ENV,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_NO_PROGBAR,BRAKERRAK_TARGET,BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_LEGACY_RVDK_COMPAT,BRAKERRAK_SYSFS_ROOT,BRAKERRAK_DEV_ROOT,BRAKERRAK_DT_ROOT,BOARD_SLUG,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_ENV_FILE,RVDK_BASE_URL,RVDK_NO_PROGBAR,NO_PROGBAR,APT_UPDATED,TS_AUTHKEY,RVDK_INSTALL_SHA256,BRAKERRAK_INSTALL_SHA256,TERM,COLORTERM,LINES,COLUMNS,LANG,LC_ALL"
+        _sudo_preserve_env="BRAKERRAK_NODE_ENV,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_NO_PROGBAR,BRAKERRAK_TARGET,BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_LEGACY_RVDK_COMPAT,BRAKERRAK_SYSFS_ROOT,BRAKERRAK_DEV_ROOT,BRAKERRAK_DT_ROOT,BOARD_SLUG,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_ENV_FILE,RVDK_BASE_URL,RVDK_NO_PROGBAR,RVDK_KEEP_VENDOR_MIRRORS,RVDK_REPROBE_MIRRORS,NO_PROGBAR,APT_UPDATED,TS_AUTHKEY,RVDK_INSTALL_SHA256,BRAKERRAK_INSTALL_SHA256,TERM,COLORTERM,LINES,COLUMNS,LANG,LC_ALL"
         exec sudo --preserve-env="$_sudo_preserve_env" bash "${BASH_SOURCE[0]}" "$@"
     else
         log_fatal "Run as root or via 'sudo brakerrak verify'."
@@ -308,8 +308,8 @@ while [[ $# -gt 0 ]]; do
             brak_require_arg "--out-dir" "$SNAP_DIR"
             shift
             ;;
-        --force-wipe-nvme|--force-wipe-raid|--force-rebuild-pg|--force-build|--compile-pg|--no-pkg-cache)
-            # Forward destructive/compile flags ONLY to Stage 1 so Stage 2 validates idempotency
+        --force-wipe-nvme|--force-wipe-raid|--force-rebuild-pg|--force-build|--compile-pg|--no-pkg-cache|--reprobe-mirrors)
+            # Forward destructive/compile/reprobe flags ONLY to Stage 1 so Stage 2 validates idempotency
             PASS1_ARGS+=("$1")
             shift
             ;;

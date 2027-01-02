@@ -254,6 +254,11 @@ def test_flat_edition_store_naming_and_resolution() -> None:
         f'printf "21:%s\\n" "$(brak_resolve_edition_script '
         f'{eng} brakerbox eswin-eic7700x singledrive)"\n'
         f'printf "22:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 blackdrive)"\n'
+        f'printf "70:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox sifive/p550 inferbase)"\n'
+        f'printf "71:%s\\n" "$(brak_resolve_edition_script '
+        f'{eng} brakerbox eswin-eic7700x inferbase)"\n'
+        f'printf "72:%s\\n" "$(brak_resolve_edition_script {eng} devbox p550 inferbase)"\n'
         f'printf "23:%s\\n" "$(brak_resolve_edition_script '
         f'{eng} blaisebox orangepi/rv2 hailo8)"\n'
         f'printf "24:%s\\n" "$(brak_resolve_edition_script '
@@ -349,6 +354,9 @@ def test_flat_edition_store_naming_and_resolution() -> None:
     assert out["20"].endswith("/src/deeptune/brakerbox-p550-blackdrive.sh")
     assert out["21"].endswith("/src/deeptune/brakerbox-p550-blackdrive.sh")
     assert out["22"].endswith("/src/deeptune/brakerbox-p550-blackdrive.sh")
+    assert out["70"].endswith("/src/deeptune/brakerbox-p550-inferbase.sh")
+    assert out["71"].endswith("/src/deeptune/brakerbox-p550-inferbase.sh")
+    assert out["72"].endswith("/src/deeptune/brakerbox-p550-inferbase.sh")
     assert out["23"].endswith("/src/deeptune/blaisebox-rv2-hailo8.sh")
     assert out["24"].endswith("/src/deeptune/blaisebox-rv2-hailo8.sh")
     assert out["25"].endswith("/src/deeptune/blaisebox-rv2-hailo8.sh")
@@ -408,6 +416,7 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     assert "brakerbox-titan-blackdrive" in list_res.stdout
     assert "brakerbox-titan-blackvault" in list_res.stdout
     assert "brakerbox-p550-blackdrive" in list_res.stdout
+    assert "brakerbox-p550-inferbase" in list_res.stdout
     assert "brakerbox-p550-blackvault" in list_res.stdout
     assert "brakerbox-p550-rockdrive" not in list_res.stdout
     assert "brakerbox-p550-rockvault" not in list_res.stdout
@@ -433,6 +442,7 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
         "brakerbox-titan-blackdrive.sh",
         "brakerbox-titan-blackvault.sh",
         "brakerbox-p550-blackdrive.sh",
+        "brakerbox-p550-inferbase.sh",
         "brakerbox-p550-blackvault.sh",
         "brakerbox-p550-slonik18.sh",
         "brakerbox-p550-slonik19.sh",
@@ -865,6 +875,57 @@ def test_deeptune_list_and_fail_fast_preconditions(tmp_path: Path) -> None:
     )
     assert chk_p550_mismatch.returncode != 0
     assert "board mismatch" in chk_p550_mismatch.stderr.lower()
+
+    # Verify P550:InferBase hybrid DataBroker + ESWIN 20T NPU invariants:
+    # udev add_random-before-read_ahead_kb, Ganesha 5.9 Minor_Versions=0,1 + RPC_Ioq_ThrdMax=16,
+    # 6GB/huge_pages=off/lz4/VIP QoS, PigeonCoop 150/200 QoS, hybrid rx-usecs=64 + RPS=c,
+    # pwm1=90%, NPU+DSP kmods preserved (never blacklisted), linux-libc-dev preserved,
+    # --dry-run / --verify / rollback support, and cycle-free boot unit
+    p550_ib_src = (DEEPTUNE_STORE / "brakerbox-p550-inferbase.sh").read_text(encoding="utf-8")
+    for ra_val in ("256", "128"):
+        ib_udev = next(
+            line
+            for line in p550_ib_src.splitlines()
+            if f'ATTR{{queue/read_ahead_kb}}="{ra_val}"' in line
+        )
+        assert ib_udev.index('ATTR{queue/add_random}="0"') < ib_udev.index(
+            f'ATTR{{queue/read_ahead_kb}}="{ra_val}"'
+        ), f"read_ahead_kb={ra_val} must come AFTER add_random in Linux 6.12+ udev rules"
+    assert 'ATTR{queue/rq_affinity}="1"' in p550_ib_src
+    assert "RPC_Ioq_ThrdMax = 16;" in p550_ib_src
+    assert "Minor_Versions = 0, 1;" in p550_ib_src
+    assert "wal_compression = lz4" in p550_ib_src
+    assert "huge_pages = off" in p550_ib_src
+    assert 'PG_SHARED_BUFFERS="6GB"' in p550_ib_src
+    assert "mode=balance-alb" in p550_ib_src
+    assert "/usr/lib/NetworkManager/system-connections" in p550_ib_src
+    assert 'ethtool -C "$nic" rx-usecs 64 tx-usecs 128 tx-frames 16' in p550_ib_src
+    assert 'echo c > "${rxq}/rps_cpus"' in p550_ib_src
+    assert "printf '90' > \"${h}/pwm1\"" in p550_ib_src
+    assert "npu_debug_control=0 npu_dump_data_enable=0 loop_buf_enable=0" in p550_ib_src
+    assert "blacklist eic7700_npu" not in p550_ib_src
+    assert "blacklist eic7700_dsp" not in p550_ib_src
+    assert '"$devpkg" != "linux-libc-dev"' in p550_ib_src
+    assert "CPUWeight=150" in p550_ib_src and "IOWeight=200" in p550_ib_src
+    assert "-f 0x0c -v 0 -l 256 -d /dev/zero </dev/null" in p550_ib_src
+    assert "After=network-online.target local-fs.target\n" in p550_ib_src
+    assert "systemd-gpt-auto-generator" in p550_ib_src
+    assert "nm-online -q -t 15" in p550_ib_src
+    assert "--dry-run" in p550_ib_src and "--verify" in p550_ib_src and "rollback" in p550_ib_src
+
+    chk_p550_ib_mismatch = subprocess.run(
+        ["bash", str(DEEPTUNE_STORE / "brakerbox-p550-inferbase.sh"), "check", "--pre-forge"],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": "/usr/bin:/bin:/usr/local/bin",
+            "BRAKERRAK_DT_ROOT": str(dt_dir),
+            "BRAKERRAK_DEV_ROOT": str(empty_dev),
+        },
+    )
+    assert chk_p550_ib_mismatch.returncode != 0
+    assert "board mismatch" in chk_p550_ib_mismatch.stderr.lower()
 
     # Verify P550:BlackVault (RockOS default) preconditions, 3-tier udev
     # add_random-before-read_ahead_kb, Ganesha 5.9 Minor_Versions=0,1 + RPC_Ioq_ThrdMax=64,

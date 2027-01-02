@@ -12,6 +12,11 @@
 #      the installed OS drive (supports nvme0n1, nvme1n1, sdX, mmcblkX).
 #   4. Drops a login MOTD reminder until payload storage is initialized via
 #      `sudo brakerrak init-payload` (never silently wipes secondary drives).
+#
+# Note: Network-online fastest-mirror probing runs separately once network is up
+# via `brakerbox-mirror-probe.service` (`rvdk mirrors probe --first-boot`,
+# guarded by ConditionPathExists=!/etc/rvdk/mirrors.env) because this unit runs
+# Before=ssh.service network-pre.target.
 # ==============================================================================
 
 set -Eeuo pipefail

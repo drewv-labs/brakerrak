@@ -12,6 +12,7 @@
 #   sudo brakerrak deeptune [--role brakerbox|babbagebox|blaisebox|thingbox|devbox|mulebox] [--tune base|data|iot|ai|ai:blackhole|ai:hailo|ai:gpu|ai:native]
 #   sudo brakerrak storage [status|grow-psql|grow-nfs|shrink-nfs|autotune] [--gb <N>|--mb <N>]
 #   sudo brakerrak cpugov [eco|perf|status] [--persist|--ephemeral] [--json]
+#   sudo brakerrak mirrors [status|probe] [--first-boot]
 #   sudo brakerrak ort [--stage day0-pre-forge|day1-post-forge] [--telemetry-json <path>|--serial-port <dev>]
 #   sudo brakerrak bench [seed|showdown|analyze] [args...]
 #   sudo brakerrak verify [--role brakerbox|babbagebox|blaisebox|thingbox|devbox|mulebox] [--tune <profile>] [--force-rebuild-pg] [--noprogbar]
@@ -56,6 +57,7 @@ Subcommands:
   storage [status|grow-psql|grow-nfs|shrink-nfs|autotune]
                                       Manage Dual-LVM elastic pool via RVDK
   cpugov [eco|perf|status] [options]  Toggle CPU clock governor via RVDK (`eco`=schedutil/dynamic, `perf`=performance)
+  mirrors [status|probe] [options]    Inspect or re-probe fastest signed HTTPS package mirrors via RVDK
   ort [--stage <tag>] [--out-dir <d>] Capture read-only Day-0/Day-1 ORT & CTD provenance snapshot
   bench [seed|showdown|analyze]       Run PG18 io_uring torture benchmarks & PyArrow telemetry analysis
   verify [forge-options]              Run end-to-end convergence & Pass-2 idempotency harness
@@ -95,6 +97,8 @@ Forge Options (all value flags also accept --flag=value):
   --tailscale-authkey-file <path>     Read Tailscale auth key from a 0600 file (or set TS_AUTHKEY env)
   --tailscale-routes <CIDRs>          Advertise subnet routes via Tailscale
   --tailscale-userspace               Force userspace networking for Tailscale
+  --keep-mirrors                      Preserve existing APT/NTP/registry mirror configs (forwarded to RVDK Day-0)
+  --reprobe-mirrors                   Force fresh parallel fastest-mirror probe (forwarded to RVDK Day-0)
   --no-apt-update                     Skip redundant apt-get update calls
   --force-wipe-nvme                   Force wipe/reformat hot NVMe block device
   --force-wipe-raid                   Force wipe/recreate declared Btrfs RAID arrays
@@ -266,6 +270,35 @@ EOF
                 exec "$_RVDK_EARLY" cpugov "$@"
             fi
             ;;
+        mirrors|mirror)
+            _mirrors_unpriv="false"
+            case "${2:-status}" in
+                status|--status|-h|--help|help) _mirrors_unpriv="true" ;;
+            esac
+            for _ma in "${@:2}"; do
+                case "$_ma" in
+                    -h|--help|help) _mirrors_unpriv="true" ;;
+                esac
+            done
+            if [[ "$_mirrors_unpriv" == "true" ]]; then
+                _RVDK_EARLY=""
+                for _rc in "${RVDK_BIN:-}" /usr/local/bin/rvdk /usr/bin/rvdk "${RVDK_ENGINE_DIR:-/usr/local/share/rvdk/engine}/bootstrap.sh"; do
+                    if [[ -n "$_rc" && -x "$_rc" ]]; then
+                        _RVDK_EARLY="$_rc"
+                        break
+                    fi
+                done
+                if [[ -z "$_RVDK_EARLY" ]]; then
+                    _RVDK_EARLY="$(command -v rvdk 2>/dev/null || true)"
+                fi
+                if [[ -z "$_RVDK_EARLY" || ! -x "$_RVDK_EARLY" ]]; then
+                    echo "[BRAKERRAK:FATAL] RVDK CLI not found; install RVDK first or run 'sudo brakerrak update'." >&2
+                    exit 1
+                fi
+                shift
+                exec "$_RVDK_EARLY" mirrors "$@"
+            fi
+            ;;
         deeptune|deep-tune)
             if [[ "${2:-}" == "list" || "${2:-}" == "--list" ]]; then
                 _DT_ROOT="${BRAKERRAK_ENGINE_DIR:-${CANDIDATE_ROOT:-/usr/local/share/brakerrak/engine}}"
@@ -387,7 +420,7 @@ done
 
 if [[ $EUID -ne 0 && "$_HAS_STAGE_DIR" != "true" ]]; then
     if [[ -n "$SCRIPT_SELF" && -f "$SCRIPT_SELF" ]] && command -v sudo >/dev/null 2>&1; then
-        _BRAK_SUDO_KEEP_ENV="BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_NODE_ENV,BRAKERRAK_TARGET,BRAKERRAK_NO_PROGBAR,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_INSTALL_SHA256,BRAKERRAK_SYSTEM_ENGINE_DIR,BRAKERRAK_SYSTEM_ETC_DIR,BRAKERRAK_SYSTEM_NODE_ENV,BRAKERRAK_LEGACY_RVDK_COMPAT,BRAKERRAK_SYSFS_ROOT,BRAKERRAK_DEV_ROOT,BRAKERRAK_DT_ROOT,BRAKERRAK_STAGING_DIR,BOARD_SLUG,NO_PROGBAR,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_BASE_URL,RVDK_INSTALL_SHA256,RVDK_NO_PROGBAR,RVDK_ENV_FILE,APT_UPDATED,TS_AUTHKEY,TERM,COLORTERM,NO_COLOR"
+        _BRAK_SUDO_KEEP_ENV="BRAKERRAK_ENGINE_DIR,BRAKERRAK_REPO_URL,BRAKERRAK_BRANCH,BRAKERRAK_BASE_URL,BRAKERRAK_NODE_ENV,BRAKERRAK_TARGET,BRAKERRAK_NO_PROGBAR,BRAKERRAK_RUNTIME_DIR,BRAKERRAK_INSTALL_SHA256,BRAKERRAK_SYSTEM_ENGINE_DIR,BRAKERRAK_SYSTEM_ETC_DIR,BRAKERRAK_SYSTEM_NODE_ENV,BRAKERRAK_LEGACY_RVDK_COMPAT,BRAKERRAK_SYSFS_ROOT,BRAKERRAK_DEV_ROOT,BRAKERRAK_DT_ROOT,BRAKERRAK_STAGING_DIR,BOARD_SLUG,NO_PROGBAR,RVDK_BIN,RVDK_ENGINE_DIR,RVDK_BASE_URL,RVDK_INSTALL_SHA256,RVDK_NO_PROGBAR,RVDK_ENV_FILE,RVDK_KEEP_VENDOR_MIRRORS,RVDK_REPROBE_MIRRORS,APT_UPDATED,TS_AUTHKEY,TERM,COLORTERM,NO_COLOR"
         exec sudo --preserve-env="$_BRAK_SUDO_KEEP_ENV" bash "$SCRIPT_SELF" "$@"
     else
         echo "[BRAKERRAK:FATAL] Pipe into 'sudo bash' or 'sudo zsh': curl -fsSL https://brakerrak.dev/forge.sh | sudo bash" >&2
@@ -949,7 +982,9 @@ _brak_reclaim_hugepages_compat() {
     if [[ "$_has_conf" == "true" ]]; then
         rm -f /etc/sysctl.d/90-rvdk-pg18-hugepages.conf
     fi
-    sysctl -w vm.nr_hugepages=0 >/dev/null 2>&1 || true
+    if [[ -e /proc/sys/vm/nr_hugepages ]]; then
+        sysctl -w vm.nr_hugepages=0 >/dev/null 2>&1 || true
+    fi
     log_ok "Reclaimed static 2MB Sv39 HugePages (removed 90-rvdk-pg18-hugepages.conf & set vm.nr_hugepages=0)"
 }
 
@@ -1013,11 +1048,46 @@ _brak_disable_postgresql() {
         fi
     fi
 
+    local -a _pg_units=()
+    if command -v systemctl >/dev/null 2>&1; then
+        local _pgu
+        while IFS= read -r _pgu; do
+            [[ -n "$_pgu" ]] && _pg_units+=("$_pgu")
+        done < <(
+            {
+                systemctl list-units --plain --type=service --all --no-legend 'postgresql@*.service' 2>/dev/null | awk '{print $1}' || true
+                systemctl list-unit-files --no-legend 'postgresql@*.service' 2>/dev/null | awk '{print $1}' || true
+                printf '%s\n' "postgresql@18-main.service" "postgresql@19-main.service"
+            } | awk 'NF && !seen[$0]++'
+        )
+    fi
+
+    local _pg_needs_disable="false"
     if _brak_service_active_or_enabled postgresql.service || _brak_service_active_or_enabled postgresql; then
+        _pg_needs_disable="true"
+    else
+        local _pgu _pg_st
+        for _pgu in ${_pg_units[@]+"${_pg_units[@]}"}; do
+            _pg_st="$(systemctl is-enabled "$_pgu" 2>/dev/null || true)"
+            if systemctl is-active --quiet "$_pgu" 2>/dev/null || [[ "$_pg_st" == "enabled" ]]; then
+                _pg_needs_disable="true"
+                break
+            fi
+        done
+    fi
+
+    if [[ "$_pg_needs_disable" == "true" ]]; then
         if ! _brak_legacy_compat_allowed; then
             log_fatal "PostgreSQL disablement required, but BRAKERRAK_LEGACY_RVDK_COMPAT=false and RVDK lacks 'postgresql --disable'."
         fi
         log_warn "DEPRECATED: BRAKERRAK_LEGACY_RVDK_COMPAT fallback active (scheduled for removal; delegation-first via RVDK is canonical) — RVDK lacks 'postgresql --disable'; disabling postgresql via systemctl directly."
+        local _pgu _pg_st
+        for _pgu in ${_pg_units[@]+"${_pg_units[@]}"}; do
+            _pg_st="$(systemctl is-enabled "$_pgu" 2>/dev/null || true)"
+            if systemctl is-active --quiet "$_pgu" 2>/dev/null || [[ "$_pg_st" == "enabled" ]]; then
+                systemctl disable --now "$_pgu" 2>/dev/null || systemctl stop "$_pgu" 2>/dev/null || true
+            fi
+        done
         systemctl disable --now postgresql 2>/dev/null || systemctl disable --now postgresql.service 2>/dev/null || true
         log_ok "Stopped & disabled postgresql to free RAM/HugePages for ${NODE_ROLE:-node} workloads"
     fi
@@ -1376,6 +1446,11 @@ case "$ACTION" in
         [[ -x "$RVDK_BIN" ]] || log_fatal "RVDK CLI not found at '${RVDK_BIN}'."
         exec "$RVDK_BIN" cpugov "$@"
         ;;
+    mirrors|mirror)
+        RVDK_BIN="$(_brak_resolve_rvdk_cmd || echo "$RVDK_BIN")"
+        [[ -x "$RVDK_BIN" ]] || log_fatal "RVDK CLI not found at '${RVDK_BIN}'."
+        exec "$RVDK_BIN" mirrors "$@"
+        ;;
     ort)
         exec bash "${LOCAL_ROOT}/src/scripts/ort-snapshot.sh" "$@"
         ;;
@@ -1430,6 +1505,8 @@ CLI_STAGE_DIR=""
 CLI_HOSTNAME=""
 CLI_USER=""
 CLI_PROMPT_PASSWORD=""
+CLI_KEEP_MIRRORS="false"
+CLI_REPROBE_MIRRORS="false"
 CLI_SUBNET=""
 CLI_NVME_DEV=""
 CLI_MOUNT_POINT=""
@@ -1659,6 +1736,14 @@ while [[ $# -gt 0 ]]; do
         --tailscale-userspace)
             CLI_WITH_TAILSCALE="true"
             CLI_TS_FLAGS+=("--userspace")
+            shift ;;
+        --keep-mirrors)
+            CLI_KEEP_MIRRORS="true"
+            export RVDK_KEEP_VENDOR_MIRRORS="1"
+            shift ;;
+        --reprobe-mirrors)
+            CLI_REPROBE_MIRRORS="true"
+            export RVDK_REPROBE_MIRRORS="1"
             shift ;;
         --no-apt-update|--skip-apt-update)
             APT_UPDATED="true"
@@ -2201,6 +2286,11 @@ else
     elif [[ "$CLI_PROMPT_PASSWORD" == "false" ]]; then
         DAY0_FLAGS+=(--no-prompt-password)
     fi
+    if [[ "$CLI_KEEP_MIRRORS" == "true" ]]; then
+        DAY0_FLAGS+=(--keep-mirrors)
+    elif [[ "$CLI_REPROBE_MIRRORS" == "true" ]]; then
+        DAY0_FLAGS+=(--reprobe-mirrors)
+    fi
     if [[ "${FORGE_PASS:-1}" == "2" && "$TARGET_BOARD" == "starfive-jh7110" && -f /var/lib/brakerrak/racecar-trimmed.stamp && -f /var/lib/rvdk/jh7110-debian-full-upgrade.stamp ]]; then
         DAY0_FLAGS+=(--skip-upgrade)
     fi
@@ -2721,11 +2811,21 @@ else
     [[ "$HP_TOTAL" =~ ^[0-9]+$ ]] || HP_TOTAL=0
     [[ "$HP_FREE" =~ ^[0-9]+$ ]] || HP_FREE=0
     HP_USED=$(( HP_TOTAL - HP_FREE ))
+    _pg_summary_ver="18"
+    [[ "${BRAKERRAK_EDITION:-}" == "slonik19" ]] && _pg_summary_ver="19"
     if [[ "$ENABLE_POSTGRES" == "true" ]]; then
         if command -v psql >/dev/null 2>&1; then
-            PG_DATA_DIR="$(sudo -u postgres psql -tAc "SHOW data_directory;" 2>/dev/null | xargs || echo "unknown")"
-            PG_IO_METHOD="$(sudo -u postgres psql -tAc "SHOW io_method;" 2>/dev/null | xargs || echo "unknown")"
-            PG_SHBUF="$(sudo -u postgres psql -tAc "SHOW shared_buffers;" 2>/dev/null | xargs || echo "unknown")"
+            _brak_psql_show() {
+                local _guc="$1" _val=""
+                _val="$(sudo -u postgres psql --cluster "${_pg_summary_ver}/main" -tAc "SHOW ${_guc};" 2>/dev/null | xargs || true)"
+                if [[ -z "$_val" ]]; then
+                    _val="$(sudo -u postgres psql -tAc "SHOW ${_guc};" 2>/dev/null | xargs || true)"
+                fi
+                printf '%s' "${_val:-unknown}"
+            }
+            PG_DATA_DIR="$(_brak_psql_show data_directory)"
+            PG_IO_METHOD="$(_brak_psql_show io_method)"
+            PG_SHBUF="$(_brak_psql_show shared_buffers)"
         else
             PG_DATA_DIR="unknown (psql unavailable)"
             PG_IO_METHOD="unknown"
@@ -2780,7 +2880,7 @@ else
     [[ -n "$NFS_LV_MNT_INFO" ]] && printf "  • Dedicated NFS LV   : %s\n" "$NFS_LV_MNT_INFO"
     [[ -n "$LVM_POOL_INFO" ]]   && printf "  • LVM Elastic Pool   : %s\n" "$LVM_POOL_INFO"
     printf "  • PG Data Directory  : %s\n" "$PG_DATA_DIR"
-    printf "  • PG 18 Async I/O    : io_method = %s\n" "$PG_IO_METHOD"
+    printf "  • PG %s Async I/O    : io_method = %s\n" "$_pg_summary_ver" "$PG_IO_METHOD"
     printf "  • PG Shared Buffers  : %s (HugePages in use: %s / %s)\n" "$PG_SHBUF" "$HP_USED" "$HP_TOTAL"
     printf "  • Mosquitto MQTT     : %s (Port %s)\n" "$MQTT_STATE" "$MQTT_PORT"
     printf "  • OpenSSH Server     : %s\n" "${SSH_STATE:-unknown}"

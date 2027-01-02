@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "phase": "phase-0-quiescent-baseline",
+  "run_id": "20270101-blackdrive-sn750-gemini-4-neon-extra",
+  "captured_at_utc": "2027-01-02T02:31:41Z",
+  "generator_model": "gemini-4-neon-extra",
+  "target_host": {
+    "hostname": "devbox-jupiter2",
+    "board": "Milk-V Jupiter 2",
+    "dt_model": "SpacemiT K3 Pico-ITX",
+    "soc": "spacemit/k3",
+    "arch": "riscv64",
+    "harts_total": 16,
+    "harts_x100": "0-7 @ 2150 MHz (2x 4 MiB L2)",
+    "harts_a100": "8-15 @ 1800 MHz (2x 1 MiB L2, 3 MiB TCM)",
+    "ram_total_kib": 32856000,
+    "os": "Ubuntu 26.04.1 LTS (Resolute Raccoon)",
+    "kernel": "6.18.3-9-spacemit-generic #0 SMP PREEMPT_DYNAMIC Sat Sep 19 16:18:15 UTC 2026 riscv64",
+    "preempt_mode": "voluntary",
+    "hz": 250,
+    "boot_media": "ufs-4kn (/dev/sda, YMUS8B5TH1A1C1 128GB, UEFI GPT)"
+  },
+  "storage_provenance": {
+    "nvme_dev": "/dev/nvme0n1",
+    "drive_subgroup_folder": "sn750",
+    "drive_model": "sn770",
+    "drive_model_exact": "WD_BLACK SN770 1TB",
+    "pci_id": "15b7:5017",
+    "serial": "24464X803897",
+    "firmware": "731100WD",
+    "pcie_gen_width": "Gen3 x4 (8.0 GT/s downgraded from 16.0 GT/s drive cap)",
+    "logical_block_size": 4096,
+    "physical_block_size": 4096,
+    "mdts_kib": 1024,
+    "hmb_state": "enabled (32 MiB allocated across 8x 4 MiB segments; drive hmpre=200 MiB, hmmaxd=8)",
+    "apst_initial": "enabled (ITPT=100ms->PS3 2.5ms exlat, 2000ms->PS4 6.0ms exlat; idle PS=4)",
+    "smart_baseline": {
+      "critical_warning": 0,
+      "temperature_c": 27,
+      "sensor1_controller_c": 40,
+      "sensor2_nand_c": 27,
+      "wctemp_c": 84,
+      "cctemp_c": 88,
+      "available_spare_pct": 100,
+      "percentage_used_pct": 0,
+      "data_units_read": 3776267,
+      "data_units_written": 1598176,
+      "power_cycles": 325,
+      "power_on_hours": 594,
+      "media_errors": 0,
+      "thermal_t1_transitions": 0,
+      "thermal_t2_transitions": 0
+    },
+    "pre_existing_lvm": "vg_braker/lv_pgdata (791.78 GiB ext4, unmounted, last write 2026-12-29)"
+  },
+  "dma_coherence_notes": {
+    "dt_dma_coherent_nodes": 0,
+    "iommu_default": "CONFIG_IOMMU_DEFAULT_DMA_STRICT=y",
+    "swiotlb": "CONFIG_SWIOTLB=y (32 MiB)",
+    "cma": "CONFIG_CMA=y (512 MiB runtime pool)",
+    "kernel_features": {
+      "CONFIG_HUGETLBFS": "y",
+      "CONFIG_TRANSPARENT_HUGEPAGE": "y (madvise default; blaisebox boot cmdline had always)",
+      "CONFIG_IO_URING": "y",
+      "CONFIG_IO_URING_ZCRX": "y",
+      "CONFIG_TCP_CONG_BBR": "m",
+      "CONFIG_NET_SCH_FQ": "m",
+      "CONFIG_XFS_FS": "m",
+      "CONFIG_BTRFS_FS": "m",
+      "CONFIG_BLK_DEV_DM": "y",
+      "CONFIG_NVME_HWMON": "not set"
+    }
+  },
+  "network_baseline": {
+    "primary_nic": "end0 (dwmac-spacemit-ethqos, 1000Mb/s Full, 2x2 channels, 512/512 rings, rx-usecs=15, tx-usecs=5000, tx-frames=25, EEE=off, mq+fq)",
+    "secondary_nic": "enP2p1s0 (Realtek RTL8127 10GbE PCIe Gen3 x2, NO-CARRIER)",
+    "tcp_cc": "bbr",
+    "default_qdisc": "fq"
+  },
+  "thermals_and_fan_baseline": {
+    "thermal_top_c": 29.0,
+    "thermal_cluster0_c": 30.0,
+    "thermal_cluster1_c": 27.0,
+    "thermal_cluster2_c": 29.0,
+    "thermal_cluster3_c": 27.0,
+    "thermal_gpu_c": 29.0,
+    "thermal_vpu_c": 26.0,
+    "cros_ec_fan1_rpm": 1724,
+    "pwmfan_pwm1": 60
+  },
+  "quiescent_10s_perf_baseline": {
+    "prior_edition_state": "blaisebox:a100 + postgresql@18-main + postgresql@19-main + pigeoneer",
+    "cycles": 1525403286,
+    "instructions": 1053869502,
+    "ipc": 0.691,
+    "context_switches": 5148,
+    "cpu_migrations": 94,
+    "page_faults": 41323,
+    "l1_dcache_load_misses": 4805782,
+    "llc_load_misses": "not_supported"
+  },
+  "software_baseline": {
+    "prior_node_role": "blaisebox",
+    "prior_edition": "a100",
+    "postgresql_18_pkg": "18.7-1.pgdg26.04+5 (linked liburing.so.2, liblz4.so.1, libzstd.so.1)",
+    "postgresql_19_pkg": "19.0-2.pgdg26.04+1 (to be disabled/trimmed)",
+    "carrierpigeons_local_commit": "eb7e1d0",
+    "rvdk_local_commit": "79df392",
+    "brakerrak_local_commit": "a66446f"
+  }
+}

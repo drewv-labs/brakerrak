@@ -417,6 +417,7 @@ if [[ "$QUIET_MODE" == "false" ]]; then
    sudo brakerrak deeptune                  # Apply role-mapped Kit DeepTune (data | ai | iot)
    sudo brakerrak storage [status|autotune] # Manage Dual-LVM elastic pool (grow-psql, grow-nfs, shrink-nfs)
    sudo brakerrak cpugov <eco|perf|status>  # Toggle CPU governor via RVDK (eco=schedutil/dynamic, perf=performance)
+   sudo brakerrak mirrors [status|probe]    # Inspect or re-probe fastest signed HTTPS package mirrors via RVDK
    sudo brakerrak ort [--stage <tag>]       # Capture read-only ORT & CTD snapshot (incl. --telemetry-json / --serial-port)
    sudo brakerrak bench [seed|showdown|analyze] # Run PG18 io_uring torture benchmarks & PyArrow analysis
    sudo brakerrak verify [--use-pkg-cache]  # Run 5-stage convergence & idempotency harness

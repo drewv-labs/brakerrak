@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "phase": "phase-2-racecar-bloat-and-image-tune",
+  "status": "PASS",
+  "run_id": "20270101-hailo8-gemini-4-neon-extra",
+  "edition": "BlaiseBox-RV2:Hailo8L",
+  "completed_at_utc": "2027-01-02T03:38:00Z",
+  "generator_model": "gemini-4-neon-extra",
+  "convergence": {
+    "pass1_command": "sudo brakerrak --role blaisebox --tune hailo8l --media sd --hostname devbox-rv2 --no-apt-update --noprogbar",
+    "pass2_elapsed_s": 36,
+    "standalone_apply_idempotency": "15/15 [SKIP]",
+    "verify_status": "PASSED",
+    "rollback_dry_run_status": "PASSED",
+    "driver_reload_and_service_restart_smoke": "PASSED (rmmod/modprobe hailo_pci + restart blaisebox-rv2-hailo8l-tune.service & pigeoneer.service + fw-control identify HAILO8L + verify)",
+    "cold_reboot_s": 14.601,
+    "cold_reboot_kernel_s": 5.191,
+    "cold_reboot_userspace_s": 9.409,
+    "cold_reboot_multi_user_s": 5.841,
+    "cold_reboot_failed_units": 0,
+    "day1_ort_assertions": "7/7 [PASS] (ORT-06_KERNEL_BUS_HEALTH = 0, ORT-D1_HAILO_RUNTIME = ok)"
+  },
+  "footprint_diff": {
+    "installed_packages": {
+      "pre_run_slonik19": 342,
+      "phase1_with_benchtools": 395,
+      "post_trim_final": 327,
+      "purged_vs_benchtools": 68,
+      "purged_vs_pre_run": 15,
+      "removed_vs_pre_run_list": [
+        "dmeventd", "libaio1t64", "libdevmapper-event1.02.1", "libjson-perl",
+        "liblvm2cmd2.03", "libnvme1t64", "libxslt1.1", "lvm2", "nvme-cli",
+        "postgresql-19", "postgresql-client-19", "postgresql-client-common",
+        "postgresql-common", "ssl-cert", "xfsprogs"
+      ]
+    },
+    "rootfs_used_bytes": {
+      "pre_run_slonik19": 1024434176,
+      "phase1_with_benchtools": 1620123648,
+      "post_trim_cold_boot": 998445056,
+      "post_trim_mib": 952.2
+    },
+    "loaded_kmods_post_cold_boot": {
+      "count": 7,
+      "modules": ["hailo_pci", "motorcomm", "sch_fq_codel", "nf_tables", "ip_tables", "binfmt_misc", "autofs4"]
+    },
+    "active_timers": {"pre_run": 4, "post_trim": 1, "retained": ["systemd-tmpfiles-clean.timer"]},
+    "preserved_runtime_and_telemetry": [
+      "libhailort.so.4.24.0 (rv64gc_zba_zbb_zbc_zbs)",
+      "hailortcli",
+      "hailo_pci.ko",
+      "/usr/lib/firmware/hailo/hailo8_fw.bin",
+      "pigeoneer.service (CarrierPigeons self-telemetry)",
+      "linux-perf",
+      "ethtool / setpci / sgdisk / growpart",
+      "NetworkManager / ssh / serial-getty@ttyS0"
+    ],
+    "quiescent_ram_mib": {"used": 340, "available": 7495, "hugepages": 0, "swap": 0},
+    "quiescent_10s_perf_delta": {
+      "cycles": {"pre_run": 1378349369, "post_trim": 1110507596, "delta_pct": -19.4},
+      "l1_dcache_load_misses": {"pre_run": 2996297, "post_trim": 2375354, "delta_pct": -20.7},
+      "context_switches": {"pre_run": 3597, "post_trim": 3461, "delta_pct": -3.8}
+    }
+  },
+  "post_trim_parity_verification": {
+    "vdev_open_15_iters_ms": {"min": 1.912, "p50": 1.999, "mean": 2.132, "max": 3.160, "speedup_vs_untuned": "6.67x"},
+    "burst_remote_mobilenet_6s": {
+      "frames": 1200,
+      "errors": 0,
+      "ttff_ms": 9.871,
+      "p50_ms": 4.551,
+      "p95_ms": 4.862,
+      "p99_ms": 6.168,
+      "end0_drops": 0,
+      "pcie_aer_errors": 0
+    },
+    "sustained_remote_mix3nano_60s": {
+      "total_frames": 9457,
+      "steady_frames": 9315,
+      "errors": 0,
+      "aggregate_fps": 157.56,
+      "per_model_fps": {"resnet50": 57.31, "scdepthv3": 57.17, "yolov8n": 43.08},
+      "wire_mbps": 604.93,
+      "p50_ms": 141.58,
+      "p95_ms": 206.76,
+      "p99_ms": 227.12,
+      "p999_ms": 294.44,
+      "hailo_ts0_c": {"start": 22.75, "end": 24.26, "mean": 23.83, "max": 24.26},
+      "cluster0_max_c": 41.0,
+      "swiotlb_used_slots": 34952,
+      "swiotlb_pool_pct": 53.3,
+      "end0_drops": 0,
+      "pcie_aer_errors": 0,
+      "irq_isolation": {"hailo_cpu0": 32933, "end0_cpu7": 2950744, "mmc0_cpu4": 97},
+      "pigeoneer_active": true,
+      "parity_vs_phase1": "PASS (0.0% functional regression; -0.6% within run-to-run noise)"
+    }
+  },
+  "pass_criteria": {
+    "bloat_trimmed_and_diff_captured": true,
+    "minimal_runtime_and_pigeoneer_preserved": true,
+    "post_trim_sustained_and_burst_parity_confirmed": true,
+    "driver_reload_and_cold_boot_verified": true
+  },
+  "rollback_notes": "Invoke 'sudo bash /usr/local/share/brakerrak/engine/src/deeptune/blaisebox-rv2-hailo8l.sh rollback' to remove BlaiseBox-RV2:Hailo8L drop-ins and restore the pre-apply snapshot."
+}

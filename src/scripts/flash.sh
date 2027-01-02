@@ -89,6 +89,9 @@ _normalize_build_slug() {
         p550-blackdrive|brakerbox-p550-blackdrive|p550:blackdrive|brakerbox-p550:blackdrive|blackdrive-p550|brakerbox/p550-blackdrive)
             printf 'brakerbox/p550-blackdrive\n'
             ;;
+        p550-inferbase|brakerbox-p550-inferbase|p550:inferbase|brakerbox-p550:inferbase|inferbase-p550|brakerbox/p550-inferbase)
+            printf 'brakerbox/p550-inferbase\n'
+            ;;
         p550-blackvault|brakerbox-p550-blackvault|p550:blackvault|brakerbox-p550:blackvault|blackvault-p550|brakerbox/p550-blackvault)
             printf 'brakerbox/p550-blackvault\n'
             ;;
@@ -130,6 +133,9 @@ _normalize_build_slug() {
             ;;
         rv2-hailo8|blaisebox-rv2-hailo8|rv2:hailo8|blaisebox-rv2:hailo8|hailo8-rv2|blaisebox/rv2-hailo8)
             printf 'blaisebox/rv2-hailo8\n'
+            ;;
+        rv2-hailo8l|blaisebox-rv2-hailo8l|rv2:hailo8l|blaisebox-rv2:hailo8l|hailo8l-rv2|blaisebox/rv2-hailo8l)
+            printf 'blaisebox/rv2-hailo8l\n'
             ;;
         p550-eswin20t|blaisebox-p550-eswin20t|p550:eswin20t|blaisebox-p550:eswin20t|eswin20t-p550|p550-native|blaisebox/p550-eswin20t)
             printf 'blaisebox/p550-eswin20t\n'
